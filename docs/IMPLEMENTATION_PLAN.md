@@ -20,7 +20,7 @@
 
 ---
 
-## 1. Danh mục chuẩn hóa 43 bảng dữ liệu
+## 1. Danh mục chuẩn hóa 45 bảng dữ liệu
 
 ### 1.1. Nguyên tắc chuẩn hóa
 
@@ -55,7 +55,7 @@ Mỗi tệp migration tạo bảng **phải bật RLS, tạo policy và cấp/th
 
 \* `iqc_qc_materials` chiếm vị trí của `tenants` trong danh sách `WEB_SPEC` (xem D-01).
 
-### 1.3. Danh mục 43 bảng, theo nhóm nghiệp vụ của `WEB_SPEC §6.1`
+### 1.3. Danh mục 45 bảng, theo nhóm nghiệp vụ của `WEB_SPEC §6.1`
 
 | # | Bảng | Nhóm | Phân hệ | Phạm vi RLS | Đặc tính |
 | ---: | --- | --- | --- | --- | --- |
@@ -74,11 +74,11 @@ Mỗi tệp migration tạo bảng **phải bật RLS, tạo policy và cấp/th
 | 13 | `iqc_westgard_configs` | 1 | MOD-003 | tenant | Bộ quy tắc theo chuỗi/Sigma (`CALC-024`) |
 | 14 | `iqc_violations` | 1 | MOD-003 | tenant | `scope` `WITHIN_LEVEL`/`ACROSS_LEVEL` |
 | 15 | `iqc_sigma_snapshots` | 1 | MOD-003 | tenant | |
-| 16 | `mv_dossiers` | 2 | MOD-002 | tenant | Khóa bất biến |
+| 16 | `mv_dossiers` | 2 | MOD-002 | tenant | Khóa bất biến, `verification_code` UNIQUE |
 | 17 | `mv_studies` | 2 | MOD-002 | tenant | 8 chuẩn CLSI/ISO |
-| 18 | `mv_level_matrices` | 2 | MOD-002 | tenant | Ma trận `k×n` (D-03) |
-| 19 | `mv_result_snapshots` | 2 | MOD-002 | tenant | INSERT-only khi đã chốt |
-| 20 | `mv_verification_codes` | 2 | MOD-002 | tenant + tra cứu công khai qua API | |
+| 18 | `mv_levels` | 2 | MOD-002 | tenant | Mức đo + tham số `k×n` (D-03) |
+| 19 | `mv_measurements` | 2 | MOD-002 | tenant | Ma trận giá trị đo thô `k×n` |
+| 20 | `mv_calculation_runs` | 2 | MOD-002 | tenant | Snapshot INSERT-only khi đã chốt |
 | 21 | `iam_users` | 3 | MOD-017 | tenant / tự thân | `id = auth.users.id` |
 | 22 | `iam_user_menu_settings` | 3 | MOD-017 | tenant | |
 | 23 | `iqc_schedules` | 3 | MOD-003 | tenant | Hard-Lock |
@@ -102,6 +102,8 @@ Mỗi tệp migration tạo bảng **phải bật RLS, tạo policy và cấp/th
 | 41 | `qms_2429_assessments` | 4 | MOD-004 | tenant | |
 | 42 | `rpt_saved_reports` | 4 | MOD-016 | tenant | SHA-256 |
 | 43 | `sys_auth_sessions_log` | 4 | MOD-018 | tenant (NULL = toàn cục, chỉ Super xem) | INSERT-only |
+| 44 | `kb_categories` | 5 | MOD-005..010 | tenant / toàn hệ thống (NULL) | D-07, `tenant_id` cho phép NULL |
+| 45 | `kb_articles` | 5 | MOD-005..010 | tenant / toàn hệ thống (NULL) | D-07, `kind` + `metadata_json` |
 
 ### 1.4. Chiến lược RLS cô lập theo Lab (`tenant_id`)
 
@@ -121,7 +123,7 @@ Mỗi tệp migration tạo bảng **phải bật RLS, tạo policy và cấp/th
 - `app.is_super()`: `app.is_super` đã set **và** `iam_users.role_code = 'SUPERADMIN'`.
 - `app.tenant_is_active()`: `saas_tenants.status = 'LAB-04'`, dùng cho policy ghi (Lab ở `LAB-01/03/05` sẽ bị chặn ghi ngay ở DB).
 
-**Mẫu policy cho bảng nghiệp vụ** (áp dụng 40/43 bảng có `tenant_id NOT NULL`):
+**Mẫu policy cho bảng nghiệp vụ** (áp dụng 43/45 bảng có `tenant_id NOT NULL`):
 ```sql
 ALTER TABLE x ENABLE ROW LEVEL SECURITY;
 ALTER TABLE x FORCE ROW LEVEL SECURITY;
@@ -143,7 +145,7 @@ Super **không có policy bỏ qua tenant**. Super chỉ thấy dữ liệu củ
 | `audit_events`, `inv_stock_transactions`, `mv_result_snapshots` (đã chốt) | Không tạo policy UPDATE/DELETE + `REVOKE UPDATE, DELETE` + trigger `forbid_update_delete` (3 lớp) |
 | `capa_incidents`/`capa_actions`, `mv_dossiers`/`mv_*` | Trigger `BEFORE UPDATE/DELETE` báo lỗi nếu hồ sơ cha đã `LOCKED` |
 
-**Kiểm chứng bắt buộc** (pha migration): bộ test SQL/Rust gồm (a) Lab A không đọc/ghi được dòng của Lab B (`TC-083`); (b) GUC rỗng thì trả 0 dòng; (c) Lab `LAB-05` bị chặn ghi; (d) UPDATE/DELETE trên bảng INSERT-only đều thất bại; (e) M11 xác nhận đủ 43 bảng có RLS; (f) `supabase db reset` chạy sạch.
+**Kiểm chứng bắt buộc** (pha migration): bộ test SQL/Rust gồm (a) Lab A không đọc/ghi được dòng của Lab B (`TC-083`); (b) GUC rỗng thì trả 0 dòng; (c) Lab `LAB-05` bị chặn ghi; (d) UPDATE/DELETE trên bảng INSERT-only đều thất bại; (e) M11 xác nhận đủ 45 bảng có RLS; (f) `supabase db reset` chạy sạch.
 
 ---
 
