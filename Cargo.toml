@@ -1,0 +1,41 @@
+[workspace]
+resolver = "3"
+members = ["crates/shared", "crates/calc-engine", "crates/api"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "Proprietary"
+publish = false
+
+[workspace.dependencies]
+# Nội bộ
+vietqora-shared = { path = "crates/shared", default-features = false }
+
+# Phiên bản ổn định mới nhất (tra crates.io + Context7, 2026-11-29)
+axum = "0.8.9"
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "net", "signal", "time"] }
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "json"] }
+tower-http = { version = "0.7.1", features = ["trace", "cors"] }
+tower = { version = "0.5", features = ["util"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+thiserror = "2.0.21"
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt"] }
+dotenvy = "0.15.7"
+uuid = { version = "1.29.3", features = ["serde", "v4"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+# `ApiError` (Problem Details) là kiểu lỗi chuẩn của toàn hệ thống; chấp nhận kích thước lớn.
+result_large_err = "allow"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
