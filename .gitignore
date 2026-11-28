@@ -1,0 +1,8 @@
+.env
+.env.local
+target/
+web/node_modules/
+web/dist/
+.reference_repos/
+supabase/.temp/
+*.log
