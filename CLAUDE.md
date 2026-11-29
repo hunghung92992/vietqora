@@ -12,12 +12,35 @@
 - `supabase/migrations/`: Toàn bộ SQL migration cho **43 bảng dữ liệu**, bắt buộc bật **Row Level Security (RLS)** và chính sách cô lập dữ liệu theo phòng xét nghiệm/tổ chức trên mọi bảng.
 - `web/`: Giao diện **React + TypeScript (Vite)** + **Tailwind CSS** + **shadcn/ui** + **Apache ECharts** + **TanStack Query** + **React Hook Form + Zod**.
 
-## 3. Phân tầng Xưởng AI 2 lớp (Claude Code + Antigravity `agy`)
-- **Tầng 2 — Claude Code (Kiến trúc sư & Kiểm định cuối):**
-  - Trực tiếp thiết kế kiến trúc, SQL schema + RLS, toàn bộ `crates/calc-engine`, cơ chế xác thực/phân quyền, sửa lỗi khó và review cuối cùng.
-- **Tầng 1 — Google Antigravity (`agy`) (Thợ thi công việc lặp):**
-  - Giao qua skill `delegate-agy` cho các tác vụ boilerplate, sinh CRUD lặp lại theo mẫu đã chốt, dựng các component form/bảng giao diện cơ bản, viết thêm unit test hoặc dữ liệu seed.
-  - Sau mỗi lần `agy` chạy xong, Claude Code **bắt buộc** kiểm tra `git diff`, đối chiếu `docs/WEB_SPEC.md` và chạy biên dịch/kiểm thử trước khi chấp nhận.
+## 3. Phân tầng Xưởng AI 3 lớp (Claude Code + Antigravity `agy`)
+
+### Tầng 3 — Claude Code (Kiến trúc sư & Kiểm định cuối) — BẮT BUỘC XỬ LÝ TRỰC TIẾP:
+- Thiết kế kiến trúc, SQL schema + RLS, `TenantTx`, toàn bộ `crates/calc-engine`.
+- Tầng bảo mật: JWKS Verifier, Auth Middleware, RBAC Guard.
+- Sửa lỗi biên dịch / lỗi khó, review toàn bộ diff sau mỗi lần `agy` chạy.
+- Quyết định thiết kế cuối cùng và viết báo cáo pha.
+
+### Tầng 2 — Google Antigravity `agy` qua skill `delegate-agy` — VIỆC TRUNG BÌNH LẶP LẠI:
+- Sinh CRUD boilerplate theo mẫu handler đã chốt (route/handler/repository/DTO).
+- Dựng component form/bảng React theo mẫu shadcn/ui đã xác định.
+- Viết thêm unit test và dữ liệu seed theo spec đã có.
+- Khung integration test cho các module nghiệp vụ.
+- **Quy tắc bắt buộc:** Sau mỗi lần `agy` chạy xong, Claude Code phải:
+  1. Kiểm tra `git diff` đầy đủ.
+  2. Đối chiếu với `docs/WEB_SPEC.md`.
+  3. Chạy `cargo check --workspace && cargo test --workspace` và sửa lỗi.
+
+### Tầng 1 — Tự động hóa CI/CD (Các tác vụ hoàn toàn cơ học):
+- Chạy `cargo fmt`, `cargo clippy`, `cargo audit`.
+- Build artifact, deploy preview, chạy pgTAP trên migration mới.
+- Không yêu cầu phán đoán; thực hiện theo lệnh cố định trong CI pipeline.
+
+### Ma trận phân loại tác vụ:
+| Loại tác vụ | Giao cho |
+|---|---|
+| Kiến trúc, bảo mật, auth, calc-engine | Tầng 3 (Claude) |
+| CRUD boilerplate, test seed, form/bảng | Tầng 2 (`agy`) |
+| fmt/lint/audit/deploy | Tầng 1 (CI) |
 
 ## 4. Quy tắc sử dụng MCP & Plugin đã cài
 - **Context7 MCP:** Tra cứu tài liệu phiên bản mới nhất của Axum, SQLx, React, Vite, shadcn/ui, Apache ECharts trước khi viết code — không đoán API cũ.

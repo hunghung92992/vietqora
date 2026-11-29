@@ -12,6 +12,7 @@ publish = false
 [workspace.dependencies]
 # Nội bộ
 vietqora-shared = { path = "crates/shared", default-features = false }
+vietqora-calc-engine = { path = "crates/calc-engine", default-features = false }
 
 # Phiên bản ổn định mới nhất (tra crates.io + Context7, 2026-11-29)
 axum = "0.8.9"
@@ -26,6 +27,10 @@ tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt"] }
 dotenvy = "0.15.7"
 uuid = { version = "1.29.3", features = ["serde", "v4"] }
+# Xác thực JWT/JWKS không cần crate `jsonwebtoken` (không có trong cache offline).
+ring = "0.17.14"
+base64 = "0.22.1"
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "charset", "http2", "json"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
