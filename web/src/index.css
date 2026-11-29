@@ -1,0 +1,70 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 210 25% 98%;
+    --foreground: 222 47% 11%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 11%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 47% 11%;
+
+    /* Clinical Deep Teal-Blue — clean ISO 15189 medical SaaS */
+    --primary: 199 89% 32%;
+    --primary-foreground: 210 40% 98%;
+
+    --secondary: 210 25% 94%;
+    --secondary-foreground: 222 47% 14%;
+
+    --muted: 210 24% 95%;
+    --muted-foreground: 215 16% 43%;
+
+    --accent: 197 64% 94%;
+    --accent-foreground: 199 89% 24%;
+
+    --destructive: 0 72% 48%;
+    --destructive-foreground: 210 40% 98%;
+
+    --success: 152 69% 31%;
+    --success-foreground: 0 0% 100%;
+
+    --warning: 38 92% 45%;
+    --warning-foreground: 222 47% 11%;
+
+    --border: 214 25% 88%;
+    --input: 214 25% 86%;
+    --ring: 199 89% 32%;
+
+    --radius: 0.5rem;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Visible focus indicators & high-contrast forced-colors support */
+:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  [aria-current="page"] {
+    outline: 2px solid Highlight;
+    forced-color-adjust: auto;
+  }
+}

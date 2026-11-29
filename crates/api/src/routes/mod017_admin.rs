@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use vietqora_shared::error::ErrorCode;
 use vietqora_shared::response::ApiResponse;
-use vietqora_shared::roles::RoleCode;
+use vietqora_shared::roles::{LabStatus, RoleCode};
 use vietqora_shared::tenant::TenantContext;
 use vietqora_shared::ApiError;
 
@@ -29,6 +29,7 @@ use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
     Router::new()
+        .route("/api/v1/me", get(me))
         .route("/api/v1/tenants", get(list_tenants).post(create_tenant))
         .route(
             "/api/v1/tenants/{id}",
@@ -41,6 +42,53 @@ pub fn router() -> Router<AppState> {
 }
 
 // ------------------------------- DTO ----------------------------------------
+
+/// Khớp 100% `MeResponse` trong `web/src/lib/api.ts`.
+#[derive(Debug, Serialize)]
+pub struct MeResponse {
+    pub user_id: Uuid,
+    pub email: Option<String>,
+    pub full_name: Option<String>,
+    pub role: RoleCode,
+    pub tenant_id: Uuid,
+    pub lab_code: Option<String>,
+    pub lab_name: Option<String>,
+    pub lab_status: LabStatus,
+}
+
+/// `GET /api/v1/me` — hồ sơ người dùng + Lab hiện tại (dùng cho Topbar frontend).
+async fn me(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<TenantContext>,
+) -> Result<Json<ApiResponse<MeResponse>>, ApiError> {
+    let mut tx = begin_with_tenant(&state.db, &ctx).await?;
+    let row: (Option<String>, Option<String>, Option<String>) = sqlx::query_as(
+        r#"
+        select u.email::text, t.lab_code, t.lab_name
+        from public.iam_users u
+        left join public.saas_tenants t on t.id = u.tenant_id
+        where u.id = $1 and u.is_active and not u.is_deleted
+        "#,
+    )
+    .bind(ctx.user_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(|_| ApiError::database_unavailable())?
+    .ok_or_else(ApiError::unauthorized)?;
+    tx.commit().await.map_err(|_| ApiError::internal())?;
+
+    let (email, lab_code, lab_name) = row;
+    Ok(Json(ApiResponse::ok(MeResponse {
+        user_id: ctx.user_id,
+        email,
+        full_name: None,
+        role: ctx.role,
+        tenant_id: ctx.tenant_id,
+        lab_code,
+        lab_name,
+        lab_status: ctx.lab_status,
+    })))
+}
 
 #[derive(Debug, Serialize)]
 pub struct TenantDto {
