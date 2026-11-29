@@ -28,13 +28,25 @@ pub async fn begin_with_tenant<'a>(
 }
 
 /// Gắn ngữ cảnh vào một transaction đã mở sẵn.
+///
+/// Hạ quyền sang `vietqora_api` (NOBYPASSRLS): role kết nối của pool có
+/// `BYPASSRLS`, nếu không đổi role thì mọi policy RLS bị bỏ qua.
 pub async fn set_tenant(tx: &mut PgTx<'_>, ctx: &TenantContext) -> Result<(), ApiError> {
-    sqlx::query("select set_config('app.current_tenant_id', $1, true), set_config('app.current_user_id', $2, true)")
-        .bind(ctx.tenant_id.to_string())
-        .bind(ctx.user_id.to_string())
+    sqlx::query("set local role vietqora_api")
         .execute(&mut **tx)
         .await
         .map_err(|_| ApiError::database_unavailable())?;
+    sqlx::query(
+        "select set_config('app.current_tenant_id', $1, true),
+                set_config('app.current_user_id', $2, true),
+                set_config('app.is_super', $3, true)",
+    )
+    .bind(ctx.tenant_id.to_string())
+    .bind(ctx.user_id.to_string())
+    .bind(if ctx.actor_is_super() { "true" } else { "false" })
+    .execute(&mut **tx)
+    .await
+    .map_err(|_| ApiError::database_unavailable())?;
     Ok(())
 }
 

@@ -1,8 +1,9 @@
-//! Trình xác minh JWT của Supabase Auth bằng JWKS (RS256).
+//! Trình xác minh JWT của Supabase Auth — RS256 (RSA-PKCS1) và ES256 (ECDSA P-256).
 //!
-//! Không dùng crate `jsonwebtoken` (không có trong cache offline): tự dựng
-//! theo RFC 7515/7519 — tách token, giải mã header/payload, tra khóa theo
-//! `kid` trong JWKS và xác minh chữ ký RSA-PKCS1-v1_5-SHA256 bằng `ring`.
+//! Tự dựng theo RFC 7515/7519 dùng `ring`, không dùng crate `jsonwebtoken`.
+//! - RS256: xác minh bằng `ring::signature::RSA_PKCS1_2048_8192_SHA256`.
+//! - ES256: xác minh bằng `ring::signature::ECDSA_P256_SHA256_FIXED`.
+//! Chặn `alg: none` và mọi giá trị HS* (không có khóa đối xứng phía server).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -10,7 +11,10 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use ring::signature::{RsaPublicKeyComponents, RSA_PKCS1_2048_8192_SHA256};
+use ring::signature::{
+    RsaPublicKeyComponents, RSA_PKCS1_2048_8192_SHA256,
+    UnparsedPublicKey, ECDSA_P256_SHA256_FIXED,
+};
 use serde::Deserialize;
 use tokio::sync::RwLock;
 
@@ -36,17 +40,25 @@ impl JwtError {
     }
 }
 
-/// Khóa công khai trong bộ JWKS (chỉ hỗ trợ RSA/RS256 — mặc định của Supabase).
+/// Khóa công khai trong bộ JWKS — RSA (RS256) hoặc EC P-256 (ES256).
 #[derive(Debug, Clone, Deserialize)]
 pub struct Jwk {
     pub kty: String,
     pub kid: String,
     #[serde(default)]
     pub alg: Option<String>,
-    /// Modulus (base64url không đệm).
+    // RSA fields
+    #[serde(default)]
     pub n: String,
-    /// Exponent (base64url không đệm).
+    #[serde(default)]
     pub e: String,
+    // EC fields (P-256)
+    #[serde(default)]
+    pub crv: Option<String>,
+    #[serde(default)]
+    pub x: Option<String>,
+    #[serde(default)]
+    pub y: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -63,26 +75,7 @@ pub struct VerifiedClaims {
     pub exp: u64,
 }
 
-/// D dựng khóa xác minh từ một JWK. Trả về `None` nếu không phải RSA/RS256.
-fn rsa_components(jwk: &Jwk) -> Result<RsaPublicKeyComponents<Vec<u8>>, JwtError> {
-    if jwk.kty != "RSA" {
-        return Err(JwtError::UnknownKey);
-    }
-    if let Some(alg) = &jwk.alg {
-        if alg != "RS256" {
-            return Err(JwtError::UnknownKey);
-        }
-    }
-    let n = URL_SAFE_NO_PAD
-        .decode(&jwk.n)
-        .map_err(|_| JwtError::Malformed)?;
-    let e = URL_SAFE_NO_PAD
-        .decode(&jwk.e)
-        .map_err(|_| JwtError::Malformed)?;
-    Ok(RsaPublicKeyComponents { n, e })
-}
-
-/// Xác minh một JWT (RS256) với bộ khóa JWKS cho trước và trả về claims.
+/// Xác minh một JWT (RS256 hoặc ES256) với bộ khóa JWKS và trả về claims.
 pub fn verify_with_jwks(token: &str, jwks: &Jwks, now: u64) -> Result<VerifiedClaims, JwtError> {
     let parts: Vec<&str> = token.split('.').collect();
     if parts.len() != 3 {
@@ -102,7 +95,8 @@ pub fn verify_with_jwks(token: &str, jwks: &Jwks, now: u64) -> Result<VerifiedCl
         .and_then(|k| k.as_str())
         .ok_or(JwtError::MissingClaim("kid"))?;
     let alg = header.get("alg").and_then(|a| a.as_str()).unwrap_or("");
-    if alg != "RS256" {
+    // Chỉ cho phép RS256 và ES256.
+    if alg != "RS256" && alg != "ES256" {
         return Err(JwtError::UnknownKey);
     }
 
@@ -111,14 +105,17 @@ pub fn verify_with_jwks(token: &str, jwks: &Jwks, now: u64) -> Result<VerifiedCl
         .iter()
         .find(|k| k.kid == kid)
         .ok_or(JwtError::UnknownKey)?;
-    let key = rsa_components(jwk)?;
 
     let signature = URL_SAFE_NO_PAD
         .decode(sig_b64)
         .map_err(|_| JwtError::Malformed)?;
     let signing_input = format!("{header_b64}.{payload_b64}");
-    key.verify(&RSA_PKCS1_2048_8192_SHA256, signing_input.as_bytes(), &signature)
-        .map_err(|_| JwtError::BadSignature)?;
+
+    match alg {
+        "RS256" => verify_rs256(jwk, signing_input.as_bytes(), &signature)?,
+        "ES256" => verify_es256(jwk, signing_input.as_bytes(), &signature)?,
+        _ => return Err(JwtError::UnknownKey),
+    }
 
     let payload: serde_json::Value = serde_json::from_slice(
         &URL_SAFE_NO_PAD
@@ -145,6 +142,55 @@ pub fn verify_with_jwks(token: &str, jwks: &Jwks, now: u64) -> Result<VerifiedCl
         .map(str::to_owned);
 
     Ok(VerifiedClaims { sub, email, exp })
+}
+
+/// Xác minh chữ ký RSA-PKCS1-v1_5-SHA256.
+fn verify_rs256(jwk: &Jwk, msg: &[u8], sig: &[u8]) -> Result<(), JwtError> {
+    if jwk.kty != "RSA" {
+        return Err(JwtError::UnknownKey);
+    }
+    if let Some(alg) = &jwk.alg {
+        if alg != "RS256" {
+            return Err(JwtError::UnknownKey);
+        }
+    }
+    if jwk.n.is_empty() || jwk.e.is_empty() {
+        return Err(JwtError::Malformed);
+    }
+    let n = URL_SAFE_NO_PAD.decode(&jwk.n).map_err(|_| JwtError::Malformed)?;
+    let e = URL_SAFE_NO_PAD.decode(&jwk.e).map_err(|_| JwtError::Malformed)?;
+    RsaPublicKeyComponents { n, e }
+        .verify(&RSA_PKCS1_2048_8192_SHA256, msg, sig)
+        .map_err(|_| JwtError::BadSignature)
+}
+
+/// Xác minh chữ ký ECDSA P-256 SHA-256 (định dạng IEEE P1363 — fixed).
+/// Supabase Auth ký JWT ES256 theo định dạng này.
+fn verify_es256(jwk: &Jwk, msg: &[u8], sig: &[u8]) -> Result<(), JwtError> {
+    if jwk.kty != "EC" {
+        return Err(JwtError::UnknownKey);
+    }
+    if let Some(alg) = &jwk.alg {
+        if alg != "ES256" {
+            return Err(JwtError::UnknownKey);
+        }
+    }
+    let crv = jwk.crv.as_deref().unwrap_or("");
+    if crv != "P-256" && !crv.is_empty() {
+        return Err(JwtError::UnknownKey);
+    }
+    let x_b64 = jwk.x.as_deref().ok_or(JwtError::Malformed)?;
+    let y_b64 = jwk.y.as_deref().ok_or(JwtError::Malformed)?;
+    let x = URL_SAFE_NO_PAD.decode(x_b64).map_err(|_| JwtError::Malformed)?;
+    let y = URL_SAFE_NO_PAD.decode(y_b64).map_err(|_| JwtError::Malformed)?;
+    // Dạng uncompressed: 0x04 || X || Y (65 bytes cho P-256).
+    let mut pk_bytes = Vec::with_capacity(1 + x.len() + y.len());
+    pk_bytes.push(0x04);
+    pk_bytes.extend_from_slice(&x);
+    pk_bytes.extend_from_slice(&y);
+    UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, &pk_bytes)
+        .verify(msg, sig)
+        .map_err(|_| JwtError::BadSignature)
 }
 
 /// Bộ xác minh có cache JWKS (làm mới định kỳ để xoay khóa không cần restart).
@@ -265,6 +311,9 @@ mod tests {
                 alg: Some("RS256".into()),
                 n,
                 e,
+                crv: None,
+                x: None,
+                y: None,
             },
             key,
         )
@@ -363,5 +412,84 @@ mod tests {
             verify_with_jwks("not-a-token", &jwks, 0),
             Err(JwtError::Malformed)
         );
+    }
+
+    // ------------------------------ ES256 -----------------------------------
+
+    fn es256_key() -> (Jwk, ring::signature::EcdsaKeyPair) {
+        use ring::signature::{EcdsaKeyPair, KeyPair, ECDSA_P256_SHA256_FIXED_SIGNING};
+        let rng = ring::rand::SystemRandom::new();
+        let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng)
+            .expect("gen p256");
+        let key = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref(), &rng)
+            .expect("parse p256");
+        // Khóa công khai dạng uncompressed: 0x04 || X(32) || Y(32).
+        let pk = key.public_key().as_ref();
+        assert_eq!(pk.len(), 65);
+        let jwk = Jwk {
+            kty: "EC".into(),
+            kid: "es-key".into(),
+            alg: Some("ES256".into()),
+            n: String::new(),
+            e: String::new(),
+            crv: Some("P-256".into()),
+            x: Some(URL_SAFE_NO_PAD.encode(&pk[1..33])),
+            y: Some(URL_SAFE_NO_PAD.encode(&pk[33..65])),
+        };
+        (jwk, key)
+    }
+
+    fn es256_token(key: &ring::signature::EcdsaKeyPair, payload: &serde_json::Value) -> String {
+        let header = serde_json::json!({"alg": "ES256", "kid": "es-key", "typ": "JWT"});
+        let signing_input = format!("{}.{}", b64(&header), b64(payload));
+        let rng = ring::rand::SystemRandom::new();
+        let sig = key.sign(&rng, signing_input.as_bytes()).expect("sign es256");
+        format!("{signing_input}.{}", URL_SAFE_NO_PAD.encode(sig.as_ref()))
+    }
+
+    #[test]
+    fn es256_valid_token_verifies() {
+        let (jwk, key) = es256_key();
+        let jwks = Jwks { keys: vec![jwk] };
+        let token = es256_token(
+            &key,
+            &serde_json::json!({"sub": "22222222-2222-2222-2222-222222222222", "exp": 1_999_999_999u64}),
+        );
+        let claims = verify_with_jwks(&token, &jwks, 1_700_000_000).unwrap();
+        assert_eq!(claims.sub, "22222222-2222-2222-2222-222222222222");
+    }
+
+    #[test]
+    fn es256_tampered_payload_fails() {
+        let (jwk, key) = es256_key();
+        let jwks = Jwks { keys: vec![jwk] };
+        let token = es256_token(&key, &serde_json::json!({"sub": "u1", "exp": 1_999_999_999u64}));
+        let sig = token.rsplit('.').next().unwrap();
+        let header = token.split('.').next().unwrap();
+        let forged = format!(
+            "{header}.{}.{sig}",
+            b64(&serde_json::json!({"sub": "victim", "exp": 1_999_999_999u64}))
+        );
+        assert_eq!(verify_with_jwks(&forged, &jwks, 0), Err(JwtError::BadSignature));
+    }
+
+    #[test]
+    fn es256_header_cannot_use_rsa_key() {
+        // Nhầm thuật toán: header ES256 nhưng `kid` trỏ tới khóa RSA → từ chối.
+        let (rsa_jwk, _) = generate_jwk();
+        let (_, ec_key) = es256_key();
+        let jwks = Jwks { keys: vec![Jwk { kid: "es-key".into(), ..rsa_jwk }] };
+        let token = es256_token(&ec_key, &serde_json::json!({"sub": "u1", "exp": 1_999_999_999u64}));
+        assert_eq!(verify_with_jwks(&token, &jwks, 0), Err(JwtError::UnknownKey));
+    }
+
+    #[test]
+    fn hs256_is_rejected() {
+        let (jwk, _) = es256_key();
+        let jwks = Jwks { keys: vec![jwk] };
+        let header = serde_json::json!({"alg": "HS256", "kid": "es-key"});
+        let payload = serde_json::json!({"sub": "u1", "exp": 1_999_999_999u64});
+        let token = format!("{}.{}.{}", b64(&header), b64(&payload), "c2ln");
+        assert_eq!(verify_with_jwks(&token, &jwks, 0), Err(JwtError::UnknownKey));
     }
 }

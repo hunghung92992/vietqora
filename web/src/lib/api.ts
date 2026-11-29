@@ -103,6 +103,127 @@ export interface IqcChainDto {
   is_active: boolean;
 }
 
+export interface IqcAnalyteDto {
+  id: string;
+  lab_id: string;
+  code: string;
+  name: string;
+  unit: string | null;
+  tea_pct: number | null;
+  allowable_bias_pct: number | null;
+  allowable_cv_pct: number | null;
+  quality_source: string | null;
+  is_active: boolean;
+}
+
+export interface IqcInstrumentDto {
+  id: string;
+  lab_id: string;
+  code: string;
+  name: string;
+  manufacturer: string | null;
+  is_active: boolean;
+}
+
+export interface IqcMethodDto {
+  id: string;
+  lab_id: string;
+  name: string;
+  principle: string | null;
+  is_active: boolean;
+}
+
+export interface IqcMaterialDto {
+  id: string;
+  lab_id: string;
+  name: string;
+  manufacturer: string | null;
+  levels_count: number;
+}
+
+export interface IqcLotDto {
+  id: string;
+  qc_material_id: string;
+  lot_code: string;
+  opened_date: string | null;
+  closed_expiry_date: string;
+  open_expiry_date: string | null;
+  status: string;
+}
+
+export interface IqcControlLimitDto {
+  id: string;
+  chain_id: string;
+  lot_id: string;
+  level_no: number;
+  mfg_mean: number | null;
+  mean: number;
+  sd: number;
+  effective_from: string;
+  effective_to: string | null;
+  status: string;
+}
+
+export interface IqcWestgardConfigDto {
+  id: string;
+  chain_id: string;
+  enabled_rules: string[];
+  westgard_scope_mode: string;
+  is_active: boolean;
+}
+
+export interface MeasurementPointDto {
+  id: string;
+  run_id: string;
+  run_date: string;
+  run_index: number;
+  lot_id: string;
+  lot_code: string;
+  level_no: number;
+  measured_value: number;
+  sdi: number;
+  plot_sdi: number;
+  is_excluded_from_stats: boolean;
+  eval_status: string;
+  rules: string[];
+  corrective_note: string | null;
+}
+
+export interface CreateLotRequest {
+  qc_material_id: string;
+  lot_code: string;
+  closed_expiry_date: string;
+  open_expiry_date?: string;
+}
+
+export interface CreateChainRequest {
+  lab_id: string;
+  analyte_id: string;
+  instrument_id: string;
+  method_id: string;
+  qc_material_id: string;
+  display_color?: string;
+}
+
+export interface CreateControlLimitRequest {
+  lot_id: string;
+  level_no: number;
+  mfg_mean?: number;
+  mean: number;
+  sd: number;
+  effective_from: string;
+}
+
+export interface CreateMeasurementRequest {
+  run_date: string;
+  run_index: number;
+  lot_id: string;
+  level_no: number;
+  measured_value: number;
+  is_excluded_from_stats?: boolean;
+  exclusion_reason?: string;
+}
+
 export interface EvaluateChainRequest {
   run_date: string;
   run_index: number;
@@ -124,6 +245,28 @@ export interface EvaluateChainResponse {
   engine_version: string;
   evaluated: number;
   evaluations: MeasurementEvaluationDto[];
+}
+
+export interface IqcViolationDto {
+  id: string;
+  measurement_id: string;
+  chain_id: string;
+  run_date: string;
+  run_index: number;
+  level_no: number;
+  measured_value: number;
+  sdi: number;
+  rule_code: string;
+  severity: "WARNING" | "REJECTION" | string;
+  scope: string;
+  detected_at_utc: string;
+  corrective_note: string | null;
+}
+
+export interface ViolationCapaDto {
+  capa_id: string;
+  incident_code: string;
+  violation_id: string;
 }
 
 const API_BASE_URL = (
@@ -285,6 +428,31 @@ function mapStatusToCode(status: number): ErrorCode {
 
 // --------------------------- Typed API helpers ------------------------------
 
+function toQuery(params: Record<string, string | number | undefined | null>): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== "") {
+      search.set(key, String(value));
+    }
+  }
+  const qs = search.toString();
+  return qs ? `?${qs}` : "";
+}
+
+export interface MeasurementFilter {
+  from_date?: string;
+  to_date?: string;
+  lot_id?: string;
+  level_no?: number;
+}
+
+export interface ViolationFilter {
+  chain_id?: string;
+  severity?: "WARNING" | "REJECTION";
+  from_date?: string;
+  to_date?: string;
+}
+
 export const apiClient = {
   getHealth: () =>
     rawApiRequest<HealthResponse>("/health", {
@@ -295,11 +463,68 @@ export const apiClient = {
 
   getMe: () => apiRequest<MeResponse>("/me", { method: "GET" }),
 
-  listIqcChains: () =>
-    apiRequest<IqcChainDto[]>("/iqc/chains", { method: "GET" }),
+  listIqcAnalytes: () => apiRequest<IqcAnalyteDto[]>("/iqc/analytes"),
+  listIqcInstruments: () => apiRequest<IqcInstrumentDto[]>("/iqc/instruments"),
+  listIqcMethods: () => apiRequest<IqcMethodDto[]>("/iqc/methods"),
+  listIqcMaterials: () => apiRequest<IqcMaterialDto[]>("/iqc/materials"),
+  listIqcLots: (qcMaterialId?: string) =>
+    apiRequest<IqcLotDto[]>(`/iqc/lots${toQuery({ qc_material_id: qcMaterialId })}`),
+  createIqcLot: (body: CreateLotRequest) =>
+    apiRequest<IqcLotDto>("/iqc/lots", {
+      method: "POST",
+      body,
+    }),
+  listIqcChains: () => apiRequest<IqcChainDto[]>("/iqc/chains"),
+  createIqcChain: (body: CreateChainRequest) =>
+    apiRequest<IqcChainDto>("/iqc/chains", {
+      method: "POST",
+      body,
+    }),
+
+  listControlLimits: (chainId: string, lotId?: string) =>
+    apiRequest<IqcControlLimitDto[]>(
+      `/iqc/chains/${chainId}/control-limits${toQuery({ lot_id: lotId })}`,
+    ),
+  createControlLimit: (chainId: string, body: CreateControlLimitRequest) =>
+    apiRequest<IqcControlLimitDto>(`/iqc/chains/${chainId}/control-limits`, {
+      method: "POST",
+      body,
+    }),
+
+  getWestgardConfig: (chainId: string) =>
+    apiRequest<IqcWestgardConfigDto>(`/iqc/chains/${chainId}/westgard-config`),
+
+  listMeasurements: (chainId: string, filter: MeasurementFilter = {}) =>
+    apiRequest<MeasurementPointDto[]>(
+      `/iqc/chains/${chainId}/measurements${toQuery({ ...filter })}`,
+    ),
+
+  createMeasurement: (chainId: string, body: CreateMeasurementRequest) =>
+    apiRequest<MeasurementPointDto>(`/iqc/chains/${chainId}/measurements`, {
+      method: "POST",
+      body,
+    }),
 
   evaluateIqcChain: (chainId: string, body: EvaluateChainRequest) =>
     apiRequest<EvaluateChainResponse>(`/iqc/chains/${chainId}/evaluate`, {
+      method: "POST",
+      body,
+    }),
+
+  listViolations: (filter: ViolationFilter = {}) =>
+    apiRequest<IqcViolationDto[]>(`/iqc/violations${toQuery({ ...filter })}`),
+
+  updateCorrectiveNote: (chainId: string, measurementId: string, correctiveNote: string) =>
+    apiRequest<unknown>(
+      `/iqc/chains/${chainId}/measurements/${measurementId}/corrective-note`,
+      { method: "PUT", body: { corrective_note: correctiveNote } },
+    ),
+
+  createViolationCapa: (
+    violationId: string,
+    body: { summary: string; risk_level?: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL" },
+  ) =>
+    apiRequest<ViolationCapaDto>(`/iqc/violations/${violationId}/capa`, {
       method: "POST",
       body,
     }),

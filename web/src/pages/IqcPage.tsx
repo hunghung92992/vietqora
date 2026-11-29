@@ -1,19 +1,42 @@
 import * as React from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
   AlertTriangle,
+  CalendarClock,
   CheckCircle2,
-  Database,
-  Play,
+  Eye,
+  Filter,
+  Layers,
+  Loader2,
+  PackagePlus,
   RefreshCw,
   ShieldAlert,
+  Sliders,
 } from "lucide-react";
 
 import {
   LeveyJenningsChart,
   type LeveyJenningsPoint,
+  type QcEvalStatus,
 } from "@/components/charts/LeveyJenningsChart";
+import {
+  DEMO_CHAIN_INFO,
+  DEMO_MEASUREMENTS,
+  daysAgoIsoDate,
+  findActiveControlLimit,
+  formatChainLabel,
+  getLotExpiryInfo,
+  roundHalfUp,
+  todayIsoDate,
+} from "@/components/iqc/iqc-helpers";
+import { MeasurementEntryCard } from "@/components/iqc/MeasurementEntryCard";
+import {
+  QuickCreateModal,
+  type QuickCreateTab,
+} from "@/components/iqc/QuickCreateModal";
+import { ViolationsPanel } from "@/components/iqc/ViolationsPanel";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -24,172 +47,689 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { useAuth } from "@/contexts/auth-context";
-import { ApiError, apiClient, type IqcChainDto } from "@/lib/api";
+import {
+  ApiError,
+  apiClient,
+  type IqcAnalyteDto,
+  type IqcInstrumentDto,
+  type IqcMaterialDto,
+  type IqcMethodDto,
+  type MeasurementPointDto,
+} from "@/lib/api";
+import { cn } from "@/lib/utils";
 
-interface SampleQcDataset {
-  id: string;
-  analyteName: string;
-  levelLabel: string;
-  instrumentName: string;
-  methodName: string;
-  unit: string;
-  mean: number;
-  sd: number;
-  points: LeveyJenningsPoint[];
+const SELECT_CLASS =
+  "flex h-9 w-full rounded-md border border-input bg-card px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50";
+
+function toChartStatus(status: string): QcEvalStatus {
+  if (status === "PASS" || status === "WARNING" || status === "REJECTION") {
+    return status;
+  }
+  return "PENDING";
 }
 
-const SAMPLE_DATASETS: SampleQcDataset[] = [
-  {
-    id: "glucose-l1",
-    analyteName: "Glucose",
-    levelLabel: "Mức 1 (Bình thường)",
-    instrumentName: "Cobas c503 #01",
-    methodName: "Hexokinase (UV)",
-    unit: "mmol/L",
-    mean: 5.5,
-    sd: 0.11,
-    points: [
-      { id: "p01", runLabel: "N01", runDate: "2026-11-10", value: 5.48, sdi: -0.18, status: "PASS", rules: [], lotCode: "QC-GLU-26A" },
-      { id: "p02", runLabel: "N02", runDate: "2026-11-11", value: 5.54, sdi: 0.36, status: "PASS", rules: [], lotCode: "QC-GLU-26A" },
-      { id: "p03", runLabel: "N03", runDate: "2026-11-12", value: 5.42, sdi: -0.73, status: "PASS", rules: [], lotCode: "QC-GLU-26A" },
-      { id: "p04", runLabel: "N04", runDate: "2026-11-13", value: 5.61, sdi: 1.0, status: "PASS", rules: [], lotCode: "QC-GLU-26A" },
-      { id: "p05", runLabel: "N05", runDate: "2026-11-14", value: 5.39, sdi: -1.0, status: "PASS", rules: [], lotCode: "QC-GLU-26A" },
-      { id: "p06", runLabel: "N06", runDate: "2026-11-15", value: 5.52, sdi: 0.18, status: "PASS", rules: [], lotCode: "QC-GLU-26A" },
-      { id: "p07", runLabel: "N07", runDate: "2026-11-16", value: 5.75, sdi: 2.27, status: "WARNING", rules: ["1_2s"], lotCode: "QC-GLU-26A" },
-      { id: "p08", runLabel: "N08", runDate: "2026-11-17", value: 5.47, sdi: -0.27, status: "PASS", rules: [], lotCode: "QC-GLU-26A" },
-      { id: "p09", runLabel: "N09", runDate: "2026-11-18", value: 5.58, sdi: 0.73, status: "PASS", rules: [], lotCode: "QC-GLU-26A" },
-      { id: "p10", runLabel: "N10", runDate: "2026-11-19", value: 5.74, sdi: 2.18, status: "WARNING", rules: ["1_2s"], lotCode: "QC-GLU-26A" },
-      { id: "p11", runLabel: "N11", runDate: "2026-11-20", value: 5.77, sdi: 2.45, status: "REJECTION", rules: ["2_2s"], lotCode: "QC-GLU-26A" },
-      { id: "p12", runLabel: "N12", runDate: "2026-11-21", value: 5.49, sdi: -0.09, status: "PASS", rules: [], lotCode: "QC-GLU-26A" },
-      { id: "p13", runLabel: "N13", runDate: "2026-11-22", value: 5.44, sdi: -0.55, status: "PASS", rules: [], lotCode: "QC-GLU-26A" },
-      { id: "p14", runLabel: "N14", runDate: "2026-11-23", value: 5.53, sdi: 0.27, status: "PASS", rules: [], lotCode: "QC-GLU-26A" },
-      { id: "p15", runLabel: "N15", runDate: "2026-11-24", value: 5.87, sdi: 3.36, status: "REJECTION", rules: ["1_3s"], lotCode: "QC-GLU-26A" },
-      { id: "p16", runLabel: "N16", runDate: "2026-11-25", value: 5.51, sdi: 0.09, status: "PASS", rules: [], lotCode: "QC-GLU-26A" },
-      { id: "p17", runLabel: "N17", runDate: "2026-11-26", value: 5.46, sdi: -0.36, status: "PASS", rules: [], lotCode: "QC-GLU-26A" },
-      { id: "p18", runLabel: "N18", runDate: "2026-11-27", value: 5.21, sdi: -2.64, status: "WARNING", rules: ["1_2s"], lotCode: "QC-GLU-26A" },
-      { id: "p19", runLabel: "N19", runDate: "2026-11-28", value: 5.55, sdi: 0.45, status: "PASS", rules: [], lotCode: "QC-GLU-26A" },
-      { id: "p20", runLabel: "N20", runDate: "2026-11-29", value: 5.49, sdi: -0.09, status: "PASS", rules: [], lotCode: "QC-GLU-26A" },
-    ],
-  },
-  {
-    id: "creatinine-l2",
-    analyteName: "Creatinine",
-    levelLabel: "Mức 2 (Bệnh lý)",
-    instrumentName: "Cobas c503 #01",
-    methodName: "Enzymatic",
-    unit: "µmol/L",
-    mean: 350.0,
-    sd: 10.5,
-    points: [
-      { id: "c01", runLabel: "N01", runDate: "2026-11-15", value: 348.2, sdi: -0.17, status: "PASS", rules: [], lotCode: "QC-CRE-26B" },
-      { id: "c02", runLabel: "N02", runDate: "2026-11-16", value: 353.5, sdi: 0.33, status: "PASS", rules: [], lotCode: "QC-CRE-26B" },
-      { id: "c03", runLabel: "N03", runDate: "2026-11-17", value: 362.1, sdi: 1.15, status: "PASS", rules: [], lotCode: "QC-CRE-26B" },
-      { id: "c04", runLabel: "N04", runDate: "2026-11-18", value: 364.8, sdi: 1.41, status: "PASS", rules: [], lotCode: "QC-CRE-26B" },
-      { id: "c05", runLabel: "N05", runDate: "2026-11-19", value: 363.2, sdi: 1.26, status: "PASS", rules: [], lotCode: "QC-CRE-26B" },
-      { id: "c06", runLabel: "N06", runDate: "2026-11-20", value: 366.9, sdi: 1.61, status: "REJECTION", rules: ["4_1s"], lotCode: "QC-CRE-26B" },
-      { id: "c07", runLabel: "N07", runDate: "2026-11-21", value: 351.0, sdi: 0.1, status: "PASS", rules: [], lotCode: "QC-CRE-26B" },
-      { id: "c08", runLabel: "N08", runDate: "2026-11-22", value: 325.4, sdi: -2.34, status: "WARNING", rules: ["1_2s"], lotCode: "QC-CRE-26B" },
-      { id: "c09", runLabel: "N09", runDate: "2026-11-23", value: 373.8, sdi: 2.27, status: "REJECTION", rules: ["R_4s"], lotCode: "QC-CRE-26B" },
-      { id: "c10", runLabel: "N10", runDate: "2026-11-24", value: 347.6, sdi: -0.23, status: "PASS", rules: [], lotCode: "QC-CRE-26B" },
-      { id: "c11", runLabel: "N11", runDate: "2026-11-25", value: 352.4, sdi: 0.23, status: "PASS", rules: [], lotCode: "QC-CRE-26B" },
-      { id: "c12", runLabel: "N12", runDate: "2026-11-26", value: 349.1, sdi: -0.09, status: "PASS", rules: [], lotCode: "QC-CRE-26B" },
-    ],
-  },
-];
+function mapMeasurementsToChartPoints(
+  items: MeasurementPointDto[],
+): LeveyJenningsPoint[] {
+  return items.map((m) => ({
+    id: m.id,
+    runLabel: `${m.run_date.slice(5)} #${m.run_index}`,
+    runDate: m.run_date,
+    runIndex: m.run_index,
+    levelNo: m.level_no,
+    value: m.measured_value,
+    sdi: m.sdi,
+    plotSdi: m.plot_sdi,
+    status: toChartStatus(m.eval_status),
+    rules: m.rules,
+    lotCode: m.lot_code,
+    isExcluded: m.is_excluded_from_stats,
+    correctiveNote: m.corrective_note,
+  }));
+}
 
 export function IqcPage() {
   const { session } = useAuth();
-  const [selectedSampleId, setSelectedSampleId] = React.useState(SAMPLE_DATASETS[0].id);
-  const [selectedChain, setSelectedChain] = React.useState<IqcChainDto | null>(null);
+  const queryClient = useQueryClient();
+  const tokenKey = session?.access_token ?? "anon";
+  const pointsTableTitleId = React.useId();
+
+  // Filter state
+  const [instrumentFilter, setInstrumentFilter] = React.useState("");
+  const [analyteFilter, setAnalyteFilter] = React.useState("");
+  const [selectedChainId, setSelectedChainId] = React.useState("");
+  const [selectedLotId, setSelectedLotId] = React.useState("");
+  const [levelFilter, setLevelFilter] = React.useState<string>("1");
+  const [fromDate, setFromDate] = React.useState(daysAgoIsoDate(30));
+  const [toDate, setToDate] = React.useState(todayIsoDate());
+  const [chartMode, setChartMode] = React.useState<"value" | "sdi">("value");
+  const [previewDemo, setPreviewDemo] = React.useState(false);
+
+  // Quick-create modal state
+  const [quickModalOpen, setQuickModalOpen] = React.useState(false);
+  const [quickModalTab, setQuickModalTab] = React.useState<QuickCreateTab>("lot");
+
+  // 1. Catalog queries
+  const analytesQuery = useQuery({
+    queryKey: ["iqc-analytes", tokenKey],
+    queryFn: () => apiClient.listIqcAnalytes(),
+    retry: 0,
+  });
+
+  const instrumentsQuery = useQuery({
+    queryKey: ["iqc-instruments", tokenKey],
+    queryFn: () => apiClient.listIqcInstruments(),
+    retry: 0,
+  });
+
+  const methodsQuery = useQuery({
+    queryKey: ["iqc-methods", tokenKey],
+    queryFn: () => apiClient.listIqcMethods(),
+    retry: 0,
+  });
+
+  const materialsQuery = useQuery({
+    queryKey: ["iqc-materials", tokenKey],
+    queryFn: () => apiClient.listIqcMaterials(),
+    retry: 0,
+  });
+
+  const lotsQuery = useQuery({
+    queryKey: ["iqc-lots", tokenKey],
+    queryFn: () => apiClient.listIqcLots(),
+    retry: 0,
+  });
 
   const chainsQuery = useQuery({
-    queryKey: ["iqc-chains", session?.access_token ?? "anon"],
+    queryKey: ["iqc-chains", tokenKey],
     queryFn: () => apiClient.listIqcChains(),
     retry: 0,
   });
 
-  const evaluateMutation = useMutation({
-    mutationFn: (chainId: string) =>
-      apiClient.evaluateIqcChain(chainId, {
-        run_date: new Date().toISOString().slice(0, 10),
-        run_index: 1,
-      }),
+  const analytes = analytesQuery.data ?? [];
+  const instruments = instrumentsQuery.data ?? [];
+  const methods = methodsQuery.data ?? [];
+  const materials = materialsQuery.data ?? [];
+  const allLots = lotsQuery.data ?? [];
+  const allChains = chainsQuery.data ?? [];
+
+  const analyteMap = React.useMemo(
+    () => new Map<string, IqcAnalyteDto>(analytes.map((a) => [a.id, a])),
+    [analytes],
+  );
+  const instrumentMap = React.useMemo(
+    () => new Map<string, IqcInstrumentDto>(instruments.map((i) => [i.id, i])),
+    [instruments],
+  );
+  const methodMap = React.useMemo(
+    () => new Map<string, IqcMethodDto>(methods.map((m) => [m.id, m])),
+    [methods],
+  );
+  const materialMap = React.useMemo(
+    () => new Map<string, IqcMaterialDto>(materials.map((m) => [m.id, m])),
+    [materials],
+  );
+
+  const chainLabelMap = React.useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of allChains) {
+      map.set(
+        c.id,
+        formatChainLabel(c, analyteMap, instrumentMap, methodMap, materialMap),
+      );
+    }
+    return map;
+  }, [allChains, analyteMap, instrumentMap, methodMap, materialMap]);
+
+  // Filter chains by instrument & analyte
+  const filteredChains = React.useMemo(() => {
+    return allChains.filter((c) => {
+      if (instrumentFilter && c.instrument_id !== instrumentFilter) return false;
+      if (analyteFilter && c.analyte_id !== analyteFilter) return false;
+      return true;
+    });
+  }, [allChains, instrumentFilter, analyteFilter]);
+
+  // Keep selectedChainId valid whenever filteredChains updates
+  React.useEffect(() => {
+    if (filteredChains.length === 0) {
+      if (selectedChainId) setSelectedChainId("");
+      return;
+    }
+    if (!filteredChains.some((c) => c.id === selectedChainId)) {
+      const preferred = filteredChains.find((c) => c.is_active) ?? filteredChains[0];
+      setSelectedChainId(preferred.id);
+    }
+  }, [filteredChains, selectedChainId]);
+
+  const selectedChain = React.useMemo(
+    () => filteredChains.find((c) => c.id === selectedChainId) ?? null,
+    [filteredChains, selectedChainId],
+  );
+
+  // Lots belonging to the selected chain's material
+  const chainLots = React.useMemo(() => {
+    if (!selectedChain) return allLots;
+    return allLots.filter((lot) => lot.qc_material_id === selectedChain.qc_material_id);
+  }, [allLots, selectedChain]);
+
+  React.useEffect(() => {
+    if (!selectedLotId) return;
+    if (!chainLots.some((l) => l.id === selectedLotId)) {
+      setSelectedLotId("");
+    }
+  }, [chainLots, selectedLotId]);
+
+  const selectedLot = React.useMemo(
+    () => chainLots.find((l) => l.id === selectedLotId) ?? null,
+    [chainLots, selectedLotId],
+  );
+
+  const parsedLevelFilter =
+    levelFilter === "ALL" ? undefined : Number.parseInt(levelFilter, 10);
+
+  // 2. Chain-scoped operational queries
+  const controlLimitsQuery = useQuery({
+    queryKey: ["iqc-control-limits", selectedChain?.id ?? "", selectedLotId],
+    queryFn: () =>
+      apiClient.listControlLimits(selectedChain!.id, selectedLotId || undefined),
+    enabled: Boolean(selectedChain?.id),
+    retry: 0,
   });
 
-  const activeDataset =
-    SAMPLE_DATASETS.find((d) => d.id === selectedSampleId) ?? SAMPLE_DATASETS[0];
+  const westgardConfigQuery = useQuery({
+    queryKey: ["iqc-westgard-config", selectedChain?.id ?? ""],
+    queryFn: () => apiClient.getWestgardConfig(selectedChain!.id),
+    enabled: Boolean(selectedChain?.id),
+    retry: 0,
+  });
 
-  const cvPercent = ((activeDataset.sd / activeDataset.mean) * 100).toFixed(2);
-  const passCount = activeDataset.points.filter((p) => p.status === "PASS").length;
-  const warningCount = activeDataset.points.filter((p) => p.status === "WARNING").length;
-  const rejectionCount = activeDataset.points.filter((p) => p.status === "REJECTION").length;
-  const passRate = ((passCount / activeDataset.points.length) * 100).toFixed(1);
+  const measurementsQuery = useQuery({
+    queryKey: [
+      "iqc-measurements",
+      selectedChain?.id ?? "",
+      fromDate,
+      toDate,
+      selectedLotId,
+      levelFilter,
+    ],
+    queryFn: () =>
+      apiClient.listMeasurements(selectedChain!.id, {
+        from_date: fromDate || undefined,
+        to_date: toDate || undefined,
+        lot_id: selectedLotId || undefined,
+        level_no: parsedLevelFilter,
+      }),
+    enabled: Boolean(selectedChain?.id),
+    retry: 0,
+  });
 
-  const apiError = chainsQuery.error instanceof ApiError ? chainsQuery.error : null;
+  const selectedAnalyte = selectedChain ? analyteMap.get(selectedChain.analyte_id) : undefined;
+  const selectedInstrument = selectedChain
+    ? instrumentMap.get(selectedChain.instrument_id)
+    : undefined;
+  const selectedMethod = selectedChain ? methodMap.get(selectedChain.method_id) : undefined;
+  const selectedMaterial = selectedChain
+    ? materialMap.get(selectedChain.qc_material_id)
+    : undefined;
+
+  const controlLimits = controlLimitsQuery.data ?? [];
+  const activeControlLimit = React.useMemo(
+    () =>
+      findActiveControlLimit(
+        controlLimits,
+        selectedLotId || chainLots[0]?.id,
+        parsedLevelFilter ?? 1,
+      ),
+    [controlLimits, selectedLotId, chainLots, parsedLevelFilter],
+  );
+
+  const primaryCatalogError =
+    chainsQuery.error instanceof ApiError ? chainsQuery.error : null;
+  const isCatalogLoading =
+    chainsQuery.isPending && !primaryCatalogError;
+
+  const useDemoData = previewDemo && !selectedChain;
+
+  const liveMeasurements = measurementsQuery.data ?? [];
+  const displayedMeasurements = useDemoData ? DEMO_MEASUREMENTS : liveMeasurements;
+  const chartPoints = React.useMemo(
+    () => mapMeasurementsToChartPoints(displayedMeasurements),
+    [displayedMeasurements],
+  );
+
+  const effectiveMean = useDemoData
+    ? DEMO_CHAIN_INFO.mean
+    : activeControlLimit?.mean;
+  const effectiveSd = useDemoData ? DEMO_CHAIN_INFO.sd : activeControlLimit?.sd;
+  const effectiveUnit = useDemoData
+    ? DEMO_CHAIN_INFO.unit
+    : (selectedAnalyte?.unit ?? "");
+  const effectiveTitle = useDemoData
+    ? DEMO_CHAIN_INFO.analyteName
+    : selectedAnalyte
+      ? `${selectedAnalyte.name} (${selectedAnalyte.code})`
+      : "Nội kiểm IQC";
+
+  // Automatically switch to SDI if viewing all levels together or if no control limit exists
+  const resolvedChartMode: "value" | "sdi" =
+    chartMode === "value" &&
+    (parsedLevelFilter !== undefined || useDemoData) &&
+    effectiveMean !== undefined &&
+    effectiveSd !== undefined &&
+    effectiveSd > 0
+      ? "value"
+      : "sdi";
+
+  // KPI stats
+  const totalPoints = displayedMeasurements.length;
+  const passCount = displayedMeasurements.filter((p) => p.eval_status === "PASS").length;
+  const warningCount = displayedMeasurements.filter((p) => p.eval_status === "WARNING").length;
+  const rejectionCount = displayedMeasurements.filter(
+    (p) => p.eval_status === "REJECTION",
+  ).length;
+  const passRate = totalPoints > 0 ? roundHalfUp((passCount / totalPoints) * 100, 1) : "—";
+  const cvPct =
+    effectiveMean && effectiveSd && effectiveMean !== 0
+      ? roundHalfUp((effectiveSd / Math.abs(effectiveMean)) * 100, 2)
+      : null;
+
+  const lotExpiry = selectedLot ? getLotExpiryInfo(selectedLot) : null;
+  const wgConfig = westgardConfigQuery.data;
+
+  const handleRefreshAll = () => {
+    queryClient.invalidateQueries({ queryKey: ["iqc-analytes"] });
+    queryClient.invalidateQueries({ queryKey: ["iqc-instruments"] });
+    queryClient.invalidateQueries({ queryKey: ["iqc-methods"] });
+    queryClient.invalidateQueries({ queryKey: ["iqc-materials"] });
+    queryClient.invalidateQueries({ queryKey: ["iqc-lots"] });
+    queryClient.invalidateQueries({ queryKey: ["iqc-chains"] });
+    queryClient.invalidateQueries({ queryKey: ["iqc-control-limits"] });
+    queryClient.invalidateQueries({ queryKey: ["iqc-westgard-config"] });
+    queryClient.invalidateQueries({ queryKey: ["iqc-measurements"] });
+    queryClient.invalidateQueries({ queryKey: ["iqc-violations"] });
+  };
+
+  const openQuickModal = (tab: QuickCreateTab) => {
+    setQuickModalTab(tab);
+    setQuickModalOpen(true);
+  };
+
+  const isAnyFetching =
+    chainsQuery.isFetching ||
+    measurementsQuery.isFetching ||
+    controlLimitsQuery.isFetching;
+
+  const levelsCount = selectedMaterial?.levels_count ?? 3;
 
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-bold tracking-tight text-foreground">
               Nội kiểm IQC Nâng cao
             </h1>
             <Badge variant="outline" className="font-mono text-xs">
               MOD-003
             </Badge>
+            {useDemoData ? (
+              <Badge variant="warning" className="text-xs">
+                Chế độ mô phỏng CLSI C24
+              </Badge>
+            ) : null}
           </div>
           <p className="mt-1 text-sm text-muted-foreground">
-            Biểu đồ Levey-Jennings chuẩn CLSI C24, đánh giá đa quy tắc Westgard
-            (12 quy tắc + 7T / Across-Level) kết nối API Rust.
+            Biểu đồ Levey-Jennings chuẩn CLSI C24, đánh giá đa quy tắc Westgard (12 quy tắc + 7T /
+            Across-Level) và quản lý khắc phục / CAPA theo ISO 15189.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {SAMPLE_DATASETS.map((ds) => (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => openQuickModal("lot")}
+          >
+            <PackagePlus className="size-3.5" aria-hidden="true" />
+            <span>Tạo lô QC</span>
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => openQuickModal("chain")}
+          >
+            <Layers className="size-3.5" aria-hidden="true" />
+            <span>Tạo chuỗi QC</span>
+          </Button>
+          {selectedChain ? (
             <Button
-              key={ds.id}
               type="button"
               size="sm"
-              variant={ds.id === activeDataset.id ? "default" : "outline"}
-              onClick={() => setSelectedSampleId(ds.id)}
+              variant="outline"
+              onClick={() => openQuickModal("limit")}
             >
-              {ds.analyteName} ({ds.levelLabel.split(" ")[1]})
+              <Sliders className="size-3.5" aria-hidden="true" />
+              <span>Ngưỡng Mean/SD</span>
             </Button>
-          ))}
+          ) : null}
           <Button
             type="button"
             size="sm"
             variant="secondary"
-            onClick={() => chainsQuery.refetch()}
-            disabled={chainsQuery.isFetching}
+            onClick={handleRefreshAll}
+            disabled={isAnyFetching}
           >
             <RefreshCw
-              className={`size-3.5 ${chainsQuery.isFetching ? "animate-spin" : ""}`}
+              className={cn("size-3.5", isAnyFetching && "animate-spin")}
               aria-hidden="true"
             />
-            <span>Đồng bộ API</span>
+            <span>Đồng bộ</span>
           </Button>
         </div>
       </div>
+
+      {/* API auth / empty catalog banner */}
+      {primaryCatalogError ? (
+        <Alert variant={primaryCatalogError.isUnauthorized ? "warning" : "destructive"}>
+          <AlertTriangle aria-hidden="true" />
+          <AlertTitle>
+            {primaryCatalogError.isUnauthorized
+              ? "Chưa đăng nhập phiên làm việc"
+              : `Lỗi kết nối API (${primaryCatalogError.code})`}
+          </AlertTitle>
+          <AlertDescription className="mt-1 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <span>{primaryCatalogError.detail}</span>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {primaryCatalogError.isUnauthorized ? (
+                <Button asChild size="sm">
+                  <Link to="/login">Đăng nhập ngay</Link>
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setPreviewDemo((prev) => !prev)}
+              >
+                <Eye className="size-3.5" aria-hidden="true" />
+                <span>{previewDemo ? "Ẩn mô phỏng" : "Xem mô phỏng CLSI C24"}</span>
+              </Button>
+            </div>
+          </AlertDescription>
+        </Alert>
+      ) : !isCatalogLoading && allChains.length === 0 ? (
+        <Alert variant="warning">
+          <AlertTriangle aria-hidden="true" />
+          <AlertTitle>Phòng xét nghiệm chưa có chuỗi IQC nào</AlertTitle>
+          <AlertDescription className="mt-1 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <span>
+              Hãy tạo chuỗi QC mới (Xét nghiệm + Thiết bị + Phương pháp + Vật liệu QC) để bắt đầu
+              nhập điểm nội kiểm và theo dõi Levey-Jennings.
+            </span>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => openQuickModal("chain")}
+              >
+                <Layers className="size-3.5" aria-hidden="true" />
+                <span>Tạo chuỗi QC đầu tiên</span>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setPreviewDemo((prev) => !prev)}
+              >
+                <Eye className="size-3.5" aria-hidden="true" />
+                <span>{previewDemo ? "Ẩn mô phỏng" : "Xem mô phỏng CLSI C24"}</span>
+              </Button>
+            </div>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {/* Filter Bar (<search> semantic landmark) */}
+      <Card>
+        <CardHeader className="border-b pb-3 pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <CardTitle className="flex items-center gap-2 text-sm font-semibold">
+              <Filter className="size-4 text-primary" aria-hidden="true" />
+              <span>Bộ lọc Thiết bị · Xét nghiệm · Chuỗi QC · Lô QC</span>
+            </CardTitle>
+            {lotExpiry ? (
+              <Badge variant={lotExpiry.variant} className="gap-1.5">
+                <CalendarClock className="size-3.5" aria-hidden="true" />
+                <span>
+                  {lotExpiry.isOpenExpiry ? "Open Expiry:" : "Closed Expiry:"} {lotExpiry.label}
+                </span>
+              </Badge>
+            ) : null}
+          </div>
+        </CardHeader>
+
+        <CardContent className="pt-4">
+          <search aria-label="Lọc dữ liệu nội kiểm IQC">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+              {/* Instrument */}
+              <div className="space-y-1.5">
+                <Label htmlFor="iqc-filter-instrument" className="text-xs">
+                  Thiết bị
+                </Label>
+                <select
+                  id="iqc-filter-instrument"
+                  name="instrument_id"
+                  className={SELECT_CLASS}
+                  value={instrumentFilter}
+                  onChange={(e) => setInstrumentFilter(e.target.value)}
+                >
+                  <option value="">Tất cả thiết bị ({instruments.length})</option>
+                  {instruments.map((inst) => (
+                    <option key={inst.id} value={inst.id}>
+                      {inst.code} — {inst.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Analyte */}
+              <div className="space-y-1.5">
+                <Label htmlFor="iqc-filter-analyte" className="text-xs">
+                  Xét nghiệm
+                </Label>
+                <select
+                  id="iqc-filter-analyte"
+                  name="analyte_id"
+                  className={SELECT_CLASS}
+                  value={analyteFilter}
+                  onChange={(e) => setAnalyteFilter(e.target.value)}
+                >
+                  <option value="">Tất cả xét nghiệm ({analytes.length})</option>
+                  {analytes.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.code} — {a.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Chain */}
+              <div className="space-y-1.5 lg:col-span-2">
+                <Label htmlFor="iqc-filter-chain" className="text-xs">
+                  Chuỗi QC ({filteredChains.length})
+                </Label>
+                <select
+                  id="iqc-filter-chain"
+                  name="chain_id"
+                  className={SELECT_CLASS}
+                  value={selectedChainId}
+                  onChange={(e) => setSelectedChainId(e.target.value)}
+                  disabled={filteredChains.length === 0}
+                >
+                  {filteredChains.length === 0 ? (
+                    <option value="">Không có chuỗi phù hợp</option>
+                  ) : (
+                    filteredChains.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {chainLabelMap.get(c.id) ?? c.id}
+                        {!c.is_active ? " [Ngưng]" : ""}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
+
+              {/* Lot */}
+              <div className="space-y-1.5">
+                <Label htmlFor="iqc-filter-lot" className="text-xs">
+                  Lô QC ({chainLots.length})
+                </Label>
+                <select
+                  id="iqc-filter-lot"
+                  name="lot_id"
+                  className={SELECT_CLASS}
+                  value={selectedLotId}
+                  onChange={(e) => setSelectedLotId(e.target.value)}
+                >
+                  <option value="">Tất cả lô</option>
+                  {chainLots.map((lot) => (
+                    <option key={lot.id} value={lot.id}>
+                      {lot.lot_code} ({lot.status})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Level */}
+              <div className="space-y-1.5">
+                <Label htmlFor="iqc-filter-level" className="text-xs">
+                  Mức QC
+                </Label>
+                <select
+                  id="iqc-filter-level"
+                  name="level_no"
+                  className={SELECT_CLASS}
+                  value={levelFilter}
+                  onChange={(e) => setLevelFilter(e.target.value)}
+                >
+                  <option value="ALL">Tất cả mức (SDI)</option>
+                  {Array.from({ length: Math.min(3, Math.max(1, levelsCount)) }, (_, i) => i + 1).map(
+                    (lvl) => (
+                      <option key={lvl} value={String(lvl)}>
+                        Mức {lvl}
+                      </option>
+                    ),
+                  )}
+                </select>
+              </div>
+            </div>
+
+            {/* Date range row */}
+            <div className="mt-3 flex flex-wrap items-end justify-between gap-3 border-t pt-3">
+              <div className="flex flex-wrap items-end gap-3">
+                <div className="space-y-1">
+                  <Label htmlFor="iqc-filter-from" className="text-xs">
+                    Từ ngày
+                  </Label>
+                  <Input
+                    id="iqc-filter-from"
+                    name="from_date"
+                    type="date"
+                    value={fromDate}
+                    onChange={(e) => setFromDate(e.target.value)}
+                    className="h-8 w-40 text-xs"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="iqc-filter-to" className="text-xs">
+                    Đến ngày
+                  </Label>
+                  <Input
+                    id="iqc-filter-to"
+                    name="to_date"
+                    type="date"
+                    value={toDate}
+                    onChange={(e) => setToDate(e.target.value)}
+                    className="h-8 w-40 text-xs"
+                  />
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {[
+                    { label: "7 ngày", days: 7 },
+                    { label: "30 ngày", days: 30 },
+                    { label: "90 ngày", days: 90 },
+                  ].map((preset) => (
+                    <Button
+                      key={preset.days}
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-8 px-2.5 text-xs"
+                      onClick={() => {
+                        setFromDate(daysAgoIsoDate(preset.days));
+                        setToDate(todayIsoDate());
+                      }}
+                    >
+                      {preset.label}
+                    </Button>
+                  ))}
+                </div>
+              </div>
+
+              {wgConfig ? (
+                <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                  <span>Westgard:</span>
+                  <Badge variant="secondary" className="font-mono text-[11px]">
+                    {wgConfig.enabled_rules.length > 0
+                      ? `${wgConfig.enabled_rules.length} quy tắc`
+                      : "12 quy tắc chuẩn"}
+                  </Badge>
+                  <Badge variant="outline" className="font-mono text-[11px]">
+                    {wgConfig.westgard_scope_mode}
+                  </Badge>
+                </div>
+              ) : null}
+            </div>
+          </search>
+        </CardContent>
+      </Card>
 
       {/* KPI Metrics Row */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card>
           <CardHeader className="pb-2">
-            <CardDescription>Giá trị trung bình (Mean) / SD</CardDescription>
+            <CardDescription>Ngưỡng kiểm soát (Mean ± SD)</CardDescription>
             <CardTitle className="text-xl font-bold tabular-nums">
-              {activeDataset.mean.toFixed(2)} ± {activeDataset.sd.toFixed(2)}{" "}
-              <span className="text-sm font-normal text-muted-foreground">
-                {activeDataset.unit}
-              </span>
+              {effectiveMean !== undefined && effectiveSd !== undefined ? (
+                <>
+                  {roundHalfUp(effectiveMean, 2)} ± {roundHalfUp(effectiveSd, 2)}{" "}
+                  <span className="text-sm font-normal text-muted-foreground">
+                    {effectiveUnit}
+                  </span>
+                </>
+              ) : (
+                <span className="text-base font-medium text-muted-foreground">
+                  Chưa thiết lập
+                </span>
+              )}
             </CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground tabular-nums">
-            CV mục tiêu: <strong className="text-foreground">{cvPercent}%</strong> •{" "}
-            {activeDataset.methodName}
+            {cvPct ? (
+              <>
+                CV mục tiêu: <strong className="text-foreground">{cvPct}%</strong>
+                {activeControlLimit ? ` • Hiệu lực từ ${activeControlLimit.effective_from}` : ""}
+              </>
+            ) : (
+              "Chọn 1 mức QC có khoảng kiểm soát hiệu lực"
+            )}
           </CardContent>
         </Card>
 
@@ -198,11 +738,11 @@ export function IqcPage() {
             <CardDescription>Tỷ lệ đạt (PASS)</CardDescription>
             <CardTitle className="flex items-center gap-2 text-xl font-bold text-emerald-700 tabular-nums">
               <CheckCircle2 className="size-5" aria-hidden="true" />
-              {passRate}%
+              {passRate === "—" ? "—" : `${passRate}%`}
             </CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground tabular-nums">
-            {passCount}/{activeDataset.points.length} điểm đo trong ngưỡng kiểm soát
+            {passCount}/{totalPoints} điểm đo đạt chuẩn trong giai đoạn lọc
           </CardContent>
         </Card>
 
@@ -215,7 +755,7 @@ export function IqcPage() {
             </CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground">
-            Quy tắc cảnh báo sớm (1_2s) cần theo dõi
+            Quy tắc cảnh báo sớm (1_2s) cần theo dõi sát
           </CardContent>
         </Card>
 
@@ -228,207 +768,283 @@ export function IqcPage() {
             </CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground">
-            Yêu cầu chặn trả kết quả & ghi nhận CAPA
+            {rejectionCount > 0
+              ? "Yêu cầu Hard-Lock chặn trả KQ & ghi nhận CAPA"
+              : "Không có lỗi hệ thống / ngẫu nhiên nghiêm trọng"}
           </CardContent>
         </Card>
       </div>
 
-      {/* Main Levey-Jennings Chart */}
-      <Card>
-        <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b pb-4">
-          <div>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Activity className="size-4 text-primary" aria-hidden="true" />
-              <span>
-                Biểu đồ Levey-Jennings — {activeDataset.analyteName} ({activeDataset.levelLabel})
-              </span>
-            </CardTitle>
-            <CardDescription className="mt-1">
-              Thiết bị: <strong>{activeDataset.instrumentName}</strong> • Phương pháp:{" "}
-              <strong>{activeDataset.methodName}</strong> • Đơn vị: {activeDataset.unit}
-            </CardDescription>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <Badge variant="success">● Đạt (PASS)</Badge>
-            <Badge variant="warning">▲ Cảnh báo (1_2s)</Badge>
-            <Badge variant="destructive">◆ Loại bỏ (1_3s / 2_2s / R_4s / 4_1s)</Badge>
-          </div>
-        </CardHeader>
+      {/* Main Workspace: Levey-Jennings Chart (8 cols) + Quick Entry Form (4 cols) */}
+      <div className="grid gap-6 xl:grid-cols-12">
+        <Card className="xl:col-span-8">
+          <CardHeader className="flex flex-col gap-3 border-b pb-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Activity className="size-4 text-primary" aria-hidden="true" />
+                <span>Biểu đồ Levey-Jennings — {effectiveTitle}</span>
+              </CardTitle>
+              <CardDescription className="mt-1">
+                {useDemoData ? (
+                  <>
+                    Thiết bị: <strong>{DEMO_CHAIN_INFO.instrumentName}</strong> • Phương pháp:{" "}
+                    <strong>{DEMO_CHAIN_INFO.methodName}</strong> • Lô:{" "}
+                    <span className="font-mono">{DEMO_CHAIN_INFO.lotCode}</span>
+                  </>
+                ) : selectedChain ? (
+                  <>
+                    Thiết bị: <strong>{selectedInstrument?.name ?? "—"}</strong> • Phương pháp:{" "}
+                    <strong>{selectedMethod?.name ?? "—"}</strong> • Vật liệu:{" "}
+                    <strong>{selectedMaterial?.name ?? "—"}</strong>
+                  </>
+                ) : (
+                  "Chọn chuỗi QC để hiển thị biểu đồ kiểm soát chất lượng."
+                )}
+              </CardDescription>
+            </div>
 
-        <CardContent className="pt-4">
-          <LeveyJenningsChart
-            title={activeDataset.analyteName}
-            unit={activeDataset.unit}
-            mean={activeDataset.mean}
-            sd={activeDataset.sd}
-            points={activeDataset.points}
-          />
-        </CardContent>
-      </Card>
-
-      {/* Live Backend API Connection Panel (MOD-003) */}
-      <div className="grid gap-6 lg:grid-cols-5">
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Database className="size-4 text-primary" aria-hidden="true" />
-              <span>Chuỗi IQC từ Rust API</span>
-            </CardTitle>
-            <CardDescription>
-              Kết nối trực tiếp <code className="font-mono text-xs">GET /api/v1/iqc/chains</code>{" "}
-              qua RLS TenantTx.
-            </CardDescription>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex rounded-md border bg-muted/40 p-0.5 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setChartMode("value")}
+                  disabled={
+                    (!useDemoData && parsedLevelFilter === undefined) ||
+                    effectiveMean === undefined ||
+                    effectiveSd === undefined
+                  }
+                  className={cn(
+                    "rounded px-2.5 py-1 font-medium transition-colors disabled:opacity-45",
+                    resolvedChartMode === "value"
+                      ? "bg-card text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  Giá trị thực
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setChartMode("sdi")}
+                  className={cn(
+                    "rounded px-2.5 py-1 font-medium transition-colors",
+                    resolvedChartMode === "sdi"
+                      ? "bg-card text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  SDI (Z-score)
+                </button>
+              </div>
+            </div>
           </CardHeader>
-          <CardContent className="space-y-3">
-            {chainsQuery.isPending ? (
-              <p className="text-sm text-muted-foreground">
-                Đang tải danh sách chuỗi IQC…
-              </p>
-            ) : apiError ? (
-              <Alert variant={apiError.isUnauthorized ? "warning" : "destructive"}>
-                <AlertTriangle aria-hidden="true" />
-                <AlertTitle>{apiError.code}</AlertTitle>
-                <AlertDescription>
-                  {apiError.detail}
-                  {apiError.isUnauthorized
-                    ? " Vui lòng đăng nhập tại trang /login để đính kèm Bearer JWT."
-                    : ""}
-                </AlertDescription>
-              </Alert>
-            ) : chainsQuery.data && chainsQuery.data.length > 0 ? (
-              <div className="space-y-2">
-                {chainsQuery.data.map((chain) => (
-                  <div
-                    key={chain.id}
-                    className={`flex items-center justify-between rounded-md border p-2.5 text-xs ${
-                      selectedChain?.id === chain.id
-                        ? "border-primary bg-accent/50"
-                        : "bg-background"
-                    }`}
-                  >
-                    <div className="min-w-0">
-                      <div className="font-mono font-semibold text-foreground truncate">
-                        {chain.id}
-                      </div>
-                      <div className="text-muted-foreground">
-                        Trạng thái: {chain.is_active ? "Đang hoạt động" : "Tạm ngưng"}
-                      </div>
-                    </div>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        setSelectedChain(chain);
-                        evaluateMutation.mutate(chain.id);
-                      }}
-                      disabled={evaluateMutation.isPending}
-                    >
-                      <Play className="size-3" aria-hidden="true" />
-                      <span>Đánh giá</span>
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="rounded-md border border-dashed p-4 text-sm text-muted-foreground">
-                Kết nối API thành công nhưng Lab hiện chưa có chuỗi IQC nào trong{" "}
-                <code className="font-mono text-xs">iqc_chains</code>. Đang hiển thị
-                dữ liệu chuẩn CLSI C24 mẫu ở biểu đồ bên trên.
-              </div>
-            )}
 
-            {evaluateMutation.isError && evaluateMutation.error instanceof ApiError ? (
+          <CardContent className="pt-4 space-y-3">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <Badge variant="success">● Đạt (PASS)</Badge>
+              <Badge variant="warning">▲ Cảnh báo (WARNING)</Badge>
+              <Badge variant="destructive">◆ Loại bỏ (REJECTION)</Badge>
+              <Badge variant="secondary">■ Chờ đánh giá (PENDING)</Badge>
+            </div>
+
+            {measurementsQuery.isPending && selectedChain ? (
+              <div className="flex h-[420px] items-center justify-center gap-2 text-sm text-muted-foreground">
+                <Loader2 className="size-4 animate-spin text-primary" aria-hidden="true" />
+                <span>Đang tải dữ liệu biểu đồ Levey-Jennings…</span>
+              </div>
+            ) : measurementsQuery.error instanceof ApiError ? (
               <Alert variant="destructive">
                 <AlertTriangle aria-hidden="true" />
-                <AlertTitle>Đánh giá Westgard: {evaluateMutation.error.code}</AlertTitle>
-                <AlertDescription>{evaluateMutation.error.detail}</AlertDescription>
+                <AlertTitle>{measurementsQuery.error.code}</AlertTitle>
+                <AlertDescription>{measurementsQuery.error.detail}</AlertDescription>
               </Alert>
-            ) : null}
-
-            {evaluateMutation.isSuccess ? (
-              <Alert variant="success">
-                <CheckCircle2 aria-hidden="true" />
-                <AlertTitle>
-                  Động cơ {evaluateMutation.data.engine_version} đã đánh giá{" "}
-                  {evaluateMutation.data.evaluated} điểm đo
-                </AlertTitle>
-                <AlertDescription>
-                  Run ID: <code className="font-mono text-xs">{evaluateMutation.data.run_id}</code>
-                </AlertDescription>
-              </Alert>
-            ) : null}
+            ) : chartPoints.length === 0 ? (
+              <div className="flex h-[360px] flex-col items-center justify-center gap-2 rounded-lg border border-dashed bg-muted/20 p-6 text-center">
+                <Activity className="size-7 text-muted-foreground/70" aria-hidden="true" />
+                <p className="text-sm font-medium text-foreground">
+                  Chưa có điểm đo IQC nào trong bộ lọc hiện tại
+                </p>
+                <p className="max-w-md text-xs text-muted-foreground">
+                  Nhập kết quả ở khung bên phải hoặc mở rộng khoảng thời gian lọc để xem biểu đồ
+                  Levey-Jennings.
+                </p>
+              </div>
+            ) : (
+              <LeveyJenningsChart
+                title={effectiveTitle}
+                unit={effectiveUnit}
+                mode={resolvedChartMode}
+                mean={effectiveMean}
+                sd={effectiveSd}
+                points={chartPoints}
+              />
+            )}
           </CardContent>
         </Card>
 
-        {/* Recent Points & Violations Table */}
-        <Card className="lg:col-span-3">
-          <CardHeader>
-            <CardTitle className="text-base">
-              Danh sách điểm vi phạm & gần nhất ({activeDataset.analyteName})
-            </CardTitle>
-            <CardDescription>
-              Làm tròn hiển thị theo quy tắc <code className="font-mono text-xs">ROUND_HALF_UP</code>;
-              mã lô QC ẩn danh, không lưu PII bệnh nhân.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b text-left text-xs font-semibold text-muted-foreground">
-                    <th className="py-2 pr-3">Lượt</th>
-                    <th className="py-2 pr-3">Ngày chạy</th>
-                    <th className="py-2 pr-3 text-right">Giá trị ({activeDataset.unit})</th>
-                    <th className="py-2 pr-3 text-right">SDI</th>
-                    <th className="py-2 pr-3">Trạng thái</th>
-                    <th className="py-2">Quy tắc Westgard</th>
+        {/* Measurement Entry Form (4 cols) */}
+        <div className="xl:col-span-4">
+          <MeasurementEntryCard
+            chain={selectedChain}
+            unit={selectedAnalyte?.unit ?? ""}
+            levelsCount={levelsCount}
+            lots={chainLots}
+            controlLimits={controlLimits}
+            defaultLotId={selectedLotId || chainLots[0]?.id || ""}
+            defaultLevelNo={parsedLevelFilter ?? 1}
+            onOpenCreateLimit={() => openQuickModal("limit")}
+          />
+        </div>
+      </div>
+
+      {/* Westgard Violations & CAPA Panel */}
+      <ViolationsPanel
+        chainId={selectedChain?.id}
+        fromDate={fromDate}
+        toDate={toDate}
+        chainLabelMap={chainLabelMap}
+        enabled={!primaryCatalogError}
+      />
+
+      {/* Measurement History Table */}
+      <Card>
+        <CardHeader className="border-b pb-4">
+          <CardTitle id={pointsTableTitleId} className="text-base">
+            Chi tiết điểm đo nội kiểm ({displayedMeasurements.length})
+          </CardTitle>
+          <CardDescription>
+            Hiển thị làm tròn <code className="font-mono text-xs">ROUND_HALF_UP</code>; chỉ lưu
+            mã lô QC ẩn danh, không lưu PII bệnh nhân.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="pt-4">
+          {displayedMeasurements.length === 0 ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">
+              Không có điểm đo nào để hiển thị.
+            </p>
+          ) : (
+            <div
+              tabIndex={0}
+              role="region"
+              aria-labelledby={pointsTableTitleId}
+              className="iqc-table-wrapper rounded-md border"
+            >
+              <table className="w-full min-w-[740px] border-separate border-spacing-0 text-sm">
+                <thead className="bg-muted/90 backdrop-blur">
+                  <tr className="text-left text-xs font-semibold text-muted-foreground">
+                    <th scope="col" className="border-b px-3 py-2.5">
+                      Ngày chạy
+                    </th>
+                    <th scope="col" className="border-b px-3 py-2.5 text-center">
+                      Lượt
+                    </th>
+                    <th scope="col" className="border-b px-3 py-2.5">
+                      Lô QC
+                    </th>
+                    <th scope="col" className="border-b px-3 py-2.5 text-center">
+                      Mức
+                    </th>
+                    <th scope="col" className="border-b px-3 py-2.5 text-right">
+                      Giá trị {effectiveUnit ? `(${effectiveUnit})` : ""}
+                    </th>
+                    <th scope="col" className="border-b px-3 py-2.5 text-right">
+                      SDI
+                    </th>
+                    <th scope="col" className="border-b px-3 py-2.5">
+                      Trạng thái
+                    </th>
+                    <th scope="col" className="border-b px-3 py-2.5">
+                      Quy tắc Westgard
+                    </th>
+                    <th scope="col" className="border-b px-3 py-2.5">
+                      Ghi chú khắc phục
+                    </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y">
-                  {activeDataset.points
-                    .filter((p) => p.status !== "PASS")
-                    .concat(activeDataset.points.slice(-3))
-                    .filter((item, idx, arr) => arr.findIndex((x) => x.id === item.id) === idx)
-                    .map((p) => (
-                      <tr key={p.id} className="hover:bg-muted/40">
-                        <td className="py-2.5 pr-3 font-mono text-xs font-semibold">
-                          {p.runLabel}
-                        </td>
-                        <td className="py-2.5 pr-3 text-xs text-muted-foreground tabular-nums">
-                          {p.runDate}
-                        </td>
-                        <td className="py-2.5 pr-3 text-right font-mono tabular-nums">
-                          {p.value.toFixed(2)}
-                        </td>
-                        <td className="py-2.5 pr-3 text-right font-mono tabular-nums">
-                          {p.sdi >= 0 ? "+" : ""}
-                          {p.sdi.toFixed(2)}
-                        </td>
-                        <td className="py-2.5 pr-3">
-                          <Badge
-                            variant={
-                              p.status === "REJECTION"
-                                ? "destructive"
-                                : p.status === "WARNING"
-                                  ? "warning"
-                                  : "success"
-                            }
-                          >
-                            {p.status}
-                          </Badge>
-                        </td>
-                        <td className="py-2.5 font-mono text-xs">
-                          {p.rules.length > 0 ? p.rules.join(", ") : "—"}
-                        </td>
-                      </tr>
-                    ))}
+                <tbody className="divide-y bg-card">
+                  {[...displayedMeasurements].reverse().map((m) => (
+                    <tr
+                      key={m.id}
+                      className={cn(
+                        "hover:bg-muted/35",
+                        m.is_excluded_from_stats && "opacity-65",
+                      )}
+                    >
+                      <th
+                        scope="row"
+                        className="whitespace-nowrap px-3 py-2 text-left font-mono text-xs font-medium text-foreground tabular-nums"
+                      >
+                        {m.run_date}
+                      </th>
+                      <td className="px-3 py-2 text-center font-mono text-xs tabular-nums">
+                        #{m.run_index}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 font-mono text-xs text-muted-foreground">
+                        {m.lot_code}
+                      </td>
+                      <td className="px-3 py-2 text-center font-mono text-xs tabular-nums">
+                        L{m.level_no}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 text-right font-mono text-xs font-semibold tabular-nums">
+                        {roundHalfUp(m.measured_value, 2)}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 text-right font-mono text-xs tabular-nums">
+                        {m.sdi >= 0 ? "+" : ""}
+                        {roundHalfUp(m.sdi, 2)}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2">
+                        <Badge
+                          variant={
+                            m.eval_status === "REJECTION"
+                              ? "destructive"
+                              : m.eval_status === "WARNING"
+                                ? "warning"
+                                : m.eval_status === "PASS"
+                                  ? "success"
+                                  : "secondary"
+                          }
+                        >
+                          {m.eval_status}
+                        </Badge>
+                        {m.is_excluded_from_stats ? (
+                          <span className="ml-1.5 text-[10px] font-medium text-muted-foreground">
+                            (Loại TK)
+                          </span>
+                        ) : null}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 font-mono text-xs">
+                        {m.rules.length > 0 ? m.rules.join(", ") : "—"}
+                      </td>
+                      <td className="max-w-[220px] truncate px-3 py-2 text-xs text-muted-foreground">
+                        {m.corrective_note ?? "—"}
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
-          </CardContent>
-        </Card>
-      </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Quick Create Modal (Lot / Chain / Control Limit) */}
+      <QuickCreateModal
+        open={quickModalOpen}
+        initialTab={quickModalTab}
+        onClose={() => setQuickModalOpen(false)}
+        analytes={analytes}
+        instruments={instruments}
+        methods={methods}
+        materials={materials}
+        lots={allLots}
+        selectedChain={selectedChain}
+        selectedLotId={selectedLotId}
+        onCreatedLot={(lot) => setSelectedLotId(lot.id)}
+        onCreatedChain={(chain) => {
+          setInstrumentFilter("");
+          setAnalyteFilter("");
+          setSelectedChainId(chain.id);
+        }}
+      />
     </div>
   );
 }

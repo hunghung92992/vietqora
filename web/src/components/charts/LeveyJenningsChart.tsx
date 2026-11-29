@@ -1,32 +1,74 @@
 import * as React from "react";
-import * as echarts from "echarts";
+import * as echarts from "echarts/core";
+import { LineChart, type LineSeriesOption } from "echarts/charts";
+import {
+  DataZoomComponent,
+  GridComponent,
+  MarkAreaComponent,
+  MarkLineComponent,
+  TooltipComponent,
+  type DataZoomComponentOption,
+  type GridComponentOption,
+  type MarkAreaComponentOption,
+  type MarkLineComponentOption,
+  type TooltipComponentOption,
+} from "echarts/components";
+import { CanvasRenderer } from "echarts/renderers";
 
-export type QcEvalStatus = "PASS" | "WARNING" | "REJECTION";
+import { escapeHtml, roundHalfUp } from "@/components/iqc/iqc-helpers";
+
+echarts.use([
+  LineChart,
+  GridComponent,
+  TooltipComponent,
+  MarkLineComponent,
+  MarkAreaComponent,
+  DataZoomComponent,
+  CanvasRenderer,
+]);
+
+type LeveyJenningsOption = echarts.ComposeOption<
+  | LineSeriesOption
+  | GridComponentOption
+  | TooltipComponentOption
+  | MarkLineComponentOption
+  | MarkAreaComponentOption
+  | DataZoomComponentOption
+>;
+
+export type QcEvalStatus = "PASS" | "WARNING" | "REJECTION" | "PENDING";
 
 export interface LeveyJenningsPoint {
   id: string;
   runLabel: string;
   runDate: string;
+  runIndex: number;
+  levelNo: number;
   value: number;
   sdi: number;
+  plotSdi: number;
   status: QcEvalStatus;
   rules: string[];
   lotCode: string;
+  isExcluded?: boolean;
+  correctiveNote?: string | null;
 }
 
 export interface LeveyJenningsChartProps {
   title: string;
   unit: string;
-  mean: number;
-  sd: number;
+  mode: "value" | "sdi";
+  mean?: number;
+  sd?: number;
   points: LeveyJenningsPoint[];
   height?: number;
 }
 
-function roundHalfUp(value: number, decimals: number): string {
-  const factor = 10 ** decimals;
-  const rounded = Math.round((value + Number.EPSILON) * factor) / factor;
-  return rounded.toFixed(decimals);
+function normalizeStatus(status: string): QcEvalStatus {
+  if (status === "REJECTION" || status === "WARNING" || status === "PASS") {
+    return status;
+  }
+  return "PENDING";
 }
 
 function pointColor(status: QcEvalStatus): string {
@@ -35,6 +77,8 @@ function pointColor(status: QcEvalStatus): string {
       return "#dc2626";
     case "WARNING":
       return "#d97706";
+    case "PENDING":
+      return "#64748b";
     default:
       return "#0284c7";
   }
@@ -43,6 +87,7 @@ function pointColor(status: QcEvalStatus): string {
 export function LeveyJenningsChart({
   title,
   unit,
+  mode,
   mean,
   sd,
   points,
@@ -50,6 +95,14 @@ export function LeveyJenningsChart({
 }: LeveyJenningsChartProps) {
   const containerRef = React.useRef<HTMLDivElement | null>(null);
   const chartRef = React.useRef<echarts.ECharts | null>(null);
+
+  const canPlotValue =
+    mode === "value" &&
+    typeof mean === "number" &&
+    typeof sd === "number" &&
+    Number.isFinite(mean) &&
+    Number.isFinite(sd) &&
+    sd > 0;
 
   React.useEffect(() => {
     const el = containerRef.current;
@@ -74,51 +127,87 @@ export function LeveyJenningsChart({
     const chart = chartRef.current;
     if (!chart) return;
 
-    const yMin = mean - 4 * sd;
-    const yMax = mean + 4 * sd;
+    const center = canPlotValue ? mean : 0;
+    const step = canPlotValue ? sd : 1;
+    const yMin = center - 4 * step;
+    const yMax = center + 4 * step;
 
     const categories = points.map((p) => p.runLabel);
-    const seriesData = points.map((p) => ({
-      value: p.value,
-      point: p,
-      symbol:
-        p.status === "REJECTION"
-          ? "diamond"
-          : p.status === "WARNING"
-            ? "triangle"
-            : "circle",
-      symbolSize: p.status === "PASS" ? 9 : 13,
-      itemStyle: {
-        color: pointColor(p.status),
-        borderColor: "#ffffff",
-        borderWidth: 2,
-      },
-      label:
-        p.rules.length > 0
-          ? {
-              show: true,
-              position: p.sdi >= 0 ? ("top" as const) : ("bottom" as const),
-              formatter: p.rules.join(", "),
-              fontSize: 11,
-              fontWeight: 600,
-              color: pointColor(p.status),
-              backgroundColor: "rgba(255,255,255,0.92)",
-              borderColor: pointColor(p.status),
-              borderWidth: 1,
-              borderRadius: 4,
-              padding: [2, 5],
-            }
-          : { show: false },
-    }));
+    const seriesData = points.map((p) => {
+      const status = normalizeStatus(p.status);
+      const rawY = canPlotValue ? p.value : p.plotSdi;
+      const clampedY = Math.max(yMin, Math.min(yMax, rawY));
+      const color = pointColor(status);
 
-    const option: echarts.EChartsOption = {
-      animationDuration: 400,
+      return {
+        value: clampedY,
+        point: p,
+        symbol:
+          status === "REJECTION"
+            ? "diamond"
+            : status === "WARNING"
+              ? "triangle"
+              : status === "PENDING"
+                ? "rect"
+                : "circle",
+        symbolSize: status === "REJECTION" ? 14 : status === "WARNING" ? 13 : 9,
+        itemStyle: {
+          color: p.isExcluded ? "#ffffff" : color,
+          borderColor: p.isExcluded ? color : "#ffffff",
+          borderWidth: 2,
+          borderType: p.isExcluded ? ("dashed" as const) : ("solid" as const),
+        },
+        label:
+          p.rules.length > 0
+            ? {
+                show: true,
+                position: p.sdi >= 0 ? ("top" as const) : ("bottom" as const),
+                formatter: p.rules.join(", "),
+                fontSize: 11,
+                fontWeight: 600,
+                color,
+                backgroundColor: "rgba(255,255,255,0.94)",
+                borderColor: color,
+                borderWidth: 1,
+                borderRadius: 4,
+                padding: [2, 5],
+              }
+            : { show: false },
+      };
+    });
+
+    const formatRefLabel = (k: number): string => {
+      const prefix = k === 0 ? "Mean" : `${k > 0 ? "+" : ""}${k}SD`;
+      if (!canPlotValue) return k === 0 ? "Mean (0 SD)" : prefix;
+      return `${prefix} (${roundHalfUp(center + k * step, 2)})`;
+    };
+
+    const showZoom = points.length > 24;
+
+    const option: LeveyJenningsOption = {
+      animationDuration: 320,
       grid: {
         top: 32,
-        right: 90,
-        bottom: 48,
+        right: 118,
+        bottom: showZoom ? 76 : 48,
         left: 72,
       },
+      dataZoom: showZoom
+        ? [
+            {
+              type: "inside",
+              start: Math.max(0, Math.round(((points.length - 24) / points.length) * 100)),
+              end: 100,
+            },
+            {
+              type: "slider",
+              height: 20,
+              bottom: 10,
+              borderColor: "#cbd5e1",
+              fillerColor: "rgba(2, 132, 199, 0.12)",
+            },
+          ]
+        : [],
       tooltip: {
         trigger: "axis",
         backgroundColor: "#0f172a",
@@ -135,29 +224,44 @@ export function LeveyJenningsChart({
           const p = first?.data?.point;
           if (!p) return "";
 
+          const status = normalizeStatus(p.status);
           const statusBadge =
-            p.status === "REJECTION"
+            status === "REJECTION"
               ? '<span style="color:#f87171;font-weight:700">LOẠI BỎ (REJECTION)</span>'
-              : p.status === "WARNING"
+              : status === "WARNING"
                 ? '<span style="color:#fbbf24;font-weight:700">CẢNH BÁO (WARNING)</span>'
-                : '<span style="color:#34d399;font-weight:700">ĐẠT (PASS)</span>';
+                : status === "PENDING"
+                  ? '<span style="color:#94a3b8;font-weight:700">CHỜ ĐÁNH GIÁ (PENDING)</span>'
+                  : '<span style="color:#34d399;font-weight:700">ĐẠT (PASS)</span>';
 
           const rulesLine =
             p.rules.length > 0
-              ? `<div style="margin-top:4px">Quy tắc Westgard: <strong style="color:#fca5a5">${p.rules.join(", ")}</strong></div>`
+              ? `<div style="margin-top:4px">Quy tắc Westgard: <strong style="color:#fca5a5">${escapeHtml(p.rules.join(", "))}</strong></div>`
               : `<div style="margin-top:4px;color:#94a3b8">Không vi phạm Westgard</div>`;
 
+          const excludedLine = p.isExcluded
+            ? `<div style="margin-top:4px;color:#fcd34d">Điểm đã loại khỏi thống kê</div>`
+            : "";
+
+          const noteLine = p.correctiveNote
+            ? `<div style="margin-top:4px;color:#cbd5e1;max-width:260px;white-space:normal">Khắc phục: ${escapeHtml(p.correctiveNote)}</div>`
+            : "";
+
           const sdiSign = p.sdi >= 0 ? "+" : "";
+          const unitDisplay = unit ? ` ${escapeHtml(unit)}` : "";
+
           return `
-            <div style="min-width:210px;line-height:1.55">
+            <div style="min-width:220px;line-height:1.55">
               <div style="font-weight:700;margin-bottom:4px;border-bottom:1px solid #334155;padding-bottom:4px">
-                ${p.runLabel} • ${p.runDate}
+                ${escapeHtml(p.runDate)} • Lượt #${p.runIndex} • Mức ${p.levelNo}
               </div>
-              <div>Giá trị đo: <strong>${roundHalfUp(p.value, 2)} ${unit}</strong></div>
+              <div>Giá trị đo: <strong>${roundHalfUp(p.value, 2)}${unitDisplay}</strong></div>
               <div>SDI (Z-score): <strong>${sdiSign}${roundHalfUp(p.sdi, 2)} SD</strong></div>
-              <div>Lô QC: <span style="font-family:monospace">${p.lotCode}</span></div>
+              <div>Lô QC: <span style="font-family:monospace">${escapeHtml(p.lotCode)}</span></div>
               <div style="margin-top:4px">Đánh giá: ${statusBadge}</div>
               ${rulesLine}
+              ${excludedLine}
+              ${noteLine}
             </div>
           `;
         },
@@ -171,7 +275,7 @@ export function LeveyJenningsChart({
           color: "#475569",
           fontSize: 11,
         },
-        name: "Lượt chạy IQC",
+        name: "Ngày / Lượt chạy IQC",
         nameLocation: "middle",
         nameGap: 30,
         nameTextStyle: {
@@ -184,8 +288,10 @@ export function LeveyJenningsChart({
         type: "value",
         min: Number(yMin.toFixed(4)),
         max: Number(yMax.toFixed(4)),
-        interval: sd,
-        name: `${title} (${unit})`,
+        interval: step,
+        name: canPlotValue
+          ? `${title}${unit ? ` (${unit})` : ""}`
+          : `${title} (SDI)`,
         nameTextStyle: {
           color: "#475569",
           fontSize: 12,
@@ -196,7 +302,10 @@ export function LeveyJenningsChart({
         axisLabel: {
           color: "#475569",
           fontSize: 11,
-          formatter: (val: number) => roundHalfUp(val, 2),
+          formatter: (val: number) =>
+            canPlotValue
+              ? roundHalfUp(val, 2)
+              : `${val > 0 ? "+" : ""}${roundHalfUp(val, 0)}SD`,
         },
         splitLine: { show: false },
       },
@@ -215,28 +324,28 @@ export function LeveyJenningsChart({
             data: [
               [
                 {
-                  yAxis: mean - sd,
+                  yAxis: center - step,
                   itemStyle: { color: "rgba(16, 185, 129, 0.06)" },
                 },
-                { yAxis: mean + sd },
+                { yAxis: center + step },
               ],
               [
                 {
-                  yAxis: mean + 2 * sd,
+                  yAxis: center + 2 * step,
                   itemStyle: { color: "rgba(245, 158, 11, 0.08)" },
                 },
-                { yAxis: mean + 3 * sd },
+                { yAxis: center + 3 * step },
               ],
               [
                 {
-                  yAxis: mean - 3 * sd,
+                  yAxis: center - 3 * step,
                   itemStyle: { color: "rgba(245, 158, 11, 0.08)" },
                 },
-                { yAxis: mean - 2 * sd },
+                { yAxis: center - 2 * step },
               ],
               [
                 {
-                  yAxis: mean + 3 * sd,
+                  yAxis: center + 3 * step,
                   itemStyle: { color: "rgba(220, 38, 38, 0.08)" },
                 },
                 { yAxis: yMax },
@@ -246,7 +355,7 @@ export function LeveyJenningsChart({
                   yAxis: yMin,
                   itemStyle: { color: "rgba(220, 38, 38, 0.08)" },
                 },
-                { yAxis: mean - 3 * sd },
+                { yAxis: center - 3 * step },
               ],
             ],
           },
@@ -256,68 +365,68 @@ export function LeveyJenningsChart({
             animation: false,
             data: [
               {
-                yAxis: mean + 3 * sd,
+                yAxis: center + 3 * step,
                 lineStyle: { color: "#dc2626", width: 1.5, type: "solid" },
                 label: {
-                  formatter: `+3SD (${roundHalfUp(mean + 3 * sd, 2)})`,
+                  formatter: formatRefLabel(3),
                   color: "#dc2626",
                   fontSize: 11,
                   fontWeight: 600,
                 },
               },
               {
-                yAxis: mean + 2 * sd,
+                yAxis: center + 2 * step,
                 lineStyle: { color: "#d97706", width: 1.3, type: "dashed" },
                 label: {
-                  formatter: `+2SD (${roundHalfUp(mean + 2 * sd, 2)})`,
+                  formatter: formatRefLabel(2),
                   color: "#b45309",
                   fontSize: 11,
                   fontWeight: 600,
                 },
               },
               {
-                yAxis: mean + sd,
+                yAxis: center + step,
                 lineStyle: { color: "#64748b", width: 1, type: "dotted" },
                 label: {
-                  formatter: `+1SD (${roundHalfUp(mean + sd, 2)})`,
+                  formatter: formatRefLabel(1),
                   color: "#475569",
                   fontSize: 11,
                 },
               },
               {
-                yAxis: mean,
+                yAxis: center,
                 lineStyle: { color: "#059669", width: 2, type: "solid" },
                 label: {
-                  formatter: `Mean (${roundHalfUp(mean, 2)})`,
+                  formatter: formatRefLabel(0),
                   color: "#047857",
                   fontSize: 11,
                   fontWeight: 700,
                 },
               },
               {
-                yAxis: mean - sd,
+                yAxis: center - step,
                 lineStyle: { color: "#64748b", width: 1, type: "dotted" },
                 label: {
-                  formatter: `-1SD (${roundHalfUp(mean - sd, 2)})`,
+                  formatter: formatRefLabel(-1),
                   color: "#475569",
                   fontSize: 11,
                 },
               },
               {
-                yAxis: mean - 2 * sd,
+                yAxis: center - 2 * step,
                 lineStyle: { color: "#d97706", width: 1.3, type: "dashed" },
                 label: {
-                  formatter: `-2SD (${roundHalfUp(mean - 2 * sd, 2)})`,
+                  formatter: formatRefLabel(-2),
                   color: "#b45309",
                   fontSize: 11,
                   fontWeight: 600,
                 },
               },
               {
-                yAxis: mean - 3 * sd,
+                yAxis: center - 3 * step,
                 lineStyle: { color: "#dc2626", width: 1.5, type: "solid" },
                 label: {
-                  formatter: `-3SD (${roundHalfUp(mean - 3 * sd, 2)})`,
+                  formatter: formatRefLabel(-3),
                   color: "#dc2626",
                   fontSize: 11,
                   fontWeight: 600,
@@ -330,7 +439,7 @@ export function LeveyJenningsChart({
     };
 
     chart.setOption(option, true);
-  }, [title, unit, mean, sd, points]);
+  }, [title, unit, canPlotValue, mean, sd, points]);
 
   return (
     <div
