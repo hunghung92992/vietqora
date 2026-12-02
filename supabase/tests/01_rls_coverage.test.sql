@@ -1,74 +1,72 @@
 -- =============================================================================
--- VIETQORA — pgTAP: phủ RLS cho đúng 45 bảng (Pha 7.3)
--- Chạy bằng: npx supabase test db
+-- VIETQORA v3.0-RS — pgTAP 01: Phủ RLS 43/43 bảng, Rules bất biến & Khóa quyền
+-- Chạy bằng: npx -y supabase test db
 -- =============================================================================
 
 begin;
 
-select plan(6);
+select plan(10);
 
--- 1) Đúng 45 bảng nghiệp vụ trong schema public.
+-- 1) Đúng 43 bảng nghiệp vụ trong schema public.
 select is(
   (select count(*)::integer from pg_tables where schemaname = 'public'),
-  45,
-  'public co dung 45 bang nghiep vu'
+  43,
+  'Schema public co dung 43 bang nghiep vu chuan v3.0-RS'
 );
 
--- 2) Danh sách bảng khớp đúng danh mục chuẩn (đã sắp xếp).
+-- 2) Danh sách 43 bảng khớp chính xác danh mục chuẩn v3.0-RS.
 select is(
   (select array_agg(tablename::text order by tablename::text)
      from pg_tables where schemaname = 'public'),
   array[
-    'audit_events',
-    'cal_events',
+    'alerts',
+    'audit_logs',
+    'auth_sessions_log',
+    'calendar_events',
     'capa_actions',
-    'capa_incidents',
+    'capa_tickets',
+    'document_acknowledgements',
     'edge_sync_states',
     'eqa_programs',
     'eqa_results',
     'eqa_rounds',
-    'iam_member_permissions',
-    'iam_super_lab_sessions',
-    'iam_user_menu_settings',
-    'iam_users',
-    'inv_equipment_maintenance_logs',
-    'inv_equipment_registry',
-    'inv_reagents_consumables',
-    'inv_stock_lots',
+    'equipment',
+    'equipment_maintenance_logs',
+    'evidence_files',
     'inv_stock_transactions',
-    'iqc_analytes',
+    'inventory_items',
+    'inventory_lots',
     'iqc_chains',
     'iqc_control_limits',
-    'iqc_instruments',
-    'iqc_labs',
-    'iqc_measurements',
-    'iqc_methods',
-    'iqc_qc_lots',
-    'iqc_qc_materials',
+    'iqc_month_locks',
     'iqc_runs',
     'iqc_schedules',
     'iqc_sigma_snapshots',
     'iqc_violations',
     'iqc_westgard_configs',
-    'kb_articles',
-    'kb_categories',
+    'iso2429_cabinets',
+    'iso2429_evaluations',
+    'knowledge_items',
+    'knowledge_practice_logs',
     'lis_device_messages',
     'lis_device_test_maps',
-    'mv_calculation_runs',
-    'mv_dossiers',
-    'mv_levels',
-    'mv_measurements',
-    'mv_studies',
-    'qms_2429_assessments',
-    'rpt_saved_reports',
-    'saas_tenants',
-    'sys_auth_sessions_log',
-    'system_alerts'
+    'lis_driver_profiles',
+    'qc_lots',
+    'saved_reports',
+    'shift_handovers',
+    'sop_documents',
+    'super_lab_sessions',
+    'tenants',
+    'test_catalogs',
+    'user_menu_settings',
+    'users',
+    'validation_dossiers',
+    'validation_studies'
   ]::text[],
-  'danh sach 45 bang khop danh muc chuan'
+  'Danh sach 43 bang public khop 100% danh muc chuan v3.0-RS'
 );
 
--- 3) Mọi bảng bật RLS.
+-- 3) 43/43 bảng bật ROW LEVEL SECURITY.
 select is(
   (select count(*)::integer
      from pg_class c
@@ -78,10 +76,10 @@ select is(
       and not c.relispartition
       and not c.relrowsecurity),
   0,
-  'moi bang deu bat ROW LEVEL SECURITY'
+  '43/43 bang deu bat ENABLE ROW LEVEL SECURITY'
 );
 
--- 4) Mọi bảng FORCE RLS (kể cả chủ bảng cũng không bypass).
+-- 4) 43/43 bảng bật FORCE ROW LEVEL SECURITY.
 select is(
   (select count(*)::integer
      from pg_class c
@@ -91,26 +89,10 @@ select is(
       and not c.relispartition
       and not c.relforcerowsecurity),
   0,
-  'moi bang deu FORCE ROW LEVEL SECURITY'
+  '43/43 bang deu bat FORCE ROW LEVEL SECURITY'
 );
 
--- 5) Mọi bảng có ít nhất một policy.
-select is(
-  (select count(*)::integer
-     from pg_class c
-     join pg_namespace n on n.oid = c.relnamespace
-    where n.nspname = 'public'
-      and c.relkind = 'r'
-      and not c.relispartition
-      and not exists (
-        select 1 from pg_policies p
-        where p.schemaname = 'public' and p.tablename = c.relname
-      )),
-  0,
-  'moi bang co it nhat mot policy'
-);
-
--- 6) Mọi bảng có policy SELECT (không có bảng chỉ ghi mà không đọc được).
+-- 5) 43/43 bảng có policy SELECT dành cho role vietqora_api.
 select is(
   (select count(*)::integer
      from pg_class c
@@ -123,9 +105,83 @@ select is(
         where p.schemaname = 'public'
           and p.tablename = c.relname
           and p.cmd = 'SELECT'
+          and 'vietqora_api' = any(p.roles)
       )),
   0,
-  'moi bang co policy SELECT'
+  '43/43 bang co policy SELECT cho role vietqora_api'
+);
+
+-- 6) Role anon có 0 quyền trên toàn bộ 43 bảng public.
+select is(
+  (select count(*)::integer
+     from pg_class c
+     join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public'
+      and c.relkind = 'r'
+      and not c.relispartition
+      and (
+        has_table_privilege('anon', c.oid, 'SELECT')
+        or has_table_privilege('anon', c.oid, 'INSERT')
+        or has_table_privilege('anon', c.oid, 'UPDATE')
+        or has_table_privilege('anon', c.oid, 'DELETE')
+      )),
+  0,
+  'Role anon co 0 quyen truy cap truc tiep 43 bang public'
+);
+
+-- 7) Role authenticated có 0 quyền trên toàn bộ 43 bảng public.
+select is(
+  (select count(*)::integer
+     from pg_class c
+     join pg_namespace n on n.oid = c.relnamespace
+    where n.nspname = 'public'
+      and c.relkind = 'r'
+      and not c.relispartition
+      and (
+        has_table_privilege('authenticated', c.oid, 'SELECT')
+        or has_table_privilege('authenticated', c.oid, 'INSERT')
+        or has_table_privilege('authenticated', c.oid, 'UPDATE')
+        or has_table_privilege('authenticated', c.oid, 'DELETE')
+      )),
+  0,
+  'Role authenticated co 0 quyen truy cap truc tiep 43 bang public'
+);
+
+-- 8) Role vietqora_api là NOBYPASSRLS và NOSUPERUSER.
+select is(
+  (select count(*)::integer from pg_roles
+    where rolname = 'vietqora_api'
+      and not rolbypassrls
+      and not rolsuper
+      and not rolcanlogin),
+  1,
+  'Role vietqora_api la NOLOGIN, NOSUPERUSER va NOBYPASSRLS'
+);
+
+-- 9) Đủ 4 CREATE RULE bất biến trên audit_logs và inv_stock_transactions.
+select is(
+  (select count(*)::integer from pg_rules
+    where schemaname = 'public'
+      and (
+        (tablename = 'audit_logs' and rulename in ('audit_logs_no_update', 'audit_logs_no_delete'))
+        or (tablename = 'inv_stock_transactions' and rulename in ('inv_tx_no_update', 'inv_tx_no_delete'))
+      )),
+  4,
+  'Ton tai du 4 CREATE RULE bat bien tren audit_logs va inv_stock_transactions'
+);
+
+-- 10) vietqora_api bị thu hồi UPDATE/DELETE trên audit_logs và inv_stock_transactions.
+select is(
+  (select count(*)::integer from pg_class c
+    join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'public'
+     and c.relname in ('audit_logs', 'inv_stock_transactions')
+     and (
+       has_table_privilege('vietqora_api', c.oid, 'UPDATE')
+       or has_table_privilege('vietqora_api', c.oid, 'DELETE')
+     )),
+  0,
+  'vietqora_api khong co quyen UPDATE/DELETE tren audit_logs va inv_stock_transactions'
 );
 
 select * from finish();
