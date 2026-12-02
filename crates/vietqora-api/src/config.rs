@@ -121,11 +121,11 @@ impl Config {
             }
         }
 
-        let storage = match (
-            var("S3_ENDPOINT"),
-            var("S3_ACCESS_KEY"),
-            var("S3_SECRET_KEY"),
-        ) {
+        let s3_endpoint = var("S3_ENDPOINT");
+        let s3_access_key = var("S3_ACCESS_KEY");
+        let s3_secret_key = var("S3_SECRET_KEY");
+        let storage = match (s3_endpoint, s3_access_key, s3_secret_key) {
+            (None, None, None) => None,
             (Some(endpoint), Some(access_key), Some(secret_key)) => {
                 let region = var("S3_REGION").unwrap_or_else(|| DEFAULT_S3_REGION.to_owned());
                 let mut cfg = StorageConfig::new(endpoint, region, access_key, secret_key);
@@ -134,7 +134,9 @@ impl Config {
                 }
                 Some(cfg)
             }
-            _ => None,
+            (None, _, _) => return Err(ConfigError::Missing("S3_ENDPOINT")),
+            (_, None, _) => return Err(ConfigError::Missing("S3_ACCESS_KEY")),
+            (_, _, None) => return Err(ConfigError::Missing("S3_SECRET_KEY")),
         };
 
         let cors_allowed_origins = var("CORS_ALLOWED_ORIGINS")
@@ -214,6 +216,17 @@ mod tests {
         ]))
         .unwrap();
         assert!(with_s3.storage.is_some());
+
+        // Cấu hình S3 thiếu một phần phải báo lỗi rõ ràng thay vì im lặng trả None
+        let partial_s3 = Config::from_lookup(lookup(&[
+            ("DATABASE_URL", "postgres://x"),
+            ("S3_ENDPOINT", "http://127.0.0.1:54321/storage/v1/s3"),
+            ("S3_ACCESS_KEY", "ak"),
+        ]));
+        assert_eq!(
+            partial_s3.unwrap_err(),
+            ConfigError::Missing("S3_SECRET_KEY")
+        );
     }
 
     #[test]

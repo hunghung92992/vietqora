@@ -58,7 +58,7 @@ create policy audit_logs_tenant_insert on public.audit_logs
   for insert to vietqora_api
   with check (
     tenant_id = app.current_tenant_id()
-    and app.tenant_is_active()
+    and (app.tenant_is_active() or app.is_super())
     and not app.is_viewer()
   );
 
@@ -105,7 +105,8 @@ create index idx_evidence_files_owner
 
 select app.enable_tenant_rls('public.evidence_files'::regclass);
 
--- Khóa bất biến tệp khi is_locked = true (khi hồ sơ cha đã chốt LOCKED)
+-- Khóa bất biến tệp khi is_locked = true (hồ sơ cha đã chốt LOCKED)
+-- và ngăn thay đổi thuộc tính toàn vẹn sau khi đã COMMITTED
 create or replace function app.evidence_files_guard_locked()
 returns trigger
 language plpgsql
@@ -116,6 +117,16 @@ begin
   if old.is_locked then
     raise exception 'Tep bang chung da khoa bat bien (is_locked = true), khong the %', tg_op
       using errcode = '42501';
+  end if;
+  if tg_op = 'UPDATE' and old.status = 'COMMITTED' then
+    if new.status is distinct from old.status
+       or new.s3_key is distinct from old.s3_key
+       or new.sha256 is distinct from old.sha256
+       or new.file_size_bytes is distinct from old.file_size_bytes
+       or new.mime_type is distinct from old.mime_type then
+      raise exception 'Tep bang chung da COMMITTED, khong the sua doi thong so toan ven'
+        using errcode = '42501';
+    end if;
   end if;
   if tg_op = 'DELETE' then
     return old;

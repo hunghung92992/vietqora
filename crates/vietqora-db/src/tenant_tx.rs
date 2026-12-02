@@ -30,6 +30,27 @@ impl<'c> TenantTx<'c> {
         })
     }
 
+    /// Mở transaction `REPEATABLE READ READ ONLY` gắn ngữ cảnh RLS (dùng cho `verify-chain` nhiều lô
+    /// để bảo đảm toàn bộ các lô đọc chung một ảnh chụp MVCC nhất quán).
+    pub async fn begin_repeatable_read(
+        db: &'c PgPool,
+        ctx: &TenantContext,
+    ) -> Result<Self, ApiError> {
+        let mut tx = db
+            .begin()
+            .await
+            .map_err(|_| ApiError::database_unavailable())?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| ApiError::database_unavailable())?;
+        set_tenant(&mut tx, ctx).await?;
+        Ok(Self {
+            tx,
+            ctx: ctx.clone(),
+        })
+    }
+
     /// Ngữ cảnh tenant của transaction hiện tại.
     pub fn context(&self) -> &TenantContext {
         &self.ctx

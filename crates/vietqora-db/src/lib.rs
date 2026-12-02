@@ -11,8 +11,9 @@ pub mod pool;
 pub mod tenant_tx;
 
 pub use audit::{
-    AuditHashEntry, ChainVerificationResult, GENESIS_HASH, append_audit_log, canonical_json,
-    compute_audit_hash, verify_chain_entries,
+    AuditHashEntry, AuditLogFilter, AuditLogRecord, ChainVerificationResult, GENESIS_HASH,
+    append_audit_log, canonical_json, compute_audit_hash, normalize_audit_timestamp,
+    query_audit_logs, redact_sensitive_json, verify_chain_entries, verify_tenant_chain,
 };
 pub use pool::{create_lazy_pool, health_check};
 pub use tenant_tx::{PgTx, TenantTx, begin_with_tenant, current_tenant_id, set_tenant};

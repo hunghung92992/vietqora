@@ -1,9 +1,14 @@
-//! Kiểm định tên tệp, khóa prefix `{tenant_id}/...`, whitelist MIME và đối chiếu `SHA-256`.
+//! Kiểm định tên tệp, khóa prefix `{tenant_id}/...`, whitelist MIME/đuôi tệp/magic bytes và đối chiếu `SHA-256`.
 
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use vietqora_domain::ApiError;
+
+use crate::config::MAX_FILE_SIZE_BYTES;
+
+const MAX_FILE_NAME_CHARS: usize = 255;
+const MAX_S3_KEY_BYTES: usize = 1024;
 
 /// Danh sách MIME chuẩn được phép tải lên (`IMPLEMENTATION_PLAN.md §3.2`).
 const BASE_ALLOWED_MIMES: [&str; 7] = [
@@ -16,11 +21,97 @@ const BASE_ALLOWED_MIMES: [&str; 7] = [
     "text/csv",
 ];
 
-/// Chuẩn hóa tên tệp và chống Path Traversal (`..`, `/`, `\`, ký tự điều khiển).
+/// Danh sách mã phân hệ hợp lệ được phép lưu tệp bằng chứng (không bao gồm `MOD-018` Audit bất biến).
+const ALLOWED_OWNER_MODULES: [&str; 19] = [
+    "MOD-001",
+    "MOD-002",
+    "MOD-003",
+    "MOD-003-CAT",
+    "MOD-004",
+    "MOD-005",
+    "MOD-006",
+    "MOD-007",
+    "MOD-008",
+    "MOD-009",
+    "MOD-010",
+    "MOD-011",
+    "MOD-012",
+    "MOD-013",
+    "MOD-014",
+    "MOD-015",
+    "MOD-016",
+    "MOD-017",
+    "DOCUMENTS",
+];
+
+/// Kiểm định kích thước tệp (`1 byte ..= MAX_FILE_SIZE_BYTES`).
+pub fn validate_file_size(size_bytes: u64) -> Result<(), ApiError> {
+    if size_bytes == 0 {
+        return Err(ApiError::validation(
+            "Kích thước tệp bằng chứng phải lớn hơn 0 byte.",
+        ));
+    }
+    if size_bytes > MAX_FILE_SIZE_BYTES {
+        return Err(ApiError::validation(format!(
+            "Kích thước tệp vượt quá giới hạn tối đa {} MiB.",
+            MAX_FILE_SIZE_BYTES / (1024 * 1024)
+        )));
+    }
+    Ok(())
+}
+
+/// Chuẩn hóa và kiểm định mã phân hệ chủ sở hữu tệp (`MOD-001`..`MOD-017`, `MOD-003-CAT`, `DOCUMENTS`).
+pub fn validate_owner_module(raw: &str) -> Result<String, ApiError> {
+    let normalized = raw.trim().to_ascii_uppercase();
+    if ALLOWED_OWNER_MODULES.contains(&normalized.as_str()) {
+        Ok(normalized)
+    } else {
+        Err(ApiError::validation(format!(
+            "Mã phân hệ `{raw}` không được phép tải tệp bằng chứng."
+        )))
+    }
+}
+
+/// Kiểm định chuỗi `SHA-256` gồm đúng 64 ký tự hex và trả bản chữ thường chuẩn hóa.
+pub fn validate_sha256_hex(raw: &str) -> Result<String, ApiError> {
+    let normalized = raw.trim().to_ascii_lowercase();
+    if normalized.len() != 64 || !normalized.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(ApiError::validation(
+            "Chuỗi SHA-256 khai báo phải gồm đúng 64 ký tự hex.",
+        ));
+    }
+    Ok(normalized)
+}
+
+/// Xác minh `s3_key` thuộc đúng prefix `{tenant_id}/` và không chứa dấu hiệu Path Traversal.
+pub fn validate_tenant_s3_key(tenant_id: Uuid, s3_key: &str) -> Result<(), ApiError> {
+    let prefix = format!("{tenant_id}/");
+    if !s3_key.starts_with(&prefix) || s3_key.len() <= prefix.len() {
+        return Err(ApiError::forbidden());
+    }
+    if s3_key.len() > MAX_S3_KEY_BYTES
+        || s3_key.contains("..")
+        || s3_key.contains('\\')
+        || s3_key.contains("//")
+        || s3_key.chars().any(|c| c.is_control())
+    {
+        return Err(ApiError::validation(
+            "Đường dẫn đối tượng S3 chứa ký tự không hợp lệ hoặc dấu hiệu Path Traversal.",
+        ));
+    }
+    Ok(())
+}
+
+/// Chuẩn hóa tên tệp và chống Path Traversal (`..`, `/`, `\`, ký tự điều khiển, vượt 255 ký tự).
 pub fn sanitize_file_name(raw_name: &str) -> Result<String, ApiError> {
     let trimmed = raw_name.trim();
     if trimmed.is_empty() {
         return Err(ApiError::validation("Tên tệp không được để trống."));
+    }
+    if trimmed.chars().count() > MAX_FILE_NAME_CHARS {
+        return Err(ApiError::validation(format!(
+            "Tên tệp vượt quá giới hạn tối đa {MAX_FILE_NAME_CHARS} ký tự."
+        )));
     }
     if trimmed.contains("..")
         || trimmed.contains('/')
@@ -49,6 +140,79 @@ pub fn sanitize_file_name(raw_name: &str) -> Result<String, ApiError> {
     Ok(safe)
 }
 
+/// Kiểm định phần mở rộng tệp khớp với `mime_type` đã khai báo (chống giả mạo đuôi `.html`/`.svg`).
+pub fn validate_file_extension_for_mime(file_name: &str, mime_type: &str) -> Result<(), ApiError> {
+    let normalized_mime = mime_type.trim().to_ascii_lowercase();
+    let ext = file_name
+        .trim()
+        .rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_lowercase())
+        .unwrap_or_default();
+
+    let allowed = match normalized_mime.as_str() {
+        "application/pdf" => matches!(ext.as_str(), "pdf"),
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document" => {
+            matches!(ext.as_str(), "docx")
+        }
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" => {
+            matches!(ext.as_str(), "xlsx")
+        }
+        "image/png" => matches!(ext.as_str(), "png"),
+        "image/jpeg" => matches!(ext.as_str(), "jpg" | "jpeg"),
+        "image/webp" => matches!(ext.as_str(), "webp"),
+        "text/csv" => matches!(ext.as_str(), "csv"),
+        "model/gltf-binary" => matches!(ext.as_str(), "glb"),
+        _ => false,
+    };
+
+    if !allowed {
+        return Err(ApiError::validation(format!(
+            "Phần mở rộng tệp `{file_name}` không khớp với MIME `{mime_type}`."
+        )));
+    }
+    Ok(())
+}
+
+/// Kiểm định chữ ký nhị phân (magic bytes) ở phần đầu payload để chống giả mạo MIME / HTML-XSS.
+pub fn validate_magic_bytes(mime_type: &str, head_bytes: &[u8]) -> Result<(), ApiError> {
+    let normalized_mime = mime_type.trim().to_ascii_lowercase();
+    let valid = match normalized_mime.as_str() {
+        "application/pdf" => head_bytes.starts_with(b"%PDF-"),
+        "image/png" => head_bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]),
+        "image/jpeg" => head_bytes.starts_with(&[0xFF, 0xD8, 0xFF]),
+        "image/webp" => {
+            head_bytes.len() >= 12
+                && &head_bytes[0..4] == b"RIFF"
+                && &head_bytes[8..12] == b"WEBP"
+        }
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        | "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" => {
+            head_bytes.starts_with(&[b'P', b'K', 0x03, 0x04])
+        }
+        "model/gltf-binary" => head_bytes.starts_with(b"glTF"),
+        "text/csv" => {
+            if let Ok(text) = std::str::from_utf8(head_bytes) {
+                let lower = text.trim_start().to_ascii_lowercase();
+                !head_bytes.contains(&0)
+                    && !lower.starts_with("<!doctype")
+                    && !lower.starts_with("<html")
+                    && !lower.starts_with("<script")
+                    && !lower.starts_with("<svg")
+            } else {
+                false
+            }
+        }
+        _ => false,
+    };
+
+    if !valid {
+        return Err(ApiError::file_integrity_mismatch(format!(
+            "Nội dung tệp thực tế (magic bytes) không khớp với định dạng `{mime_type}` đã khai báo."
+        )));
+    }
+    Ok(())
+}
+
 /// Kiểm định mã phân hệ để gắn vào đường dẫn S3 (chỉ `A-Z`, `0-9`, `-`, `_`).
 fn validate_segment(segment: &str, label: &str) -> Result<String, ApiError> {
     let trimmed = segment.trim();
@@ -64,7 +228,7 @@ fn validate_segment(segment: &str, label: &str) -> Result<String, ApiError> {
     Ok(trimmed.to_owned())
 }
 
-/// Tạo S3 key khóa cứng theo prefix Lab:
+/// Tạo S3 key bất biến đích khóa cứng theo prefix Lab:
 /// `{tenant_id}/{owner_module}/{owner_id}/{file_id}_{sanitized_name}`.
 pub fn build_tenant_s3_key(
     tenant_id: Uuid,
@@ -75,7 +239,31 @@ pub fn build_tenant_s3_key(
 ) -> Result<String, ApiError> {
     let module = validate_segment(owner_module, "owner_module")?;
     let safe_name = sanitize_file_name(raw_file_name)?;
-    Ok(format!("{tenant_id}/{module}/{owner_id}/{file_id}_{safe_name}"))
+    let key = format!("{tenant_id}/{module}/{owner_id}/{file_id}_{safe_name}");
+    if key.len() > MAX_S3_KEY_BYTES {
+        return Err(ApiError::validation(
+            "Đường dẫn lưu trữ S3 vượt quá giới hạn tối đa 1024 byte.",
+        ));
+    }
+    Ok(key)
+}
+
+/// Tạo S3 key staging tạm thời cho Presigned PUT URL (`{tenant_id}/_staging/{file_id}_{sanitized_name}`).
+/// Client CHỈ được cấp quyền PUT vào staging key này; server sẽ sao chép sang key đích bất biến khi `commit`
+/// để ngăn tuyệt đối việc ghi đè tệp đã `COMMITTED` bằng `upload_url` cũ.
+pub fn build_staging_s3_key(
+    tenant_id: Uuid,
+    file_id: Uuid,
+    raw_file_name: &str,
+) -> Result<String, ApiError> {
+    let safe_name = sanitize_file_name(raw_file_name)?;
+    let key = format!("{tenant_id}/_staging/{file_id}_{safe_name}");
+    if key.len() > MAX_S3_KEY_BYTES {
+        return Err(ApiError::validation(
+            "Đường dẫn staging S3 vượt quá giới hạn tối đa 1024 byte.",
+        ));
+    }
+    Ok(key)
 }
 
 /// Kiểm định MIME theo whitelist; chỉ cho `model/gltf-binary` đối với `MOD-007`.
@@ -101,12 +289,7 @@ pub fn compute_sha256_hex(bytes: &[u8]) -> String {
 
 /// Đối chiếu `SHA-256` thực tế từ payload S3 với chuỗi băm client đã khai báo.
 pub fn verify_sha256_bytes(bytes: &[u8], expected_hex: &str) -> Result<String, ApiError> {
-    let expected = expected_hex.trim().to_ascii_lowercase();
-    if expected.len() != 64 || !expected.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(ApiError::validation(
-            "Chuỗi SHA-256 khai báo phải gồm đúng 64 ký tự hex.",
-        ));
-    }
+    let expected = validate_sha256_hex(expected_hex)?;
     let actual = compute_sha256_hex(bytes);
     if actual != expected {
         return Err(ApiError::file_integrity_mismatch(
@@ -132,9 +315,13 @@ mod tests {
         assert!(key.starts_with(&format!("{tenant}/MOD-012/{owner}/{file_id}_")));
         assert!(key.ends_with("bien_ban_2429.pdf"));
 
+        let staging = build_staging_s3_key(tenant, file_id, "bien ban 2429.pdf").unwrap();
+        assert_eq!(staging, format!("{tenant}/_staging/{file_id}_bien_ban_2429.pdf"));
+
         for bad in ["../etc/passwd", "a/b.pdf", "a\\b.pdf", ".hidden"] {
             assert!(build_tenant_s3_key(tenant, "MOD-012", owner, file_id, bad).is_err());
         }
+        assert!(sanitize_file_name(&format!("{}.pdf", "a".repeat(260))).is_err());
     }
 
     #[test]
@@ -155,6 +342,19 @@ mod tests {
     }
 
     #[test]
+    fn extension_and_magic_bytes_match_declared_mime() {
+        assert!(validate_file_extension_for_mime("report.pdf", "application/pdf").is_ok());
+        assert!(validate_file_extension_for_mime("evil.html", "application/pdf").is_err());
+        assert!(validate_file_extension_for_mime("model.glb", "model/gltf-binary").is_ok());
+
+        assert!(validate_magic_bytes("application/pdf", b"%PDF-1.7\n").is_ok());
+        assert!(validate_magic_bytes("application/pdf", b"<script>alert(1)</script>").is_err());
+        assert!(validate_magic_bytes("model/gltf-binary", b"glTF\x02\x00\x00\x00").is_ok());
+        assert!(validate_magic_bytes("text/csv", b"col1,col2\n1,2\n").is_ok());
+        assert!(validate_magic_bytes("text/csv", b"<html><script>x</script></html>").is_err());
+    }
+
+    #[test]
     fn sha256_verification_matches_and_rejects_forgery() {
         let payload = b"vietqora-evidence-bytes";
         let digest = compute_sha256_hex(payload);
@@ -164,5 +364,34 @@ mod tests {
         let err = verify_sha256_bytes(payload, &fake).unwrap_err();
         assert_eq!(err.code, ErrorCode::FileIntegrityMismatch);
         assert_eq!(err.status, 422);
+    }
+
+    #[test]
+    fn validates_file_size_owner_module_and_tenant_s3_key() {
+        let tenant_a = Uuid::new_v4();
+        let tenant_b = Uuid::new_v4();
+
+        assert!(validate_file_size(1).is_ok());
+        assert!(validate_file_size(crate::config::MAX_FILE_SIZE_BYTES).is_ok());
+        assert!(validate_file_size(0).is_err());
+        assert!(validate_file_size(crate::config::MAX_FILE_SIZE_BYTES + 1).is_err());
+
+        assert_eq!(validate_owner_module(" mod-012 ").unwrap(), "MOD-012");
+        assert_eq!(validate_owner_module("DOCUMENTS").unwrap(), "DOCUMENTS");
+        assert!(validate_owner_module("MOD-018").is_err());
+        assert!(validate_owner_module("../EVIL").is_err());
+        assert!(validate_owner_module("UNKNOWN-999").is_err());
+
+        let good_key = format!("{tenant_a}/MOD-012/{}/file.pdf", Uuid::new_v4());
+        assert!(validate_tenant_s3_key(tenant_a, &good_key).is_ok());
+        assert!(validate_tenant_s3_key(tenant_b, &good_key).is_err());
+        assert!(validate_tenant_s3_key(tenant_a, &format!("{tenant_a}/../{tenant_b}/a.pdf")).is_err());
+        assert!(validate_tenant_s3_key(tenant_a, &format!("{tenant_a}//MOD-012/a.pdf")).is_err());
+
+        assert_eq!(
+            validate_sha256_hex(&"A".repeat(64)).unwrap(),
+            "a".repeat(64)
+        );
+        assert!(validate_sha256_hex("not-hex").is_err());
     }
 }

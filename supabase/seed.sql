@@ -196,5 +196,30 @@ begin
     ('11111111-0000-4000-8000-000000000901', v_tenant_a, 'MOD-010', 'Huong dan van hanh noi kiem IQC tai Lab A',                     'huong-dan-iqc-lab-a','PUBLISHED', false, false, '{"summary":"Tai lieu noi bo Lab A"}'::jsonb,      v_qa_a,     now()),
     ('22222222-0000-4000-8000-000000000901', v_tenant_b, 'MOD-010', 'Huong dan van hanh noi kiem IQC tai Lab B',                     'huong-dan-iqc-lab-b','PUBLISHED', false, false, '{"summary":"Tai lieu noi bo Lab B"}'::jsonb,      v_qa_b,     now())
   on conflict (id) do nothing;
+
+  -- ---------------------------------------------------------------------------
+  -- 4) Bucket Supabase Storage riêng tư cho Kho bằng chứng (`vietqora-evidence`)
+  -- ---------------------------------------------------------------------------
+  insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+  values (
+    'vietqora-evidence',
+    'vietqora-evidence',
+    false,
+    52428800, -- 50 MiB
+    array[
+      'application/pdf',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'image/png',
+      'image/jpeg',
+      'image/webp',
+      'text/csv',
+      'model/gltf-binary'
+    ]::text[]
+  )
+  on conflict (id) do update
+  set public = excluded.public,
+      file_size_limit = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
 end;
 $$;

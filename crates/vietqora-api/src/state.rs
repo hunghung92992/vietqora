@@ -44,10 +44,13 @@ impl AppState {
             Some(raw) => TotpCrypto::from_raw_key(raw),
             None => TotpCrypto::dev_fallback(),
         };
-        let storage = config
-            .storage
-            .clone()
-            .and_then(|cfg| StorageClient::new(cfg).ok());
+        let storage = config.storage.clone().and_then(|cfg| match StorageClient::new(cfg) {
+            Ok(client) => Some(client),
+            Err(err) => {
+                tracing::warn!(error = %err, "Không khởi tạo được StorageClient S3");
+                None
+            }
+        });
         let cookie_secure = !config.app_env.eq_ignore_ascii_case("development")
             && !config.app_env.eq_ignore_ascii_case("test");
 

@@ -24,10 +24,10 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use vietqora_db::TenantTx;
+use vietqora_db::{TenantTx, append_audit_log};
 use vietqora_domain::{
-    AccountTier, ApiError, ApiResponse, ErrorCode, LabStatus, PermissionFlag, RoleCode,
-    ScopedPermissions, TenantContext,
+    AccountTier, ApiError, ApiResponse, AuditRecordInput, ErrorCode, LabStatus, PermissionFlag,
+    RoleCode, ScopedPermissions, TenantContext,
 };
 
 use crate::auth::middleware::extract_bearer_token;
@@ -41,6 +41,8 @@ use crate::state::AppState;
 
 const MFA_CHALLENGE_TTL_SECS: u64 = 300;
 const UNKNOWN_USER_TIMING_FLOOR_MS: u64 = 120;
+pub(crate) const SYSTEM_TENANT_ID: Uuid =
+    Uuid::from_u128(0x00000000_0000_4000_8000_000000000001);
 
 /// Các route xác thực công khai (không đi qua `auth_middleware`).
 pub fn public_router() -> Router<AppState> {
@@ -379,9 +381,14 @@ async fn login(
     {
         Ok(s) => s,
         Err(GoTrueError::InvalidCredentials) => {
+            let log_tid = if user.role == RoleCode::SuperAdmin {
+                None
+            } else {
+                Some(user.tenant_id)
+            };
             return Err(handle_failed_credential_attempt(
                 &state,
-                user.tenant_id,
+                log_tid,
                 user.user_id,
                 identifier,
                 "LOGIN_FAIL",
@@ -518,14 +525,20 @@ async fn setup_2fa(
     State(state): State<AppState>,
     Extension(ctx): Extension<TenantContext>,
     Extension(meta): Extension<RequestAuthMeta>,
+    headers: HeaderMap,
 ) -> Result<ApiResponse<Setup2faResponse>, ApiError> {
     let raw_secret = generate_secret()?;
     let secret_base32 = base32_encode(&raw_secret);
     let otpauth_uri = build_otpauth_uri(&meta.email, &secret_base32);
     let secret_enc = state.totp.encrypt_secret(&raw_secret)?;
 
+    let user_tenant_id = if ctx.actor_is_super() {
+        SYSTEM_TENANT_ID
+    } else {
+        ctx.tenant_id
+    };
     let updated =
-        pre_auth::save_totp_secret_if_disabled(&state.db, ctx.user_id, ctx.tenant_id, &secret_enc)
+        pre_auth::save_totp_secret_if_disabled(&state.db, ctx.user_id, user_tenant_id, &secret_enc)
             .await?;
     if !updated {
         return Err(ApiError::conflict(
@@ -534,6 +547,21 @@ async fn setup_2fa(
     }
 
     state.auth_security.revoke_user_challenges(ctx.user_id).await;
+
+    let ip_addr = extract_client_ip(&headers);
+    record_auth_audit(
+        &state.db,
+        &ctx,
+        "AUTH_2FA_SETUP",
+        true,
+        None,
+        Some(serde_json::json!({
+            "user_id": ctx.user_id,
+            "totp_enabled": false,
+        })),
+        ip_addr,
+    )
+    .await?;
 
     Ok(ApiResponse::ok(Setup2faResponse {
         secret_base32,
@@ -630,9 +658,14 @@ async fn verify_2fa(
                 .auth_security
                 .record_challenge_failure(payload.jti)
                 .await;
+            let log_tid = if user.role == RoleCode::SuperAdmin {
+                None
+            } else {
+                Some(user.tenant_id)
+            };
             return Err(handle_failed_credential_attempt(
                 &state,
-                user.tenant_id,
+                log_tid,
                 user.user_id,
                 &user.email,
                 "2FA_FAIL",
@@ -663,6 +696,30 @@ async fn verify_2fa(
             "LOGIN_OK",
             ip_addr.as_deref(),
             user_agent.as_deref(),
+        )
+        .await?;
+
+        let login_ctx = TenantContext {
+            tenant_id: user.tenant_id,
+            user_id: user.user_id,
+            role: user.role,
+            lab_status: user.tenant_status,
+            is_active: user.is_active,
+            permission_flags: user.permission_flags.clone(),
+            scoped_permissions: user.scoped_permissions.clone(),
+            super_session_id: None,
+        };
+        record_auth_audit(
+            &state.db,
+            &login_ctx,
+            "AUTH_2FA_VERIFY",
+            false,
+            None,
+            Some(serde_json::json!({
+                "user_id": user.user_id,
+                "mfa_verified": true,
+            })),
+            ip_addr,
         )
         .await?;
 
@@ -766,6 +823,24 @@ async fn verify_2fa(
         .auth_security
         .revoke_user_challenges(user.user_id)
         .await;
+
+    record_auth_audit(
+        &state.db,
+        &loaded.ctx,
+        "AUTH_2FA_ENABLE",
+        true,
+        Some(serde_json::json!({
+            "user_id": user.user_id,
+            "totp_enabled": false,
+        })),
+        Some(serde_json::json!({
+            "user_id": user.user_id,
+            "totp_enabled": true,
+        })),
+        ip_addr,
+    )
+    .await?;
+
     Ok(ApiResponse::ok(Activate2faResponse { totp_enabled: true }).into_response())
 }
 
@@ -793,6 +868,17 @@ async fn lock_session(
         "AUTO_LOCK",
         ip_addr.as_deref(),
         user_agent.as_deref(),
+    )
+    .await?;
+
+    record_auth_audit(
+        &state.db,
+        &ctx,
+        "AUTH_SESSION_LOCK",
+        false,
+        Some(serde_json::json!({ "user_id": ctx.user_id, "locked": false })),
+        Some(serde_json::json!({ "user_id": ctx.user_id, "locked": true })),
+        ip_addr,
     )
     .await?;
 
@@ -861,7 +947,7 @@ async fn unlock_session(
         Err(GoTrueError::InvalidCredentials) => {
             return Err(handle_failed_credential_attempt(
                 &state,
-                ctx.tenant_id,
+                log_tenant_id,
                 ctx.user_id,
                 &meta.email,
                 "LOGIN_FAIL",
@@ -889,6 +975,17 @@ async fn unlock_session(
     )
     .await?;
 
+    record_auth_audit(
+        &state.db,
+        &ctx,
+        "AUTH_SESSION_UNLOCK",
+        false,
+        Some(serde_json::json!({ "user_id": ctx.user_id, "locked": true })),
+        Some(serde_json::json!({ "user_id": ctx.user_id, "locked": false })),
+        ip_addr,
+    )
+    .await?;
+
     Ok(ApiResponse::ok(LockStateResponse {
         locked: false,
         updated_at: Utc::now(),
@@ -899,17 +996,41 @@ async fn unlock_session(
 async fn logout(
     State(state): State<AppState>,
     Extension(ctx): Extension<TenantContext>,
+    headers: HeaderMap,
 ) -> Response {
-    if ctx.role == RoleCode::SuperAdmin
-        && let Ok(mut tx) = TenantTx::begin(&state.db, &ctx).await
-    {
-        let _ = sqlx::query(
-            "UPDATE public.super_lab_sessions SET ended_at = now() WHERE super_user_id = $1 AND ended_at IS NULL",
-        )
-        .bind(ctx.user_id)
-        .execute(tx.tx_mut().as_mut())
-        .await;
-        let _ = tx.commit().await;
+    if ctx.role == RoleCode::SuperAdmin {
+        let mut sys_ctx = ctx.clone();
+        sys_ctx.tenant_id = SYSTEM_TENANT_ID;
+        sys_ctx.lab_status = LabStatus::Active;
+        if let Ok(mut tx) = TenantTx::begin(&state.db, &sys_ctx).await {
+            if let Ok(res) = sqlx::query(
+                "UPDATE public.super_lab_sessions SET ended_at = now() WHERE super_user_id = $1 AND ended_at IS NULL",
+            )
+            .bind(ctx.user_id)
+            .execute(tx.tx_mut().as_mut())
+            .await
+                && res.rows_affected() > 0
+            {
+                let entry = AuditRecordInput {
+                    module_code: "MOD-017".to_owned(),
+                    action: "SUPER_EXIT_LAB".to_owned(),
+                    is_high_risk: true,
+                    before_json: Some(serde_json::json!({
+                        "active_tenant_id": ctx.tenant_id,
+                        "trigger": "LOGOUT",
+                    })),
+                    after_json: Some(serde_json::json!({
+                        "exited": true,
+                        "closed_sessions": res.rows_affected(),
+                    })),
+                    reason: None,
+                    ip_addr: extract_client_ip(&headers),
+                    created_at: Utc::now(),
+                };
+                let _ = append_audit_log(&mut tx, &entry).await;
+            }
+            let _ = tx.commit().await;
+        }
     }
 
     let mut cookie =
@@ -1152,7 +1273,7 @@ async fn get_me(
 
 async fn handle_failed_credential_attempt(
     state: &AppState,
-    tenant_id: Uuid,
+    tenant_id: Option<Uuid>,
     user_id: Uuid,
     identifier: &str,
     default_event: &str,
@@ -1172,7 +1293,7 @@ async fn handle_failed_credential_attempt(
         };
         log_auth_event(
             state,
-            Some(tenant_id),
+            tenant_id,
             Some(user_id),
             identifier,
             event,
@@ -1184,7 +1305,7 @@ async fn handle_failed_credential_attempt(
     }
     log_auth_event(
         state,
-        Some(tenant_id),
+        tenant_id,
         Some(user_id),
         identifier,
         default_event,
@@ -1370,7 +1491,52 @@ fn build_auth_cookie(access_token: &str, max_age_secs: u64, secure: bool) -> Str
     s
 }
 
-fn extract_client_ip(headers: &HeaderMap) -> Option<String> {
+/// Ghi nhật ký kiểm toán bất biến cho thao tác bảo mật cá nhân (`auth/2fa`, `auth/lock`/`unlock`)
+/// qua [`TenantTx`].
+/// - `VIEWER`: bỏ qua `audit_logs` vì chính sách RLS `audit_logs_tenant_insert` khóa ghi đối với `VIEWER`
+///   (sự kiện phiên của `VIEWER` đã được ghi nhận vào `auth_sessions_log`).
+/// - `SUPER_ADMIN`: luôn ghi về `SYSTEM_TENANT_ID` để tránh rò rỉ nhật ký phiên cá nhân vào Lab khách hàng.
+async fn record_auth_audit(
+    db: &sqlx::PgPool,
+    ctx: &TenantContext,
+    action: &str,
+    is_high_risk: bool,
+    before_json: Option<serde_json::Value>,
+    after_json: Option<serde_json::Value>,
+    ip_addr: Option<String>,
+) -> Result<(), ApiError> {
+    if ctx.is_viewer() {
+        return Ok(());
+    }
+    let audit_ctx = if ctx.actor_is_super() {
+        let mut c = ctx.clone();
+        c.tenant_id = SYSTEM_TENANT_ID;
+        c.lab_status = LabStatus::Active;
+        c
+    } else {
+        if !ctx.lab_status.allows_business_access() {
+            return Ok(());
+        }
+        ctx.clone()
+    };
+
+    let mut tx = TenantTx::begin(db, &audit_ctx).await?;
+    let entry = AuditRecordInput {
+        module_code: "AUTH".to_owned(),
+        action: action.to_owned(),
+        is_high_risk,
+        before_json,
+        after_json,
+        reason: None,
+        ip_addr,
+        created_at: Utc::now(),
+    };
+    append_audit_log(&mut tx, &entry).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+pub(crate) fn extract_client_ip(headers: &HeaderMap) -> Option<String> {
     if let Some(xff) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok())
         && let Some(first) = xff.split(',').next().map(str::trim)
         && !first.is_empty()

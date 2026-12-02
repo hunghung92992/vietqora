@@ -18,13 +18,15 @@ use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use vietqora_db::TenantTx;
-use vietqora_domain::{ApiError, ApiResponse, LabStatus, PermissionFlag, RoleCode, TenantContext};
+use vietqora_db::{TenantTx, append_audit_log};
+use vietqora_domain::{
+    ApiError, ApiResponse, AuditRecordInput, LabStatus, PermissionFlag, RoleCode, TenantContext,
+};
 
 use crate::auth::require_super_admin;
 use crate::routes::auth::{
-    RegisteredOwnerSummary, normalize_and_validate_email, normalize_employee_code,
-    normalize_lab_code, validate_human_name, validate_password_bounds,
+    RegisteredOwnerSummary, SYSTEM_TENANT_ID, extract_client_ip, normalize_and_validate_email,
+    normalize_employee_code, normalize_lab_code, validate_human_name, validate_password_bounds,
 };
 use crate::state::AppState;
 
@@ -314,13 +316,25 @@ async fn list_labs(
     Ok(ApiResponse::ok(SuperLabsListResponse { labs, total }))
 }
 
+/// Mọi thao tác quản trị nền tảng `/api/v1/super/*` của `SUPER_ADMIN` BẮT BUỘC ghi nhật ký kiểm toán
+/// vào phân vùng `SYSTEM_TENANT_ID` (tuyệt đối không ghi vào Lab khách hàng mà Super đang switch vào,
+/// chống rò rỉ thông tin thương mại/email/lý do của Lab B/C sang `audit_logs` của Lab A).
+fn super_audit_tx_ctx(ctx: &TenantContext) -> TenantContext {
+    let mut c = ctx.clone();
+    c.tenant_id = SYSTEM_TENANT_ID;
+    c.lab_status = LabStatus::Active;
+    c
+}
+
 /// `POST /api/v1/super/labs` — `SUPER_ADMIN` khởi tạo trực tiếp Lab mới + tài khoản `LAB_ADMIN` chủ sở hữu.
 async fn create_lab(
     State(state): State<AppState>,
     Extension(ctx): Extension<TenantContext>,
+    headers: HeaderMap,
     Json(req): Json<CreateSuperLabRequest>,
 ) -> Result<(StatusCode, ApiResponse<CreateSuperLabResponse>), ApiError> {
     require_super_admin(&ctx)?;
+    let ip_addr = extract_client_ip(&headers);
 
     let code = normalize_lab_code(&req.code)?;
     let name = validate_human_name(&req.name, "Tên phòng xét nghiệm", 2, 200)?;
@@ -424,8 +438,9 @@ async fn create_lab(
         "documents_editor": true
     });
 
+    let tx_ctx = super_audit_tx_ctx(&ctx);
     let insert_res: Result<SuperLabRow, ApiError> = async {
-        let mut tx = TenantTx::begin(&state.db, &ctx).await?;
+        let mut tx = TenantTx::begin(&state.db, &tx_ctx).await?;
 
         sqlx::query(
             r#"
@@ -494,6 +509,29 @@ async fn create_lab(
         .await
         .map_err(|_| ApiError::database_unavailable())?;
 
+        let audit_entry = AuditRecordInput {
+            module_code: "MOD-017".to_owned(),
+            action: "SUPER_LAB_CREATE".to_owned(),
+            is_high_risk: true,
+            before_json: None,
+            after_json: Some(serde_json::json!({
+                "lab_id": tenant_id,
+                "code": code,
+                "name": name,
+                "status": status,
+                "plan_code": plan_code,
+                "max_users": max_users,
+                "storage_quota_gb": storage_quota_gb,
+                "enabled_modules": enabled_modules,
+                "owner_user_id": owner_user_id,
+                "owner_email": admin_email,
+            })),
+            reason: None,
+            ip_addr: ip_addr.clone(),
+            created_at: Utc::now(),
+        };
+        append_audit_log(&mut tx, &audit_entry).await?;
+
         tx.commit().await?;
         Ok(row)
     }
@@ -533,10 +571,12 @@ async fn create_lab(
 async fn update_lab_status(
     State(state): State<AppState>,
     Extension(ctx): Extension<TenantContext>,
+    headers: HeaderMap,
     Path(lab_id): Path<Uuid>,
     Json(req): Json<UpdateLabStatusRequest>,
 ) -> Result<ApiResponse<SuperLabItem>, ApiError> {
     require_super_admin(&ctx)?;
+    let ip_addr = extract_client_ip(&headers);
 
     let plan_code_req = match req.plan_code.as_deref() {
         Some(raw) => {
@@ -569,7 +609,8 @@ async fn update_lab_status(
         None => None,
     };
 
-    let mut tx = TenantTx::begin(&state.db, &ctx).await?;
+    let tx_ctx = super_audit_tx_ctx(&ctx);
+    let mut tx = TenantTx::begin(&state.db, &tx_ctx).await?;
 
     type ExistingRow = (
         String,
@@ -613,6 +654,17 @@ async fn update_lab_status(
             target_status.as_db_str()
         )));
     }
+
+    let before_snapshot = serde_json::json!({
+        "lab_id": lab_id,
+        "status": current_status,
+        "plan_code": existing.1,
+        "expires_at": existing.2,
+        "max_users": existing.3,
+        "storage_quota_gb": existing.4,
+        "enabled_modules": existing.5,
+        "rejection_reason": existing.6,
+    });
 
     let plan_changed = plan_code_req
         .as_deref()
@@ -700,6 +752,27 @@ async fn update_lab_status(
         ApiError::database_unavailable()
     })?;
 
+    let audit_entry = AuditRecordInput {
+        module_code: "MOD-017".to_owned(),
+        action: "SUPER_LAB_UPDATE_STATUS".to_owned(),
+        is_high_risk: true,
+        before_json: Some(before_snapshot),
+        after_json: Some(serde_json::json!({
+            "lab_id": lab_id,
+            "status": target_status,
+            "plan_code": new_plan_code,
+            "expires_at": new_expires_at,
+            "max_users": new_max_users,
+            "storage_quota_gb": new_storage_quota_gb,
+            "enabled_modules": new_enabled_modules,
+            "rejection_reason": new_rejection_reason,
+        })),
+        reason: new_rejection_reason.clone(),
+        ip_addr,
+        created_at: Utc::now(),
+    };
+    append_audit_log(&mut tx, &audit_entry).await?;
+
     tx.commit().await?;
 
     Ok(ApiResponse::ok(map_super_lab_row(updated)))
@@ -716,16 +789,11 @@ async fn switch_lab(
 
     let reason = validate_human_name(&req.reason, "Lý do chuyển Lab", 3, 500)?;
 
-    let source_ip = headers
-        .get("x-forwarded-for")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.split(',').next())
-        .or_else(|| headers.get("x-real-ip").and_then(|v| v.to_str().ok()))
-        .map(str::trim)
-        .filter(|s| s.parse::<std::net::IpAddr>().is_ok())
-        .map(str::to_owned);
+    let source_ip = extract_client_ip(&headers)
+        .filter(|s| s.parse::<std::net::IpAddr>().is_ok());
 
-    let mut tx = TenantTx::begin(&state.db, &ctx).await?;
+    let tx_ctx = super_audit_tx_ctx(&ctx);
+    let mut tx = TenantTx::begin(&state.db, &tx_ctx).await?;
 
     // Khóa hàng super_user để tránh race condition mở 2 phiên `super_lab_sessions` song song
     sqlx::query("SELECT 1 FROM public.users WHERE id = $1 FOR UPDATE")
@@ -769,10 +837,27 @@ async fn switch_lab(
     .bind(ctx.user_id)
     .bind(req.target_tenant_id)
     .bind(&reason)
-    .bind(source_ip)
+    .bind(&source_ip)
     .fetch_one(tx.tx_mut().as_mut())
     .await
     .map_err(|_| ApiError::database_unavailable())?;
+
+    let audit_entry = AuditRecordInput {
+        module_code: "MOD-017".to_owned(),
+        action: "SUPER_SWITCH_LAB".to_owned(),
+        is_high_risk: true,
+        before_json: None,
+        after_json: Some(serde_json::json!({
+            "session_id": session_id,
+            "target_tenant_id": target.0,
+            "target_tenant_code": target.1,
+            "target_tenant_name": target.2,
+        })),
+        reason: Some(reason.clone()),
+        ip_addr: source_ip,
+        created_at: Utc::now(),
+    };
+    append_audit_log(&mut tx, &audit_entry).await?;
 
     tx.commit().await?;
 
@@ -792,15 +877,18 @@ async fn switch_lab(
 async fn exit_lab(
     State(state): State<AppState>,
     Extension(ctx): Extension<TenantContext>,
+    headers: HeaderMap,
     body: Option<Json<ExitLabRequest>>,
 ) -> Result<ApiResponse<ExitLabResponse>, ApiError> {
     require_super_admin(&ctx)?;
+    let ip_addr = extract_client_ip(&headers);
 
     let target_session_id = body
         .and_then(|Json(b)| b.session_id)
         .or(ctx.super_session_id);
 
-    let mut tx = TenantTx::begin(&state.db, &ctx).await?;
+    let tx_ctx = super_audit_tx_ctx(&ctx);
+    let mut tx = TenantTx::begin(&state.db, &tx_ctx).await?;
 
     let res = sqlx::query(
         r#"
@@ -817,11 +905,30 @@ async fn exit_lab(
     .await
     .map_err(|_| ApiError::database_unavailable())?;
 
+    let closed_sessions = res.rows_affected();
+    let audit_entry = AuditRecordInput {
+        module_code: "MOD-017".to_owned(),
+        action: "SUPER_EXIT_LAB".to_owned(),
+        is_high_risk: true,
+        before_json: Some(serde_json::json!({
+            "active_tenant_id": ctx.tenant_id,
+            "target_session_id": target_session_id,
+        })),
+        after_json: Some(serde_json::json!({
+            "exited": true,
+            "closed_sessions": closed_sessions,
+        })),
+        reason: None,
+        ip_addr,
+        created_at: Utc::now(),
+    };
+    append_audit_log(&mut tx, &audit_entry).await?;
+
     tx.commit().await?;
 
     Ok(ApiResponse::ok(ExitLabResponse {
         exited: true,
-        closed_sessions: res.rows_affected(),
+        closed_sessions,
     }))
 }
 

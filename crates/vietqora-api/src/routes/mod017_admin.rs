@@ -5,22 +5,22 @@
 //! cô lập chặt theo `tenant_id` ở cả tầng SQL lẫn PostgreSQL RLS.
 
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, patch};
 use axum::{Extension, Json, Router};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use vietqora_db::TenantTx;
+use vietqora_db::{TenantTx, append_audit_log};
 use vietqora_domain::{
-    AccountTier, ApiError, ApiResponse, ErrorCode, LabStatus, PermissionFlag, RoleCode,
-    ScopedPermissions, TenantContext,
+    AccountTier, ApiError, ApiResponse, AuditRecordInput, ErrorCode, LabStatus, PermissionFlag,
+    RoleCode, ScopedPermissions, TenantContext,
 };
 
 use crate::auth::require_lab_admin;
 use crate::routes::auth::{
-    normalize_and_validate_email, normalize_employee_code, validate_human_name,
+    extract_client_ip, normalize_and_validate_email, normalize_employee_code, validate_human_name,
     validate_password_bounds,
 };
 use crate::state::AppState;
@@ -256,9 +256,11 @@ async fn list_users(
 async fn create_user(
     State(state): State<AppState>,
     Extension(ctx): Extension<TenantContext>,
+    headers: HeaderMap,
     Json(req): Json<CreateLabUserRequest>,
 ) -> Result<(StatusCode, ApiResponse<AdminUserDto>), ApiError> {
     require_lab_admin(&ctx)?;
+    let ip_addr = extract_client_ip(&headers);
 
     // Không cho phép tạo hoặc nâng quyền thành SUPER_ADMIN qua endpoint quản trị Lab
     if req.role == RoleCode::SuperAdmin {
@@ -356,6 +358,27 @@ async fn create_user(
         .await
         .map_err(map_db_write_err)?;
 
+        let audit_entry = AuditRecordInput {
+            module_code: "MOD-017".to_owned(),
+            action: "USER_CREATE".to_owned(),
+            is_high_risk: true,
+            before_json: None,
+            after_json: Some(serde_json::json!({
+                "user_id": auth_user_id,
+                "email": email,
+                "employee_code": employee_code,
+                "full_name": full_name,
+                "role": req.role,
+                "permission_flags": flags_vec,
+                "scoped_permissions": scoped_val,
+                "is_active": true,
+            })),
+            reason: None,
+            ip_addr: ip_addr.clone(),
+            created_at: Utc::now(),
+        };
+        append_audit_log(&mut tx, &audit_entry).await?;
+
         tx.commit().await?;
         Ok(row)
     }
@@ -382,10 +405,12 @@ async fn create_user(
 async fn update_user(
     State(state): State<AppState>,
     Extension(ctx): Extension<TenantContext>,
+    headers: HeaderMap,
     Path(target_user_id): Path<Uuid>,
     Json(req): Json<UpdateLabUserRequest>,
 ) -> Result<ApiResponse<AdminUserDto>, ApiError> {
     require_lab_admin(&ctx)?;
+    let ip_addr = extract_client_ip(&headers);
 
     // Không cho phép nâng quyền lên SUPER_ADMIN
     if req.role == Some(RoleCode::SuperAdmin) {
@@ -439,6 +464,18 @@ async fn update_user(
     if existing_role == RoleCode::SuperAdmin && ctx.role != RoleCode::SuperAdmin {
         return Err(ApiError::forbidden());
     }
+
+    let before_snapshot = serde_json::json!({
+        "user_id": target_user_id,
+        "email": existing.2,
+        "employee_code": existing.3,
+        "full_name": existing.4,
+        "role": existing_role,
+        "permission_flags": existing.6,
+        "scoped_permissions": existing.7,
+        "is_active": existing.8,
+        "totp_enabled": existing.9,
+    });
 
     let new_full_name = match req.full_name {
         Some(n) => validate_human_name(&n, "Họ tên nhân sự", 2, 120)?,
@@ -538,6 +575,33 @@ async fn update_user(
     .await
     .map_err(map_db_write_err)?;
 
+    let action = if existing.8 && !new_is_active {
+        "USER_SOFT_LOCK"
+    } else {
+        "USER_UPDATE"
+    };
+    let audit_entry = AuditRecordInput {
+        module_code: "MOD-017".to_owned(),
+        action: action.to_owned(),
+        is_high_risk: true,
+        before_json: Some(before_snapshot),
+        after_json: Some(serde_json::json!({
+            "user_id": target_user_id,
+            "email": updated.2,
+            "employee_code": new_employee_code,
+            "full_name": new_full_name,
+            "role": new_role,
+            "permission_flags": new_flags,
+            "scoped_permissions": new_scoped,
+            "is_active": new_is_active,
+            "totp_enabled": updated.9,
+        })),
+        reason: None,
+        ip_addr,
+        created_at: Utc::now(),
+    };
+    append_audit_log(&mut tx, &audit_entry).await?;
+
     tx.commit().await?;
 
     Ok(ApiResponse::ok(map_user_row(updated)?))
@@ -568,9 +632,11 @@ async fn get_lab_settings(
 async fn update_lab_settings(
     State(state): State<AppState>,
     Extension(ctx): Extension<TenantContext>,
+    headers: HeaderMap,
     Json(req): Json<UpdateLabSettingsRequest>,
 ) -> Result<ApiResponse<LabSettingsResponse>, ApiError> {
     require_lab_admin(&ctx)?;
+    let ip_addr = extract_client_ip(&headers);
 
     if let Some(mins) = req.auto_lock_minutes
         && !(5..=120).contains(&mins)
@@ -604,6 +670,12 @@ async fn update_lab_settings(
     .await
     .map_err(|_| ApiError::database_unavailable())?
     .ok_or_else(|| ApiError::not_found("Không tìm thấy phòng xét nghiệm."))?;
+
+    let before_snapshot = serde_json::json!({
+        "tenant_id": tenant_id,
+        "name": current_name,
+        "settings_json": current_settings,
+    });
 
     let new_name = match req.name {
         Some(n) => validate_human_name(&n, "Tên phòng xét nghiệm", 2, 200)?,
@@ -662,6 +734,22 @@ async fn update_lab_settings(
         tracing::error!(error = %e, "update_lab_settings: lỗi cập nhật public.tenants");
         ApiError::database_unavailable()
     })?;
+
+    let audit_entry = AuditRecordInput {
+        module_code: "MOD-017".to_owned(),
+        action: "LAB_SETTINGS_UPDATE".to_owned(),
+        is_high_risk: true,
+        before_json: Some(before_snapshot),
+        after_json: Some(serde_json::json!({
+            "tenant_id": tenant_id,
+            "name": new_name,
+            "settings_json": new_settings,
+        })),
+        reason: None,
+        ip_addr,
+        created_at: Utc::now(),
+    };
+    append_audit_log(&mut tx, &audit_entry).await?;
 
     let resp = fetch_lab_settings(&mut tx, tenant_id).await?;
     tx.commit().await?;
@@ -798,13 +886,7 @@ fn validate_logo_s3_key(tenant_id: Uuid, raw: &str) -> Result<(), ApiError> {
     if key.is_empty() {
         return Ok(());
     }
-    let required_prefix = format!("{tenant_id}/");
-    if key.len() > 512
-        || !key.starts_with(&required_prefix)
-        || key.contains("..")
-        || key.contains('\\')
-        || key.bytes().any(|b| b.is_ascii_control())
-    {
+    if key.len() > 512 || vietqora_storage::validate_tenant_s3_key(tenant_id, key).is_err() {
         return Err(ApiError::validation(
             "Đường dẫn `logo_s3_key` không hợp lệ (bắt buộc thuộc tiền tố `{tenant_id}/...` và không chứa ký tự đi ngược thư mục).",
         ));

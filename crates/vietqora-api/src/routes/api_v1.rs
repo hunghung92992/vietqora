@@ -11,7 +11,7 @@ use axum::routing::get;
 
 use vietqora_domain::{ApiError, ApiResponse};
 
-use crate::routes::{auth, mod017_admin, super_labs};
+use crate::routes::{auth, files, mod017_admin, mod018_audit, super_labs};
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
@@ -20,6 +20,8 @@ pub fn router() -> Router<AppState> {
         .merge(auth::protected_router())
         .merge(super_labs::router())
         .merge(mod017_admin::router())
+        .merge(files::router())
+        .merge(mod018_audit::router())
         .fallback(|| async { ApiError::not_found("VIETQORA API v1 endpoint not found") })
 }
 

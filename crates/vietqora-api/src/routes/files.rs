@@ -1,0 +1,699 @@
+//! API Tệp bằng chứng 2 bước (`POST /files/presign` → PUT S3 staging → `POST /files/commit`
+//! thăng hạng sang key đích bất biến) và cấp liên kết tải xuống riêng tư (`GET /files/{id}/download-url`).
+//!
+//! Quy tắc bảo mật bắt buộc (`WEB_SPEC.md v3.0-RS §4.3`, `IMPLEMENTATION_PLAN.md §3.2`):
+//! - Khóa 2 lớp `VIEWER` (`403 Forbidden`) + kiểm tra `scoped_permissions` cho `DOCUMENTS`, `MOD-004`, `MOD-005..010`,
+//!   `MOD-013`, `MOD-017` và danh sách `tenants.enabled_modules`.
+//! - Client CHỈ nhận Presigned PUT URL (khóa `Content-Type`, TTL 120s) vào staging key
+//!   `{tenant_id}/_staging/{file_id}_{safe_name}`. Sau khi server stream xác minh kích thước, `Content-Type`,
+//!   magic bytes và `SHA-256`, server tự `CopyObject` sang key đích bất biến
+//!   `{tenant_id}/{owner_module}/{owner_id}/{file_id}_{safe_name}` rồi xóa staging key.
+//!   Nhờ đó `upload_url` cũ không bao giờ ghi đè được tệp đã `COMMITTED`.
+//! - Chống race condition double-commit (`FOR UPDATE` kiểm `PENDING_UPLOAD` trước khi kiểm quota),
+//!   chỉ xóa tệp staging khi xóa nguyên tử được bản ghi `PENDING_UPLOAD` (không bao giờ xóa tệp đã `COMMITTED`).
+
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::routing::{get, post};
+use axum::{Extension, Json, Router};
+use chrono::{DateTime, Duration, Utc};
+use uuid::Uuid;
+
+use vietqora_db::{TenantTx, append_audit_log};
+use vietqora_domain::{
+    ApiError, ApiResponse, AuditRecordInput, ErrorCode, EvidenceFileStatus, PermissionFlag,
+    RoleCode, TenantContext,
+};
+use vietqora_storage::{
+    CommitUploadRequest, CommitUploadResponse, DownloadUrlResponse, PresignUploadRequest,
+    PresignUploadResponse, StorageClient, build_staging_s3_key, build_tenant_s3_key,
+    validate_file_extension_for_mime, validate_file_size, validate_mime_type,
+    validate_owner_module, validate_sha256_hex, validate_tenant_s3_key,
+};
+
+use crate::auth::{
+    require_documents_edit, require_flag, require_iso2429_chapter_edit, require_knowledge_mod_edit,
+    require_lab_admin, require_write,
+};
+use crate::routes::auth::extract_client_ip;
+use crate::state::AppState;
+
+const BYTES_PER_GIB: u128 = 1024 * 1024 * 1024;
+const MAX_SLOT_CODE_LEN: usize = 64;
+const PENDING_UPLOAD_MAX_AGE_MINS: i64 = 15;
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/api/v1/files/presign", post(presign_upload))
+        .route("/api/v1/files/commit", post(commit_upload))
+        .route("/api/v1/files/{id}/download-url", get(get_download_url))
+}
+
+struct PendingFileRecord {
+    file_id: Uuid,
+    owner_module: String,
+    owner_id: Uuid,
+    slot_code: Option<String>,
+    file_name: String,
+    mime_type: String,
+    file_size_bytes: u64,
+    s3_key: String,
+    staging_key: String,
+    expected_sha256: String,
+    status: String,
+    uploaded_by: Uuid,
+    uploaded_at: DateTime<Utc>,
+}
+
+fn require_storage(state: &AppState) -> Result<&StorageClient, ApiError> {
+    state.storage.as_ref().ok_or_else(|| {
+        tracing::error!("Supabase Storage S3 chưa được cấu hình trong AppState");
+        ApiError::internal()
+    })
+}
+
+/// Tách số chương 2429-BYT (`1..=12`) nếu `slot_code` có tiền tố dạng `CH01`..`CH12` hoặc `CHAPTER_1`.
+fn parse_iso2429_chapter_from_slot(slot_code: Option<&str>) -> Option<u8> {
+    let raw = slot_code?.trim().to_ascii_uppercase();
+    let digits = raw
+        .strip_prefix("CHAPTER_")
+        .or_else(|| raw.strip_prefix("CH_"))
+        .or_else(|| raw.strip_prefix("CH"))?;
+    let num_str: String = digits.chars().take_while(|c| c.is_ascii_digit()).collect();
+    let ch: u8 = num_str.parse().ok()?;
+    (1..=12).contains(&ch).then_some(ch)
+}
+
+fn require_module_upload_permission(
+    ctx: &TenantContext,
+    owner_module: &str,
+    slot_code: Option<&str>,
+) -> Result<(), ApiError> {
+    require_write(ctx)?;
+    match owner_module {
+        "DOCUMENTS" => require_documents_edit(ctx),
+        "MOD-004" => {
+            if let Some(ch) = parse_iso2429_chapter_from_slot(slot_code) {
+                require_iso2429_chapter_edit(ctx, ch)
+            } else if ctx.role.is_lab_admin_or_super()
+                || !ctx.scoped_permissions.iso2429_chapters.is_empty()
+            {
+                Ok(())
+            } else {
+                Err(ApiError::forbidden())
+            }
+        }
+        "MOD-005" | "MOD-006" | "MOD-007" | "MOD-008" | "MOD-009" | "MOD-010" => {
+            require_knowledge_mod_edit(ctx, owner_module)
+        }
+        "MOD-013" => require_flag(ctx, PermissionFlag::ManageLisBridgeSandbox),
+        "MOD-017" => require_lab_admin(ctx),
+        _ => Ok(()),
+    }
+}
+
+fn validate_slot_code(raw: Option<&str>) -> Result<Option<String>, ApiError> {
+    let Some(s) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    if s.len() > MAX_SLOT_CODE_LEN
+        || !s
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    {
+        return Err(ApiError::validation(
+            "Mã vị trí tệp (`slot_code`) tối đa 64 ký tự và chỉ gồm chữ, số, `.`, `-`, `_`.",
+        ));
+    }
+    Ok(Some(s.to_owned()))
+}
+
+fn module_is_enabled_for_tenant(enabled_modules: &[String], owner_module: &str) -> bool {
+    if enabled_modules.iter().any(|m| m.eq_ignore_ascii_case(owner_module)) {
+        return true;
+    }
+    match owner_module {
+        "MOD-003-CAT" => enabled_modules
+            .iter()
+            .any(|m| m.eq_ignore_ascii_case("MOD-003")),
+        "DOCUMENTS" => enabled_modules
+            .iter()
+            .any(|m| m.eq_ignore_ascii_case("MOD-004") || m.eq_ignore_ascii_case("DOCUMENTS")),
+        _ => false,
+    }
+}
+
+/// Khóa `tenants FOR UPDATE` kiểm tra hạn mức lưu trữ S3 (`storage_quota_gb`) và tùy chọn kiểm `enabled_modules`.
+async fn ensure_tenant_quota_and_module(
+    tx: &mut TenantTx<'_>,
+    tenant_id: Uuid,
+    incoming_size_bytes: u64,
+    include_recent_pending: bool,
+    check_module: Option<&str>,
+) -> Result<(), ApiError> {
+    let (quota_gb, enabled_modules): (i32, Vec<String>) = sqlx::query_as(
+        r#"
+        SELECT storage_quota_gb, enabled_modules
+        FROM public.tenants
+        WHERE id = $1 AND deleted_at IS NULL
+        FOR UPDATE
+        "#,
+    )
+    .bind(tenant_id)
+    .fetch_optional(tx.tx_mut().as_mut())
+    .await
+    .map_err(|e| {
+        tracing::error!(error = %e, %tenant_id, "ensure_tenant_quota_and_module: lỗi đọc tenants");
+        ApiError::database_unavailable()
+    })?
+    .ok_or_else(|| ApiError::not_found("Không tìm thấy phòng xét nghiệm."))?;
+
+    if let Some(module_code) = check_module
+        && !module_is_enabled_for_tenant(&enabled_modules, module_code)
+    {
+        return Err(ApiError::forbidden());
+    }
+
+    let used_sql = if include_recent_pending {
+        r#"
+        SELECT COALESCE(SUM(file_size_bytes), 0)::bigint
+        FROM public.evidence_files
+        WHERE tenant_id = $1
+          AND (
+            status = 'COMMITTED'
+            OR (status = 'PENDING_UPLOAD' AND uploaded_at > now() - interval '15 minutes')
+          )
+        "#
+    } else {
+        r#"
+        SELECT COALESCE(SUM(file_size_bytes), 0)::bigint
+        FROM public.evidence_files
+        WHERE tenant_id = $1 AND status = 'COMMITTED'
+        "#
+    };
+
+    let (used_bytes,): (i64,) = sqlx::query_as(used_sql)
+        .bind(tenant_id)
+        .fetch_one(tx.tx_mut().as_mut())
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, %tenant_id, "ensure_tenant_quota_and_module: lỗi tính dung lượng đã dùng");
+            ApiError::database_unavailable()
+        })?;
+
+    let quota_bytes = u128::try_from(quota_gb.max(0)).unwrap_or(0) * BYTES_PER_GIB;
+    let total_after =
+        u128::try_from(used_bytes.max(0)).unwrap_or(0) + u128::from(incoming_size_bytes);
+
+    if total_after > quota_bytes {
+        return Err(ApiError::validation(
+            "Vượt quá hạn mức lưu trữ S3 (`storage_quota_gb`) của phòng xét nghiệm.",
+        ));
+    }
+    Ok(())
+}
+
+/// `POST /api/v1/files/presign` — Bước 1: Kiểm quyền 2 lớp, hạn mức, MIME/đuôi tệp,
+/// đăng ký `PENDING_UPLOAD` với key đích bất biến và cấp Presigned PUT URL vào staging key.
+async fn presign_upload(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<TenantContext>,
+    Json(req): Json<PresignUploadRequest>,
+) -> Result<ApiResponse<PresignUploadResponse>, ApiError> {
+    let storage = require_storage(&state)?;
+
+    let owner_module = validate_owner_module(&req.owner_module)?;
+    let slot_code = validate_slot_code(req.slot_code.as_deref())?;
+    require_module_upload_permission(&ctx, &owner_module, slot_code.as_deref())?;
+
+    validate_file_size(req.file_size_bytes)?;
+    validate_mime_type(&req.mime_type, &owner_module)?;
+    let normalized_mime = req.mime_type.trim().to_ascii_lowercase();
+    validate_file_extension_for_mime(&req.file_name, &normalized_mime)?;
+    let normalized_sha256 = validate_sha256_hex(&req.client_sha256)?;
+
+    let file_id = Uuid::new_v4();
+    let final_s3_key = build_tenant_s3_key(
+        ctx.tenant_id,
+        &owner_module,
+        req.owner_id,
+        file_id,
+        &req.file_name,
+    )?;
+    let staging_key = build_staging_s3_key(ctx.tenant_id, file_id, &req.file_name)?;
+
+    let file_size_i64 = i64::try_from(req.file_size_bytes)
+        .map_err(|_| ApiError::validation("Kích thước tệp vượt quá giới hạn hỗ trợ."))?;
+    let clean_file_name = req.file_name.trim().to_owned();
+
+    let mut tx = TenantTx::begin(&state.db, &ctx).await?;
+    let tenant_id = tx.tenant_id();
+
+    validate_tenant_s3_key(tenant_id, &final_s3_key)?;
+    validate_tenant_s3_key(tenant_id, &staging_key)?;
+    ensure_tenant_quota_and_module(
+        &mut tx,
+        tenant_id,
+        req.file_size_bytes,
+        true,
+        Some(&owner_module),
+    )
+    .await?;
+
+    sqlx::query(
+        r#"
+        INSERT INTO public.evidence_files (
+            id, tenant_id, owner_module, owner_id, slot_code,
+            file_name, mime_type, file_size_bytes, s3_key, sha256,
+            status, uploaded_by
+        )
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'PENDING_UPLOAD', $11)
+        "#,
+    )
+    .bind(file_id)
+    .bind(tenant_id)
+    .bind(&owner_module)
+    .bind(req.owner_id)
+    .bind(&slot_code)
+    .bind(&clean_file_name)
+    .bind(&normalized_mime)
+    .bind(file_size_i64)
+    .bind(&final_s3_key)
+    .bind(&normalized_sha256)
+    .bind(ctx.user_id)
+    .execute(tx.tx_mut().as_mut())
+    .await
+    .map_err(|e| {
+        tracing::error!(error = %e, %tenant_id, "presign_upload: lỗi chèn evidence_files");
+        ApiError::database_unavailable()
+    })?;
+
+    // Ký PUT URL vào staging key (khóa `content-type`) trước khi commit DB
+    let (upload_url, expires_in) = storage.presign_put(&staging_key, &normalized_mime)?;
+
+    tx.commit().await?;
+
+    Ok(ApiResponse::ok(PresignUploadResponse {
+        file_id,
+        upload_url,
+        s3_key: final_s3_key,
+        content_type: normalized_mime,
+        expires_in,
+    }))
+}
+
+/// Đọc thông tin phiên `PENDING_UPLOAD` trong 1 transaction ngắn (nhả kết nối trước khi stream S3).
+async fn load_pending_file(
+    state: &AppState,
+    ctx: &TenantContext,
+    file_id: Uuid,
+) -> Result<PendingFileRecord, ApiError> {
+    type PendingRow = (
+        Uuid,
+        String,
+        Uuid,
+        Option<String>,
+        String,
+        String,
+        i64,
+        String,
+        String,
+        String,
+        Uuid,
+        DateTime<Utc>,
+    );
+
+    let mut tx = TenantTx::begin(&state.db, ctx).await?;
+    let tenant_id = tx.tenant_id();
+
+    let row: PendingRow = sqlx::query_as(
+        r#"
+        SELECT
+            id, owner_module, owner_id, slot_code, file_name, mime_type,
+            file_size_bytes, s3_key, sha256, status, uploaded_by, uploaded_at
+        FROM public.evidence_files
+        WHERE id = $1 AND tenant_id = $2
+        "#,
+    )
+    .bind(file_id)
+    .bind(tenant_id)
+    .fetch_optional(tx.tx_mut().as_mut())
+    .await
+    .map_err(|e| {
+        tracing::error!(error = %e, %tenant_id, %file_id, "load_pending_file: lỗi đọc evidence_files");
+        ApiError::database_unavailable()
+    })?
+    .ok_or_else(|| {
+        ApiError::not_found("Không tìm thấy phiên tải tệp bằng chứng trong phòng xét nghiệm.")
+    })?;
+
+    tx.commit().await?;
+
+    let file_size_bytes = u64::try_from(row.6)
+        .map_err(|_| ApiError::file_integrity_mismatch("Dung lượng tệp khai báo không hợp lệ."))?;
+    let staging_key = build_staging_s3_key(tenant_id, row.0, &row.4)?;
+
+    Ok(PendingFileRecord {
+        file_id: row.0,
+        owner_module: row.1,
+        owner_id: row.2,
+        slot_code: row.3,
+        file_name: row.4,
+        mime_type: row.5,
+        file_size_bytes,
+        s3_key: row.7,
+        staging_key,
+        expected_sha256: row.8,
+        status: row.9,
+        uploaded_by: row.10,
+        uploaded_at: row.11,
+    })
+}
+
+/// Xóa nguyên tử bản ghi `PENDING_UPLOAD` trong DB trước; CHỈ trả `true` khi xóa đúng 1 dòng
+/// để bảo đảm đối tượng đã `COMMITTED` không bao giờ bị xóa do race condition.
+async fn claim_and_delete_pending_row(
+    state: &AppState,
+    ctx: &TenantContext,
+    file_id: Uuid,
+) -> bool {
+    let Ok(mut tx) = TenantTx::begin(&state.db, ctx).await else {
+        return false;
+    };
+    let tenant_id = tx.tenant_id();
+    let deleted: Result<Option<(Uuid,)>, _> = sqlx::query_as(
+        r#"
+        DELETE FROM public.evidence_files
+        WHERE id = $1 AND tenant_id = $2 AND status = 'PENDING_UPLOAD'
+        RETURNING id
+        "#,
+    )
+    .bind(file_id)
+    .bind(tenant_id)
+    .fetch_optional(tx.tx_mut().as_mut())
+    .await;
+
+    match deleted {
+        Ok(Some(_)) => tx.commit().await.is_ok(),
+        _ => false,
+    }
+}
+
+/// Bước 3 nguyên tử: khóa `evidence_files FOR UPDATE` kiểm `PENDING_UPLOAD` trước,
+/// sau đó mới khóa `tenants FOR UPDATE` kiểm quota, chốt `COMMITTED` và ghi `audit_logs`.
+async fn finalize_commit_tx(
+    state: &AppState,
+    ctx: &TenantContext,
+    pending: &PendingFileRecord,
+    verified_sha256: &str,
+    ip_addr: Option<String>,
+) -> Result<(), (ApiError, bool)> {
+    let mut tx = TenantTx::begin(&state.db, ctx)
+        .await
+        .map_err(|e| (e, false))?;
+    let tenant_id = tx.tenant_id();
+
+    // 1. Khóa dòng `evidence_files` TRƯỚC khi kiểm quota để chặn tuyệt đối race double-commit xóa nhầm tệp
+    let current_status: Option<(String,)> = sqlx::query_as(
+        r#"
+        SELECT status
+        FROM public.evidence_files
+        WHERE id = $1 AND tenant_id = $2
+        FOR UPDATE
+        "#,
+    )
+    .bind(pending.file_id)
+    .bind(tenant_id)
+    .fetch_optional(tx.tx_mut().as_mut())
+    .await
+    .map_err(|e| {
+        tracing::error!(error = %e, %tenant_id, file_id = %pending.file_id, "finalize_commit_tx: lỗi khóa evidence_files");
+        (ApiError::database_unavailable(), false)
+    })?;
+
+    match current_status.as_ref().map(|(s,)| s.as_str()) {
+        None => {
+            return Err((
+                ApiError::not_found("Không tìm thấy phiên tải tệp bằng chứng trong phòng xét nghiệm."),
+                false,
+            ));
+        }
+        Some("COMMITTED") => {
+            return Err((
+                ApiError::conflict("Tệp bằng chứng này đã được xác nhận trước đó."),
+                false,
+            ));
+        }
+        Some("PENDING_UPLOAD") => {}
+        Some(_) => {
+            return Err((ApiError::conflict("Trạng thái tệp bằng chứng không hợp lệ."), false));
+        }
+    }
+
+    // 2. Kiểm tra hạn mức nguyên tử trên `tenants FOR UPDATE`
+    if let Err(quota_err) =
+        ensure_tenant_quota_and_module(&mut tx, tenant_id, pending.file_size_bytes, false, None)
+            .await
+    {
+        if quota_err.code == ErrorCode::ValidationFailed {
+            let deleted: Option<(Uuid,)> = sqlx::query_as(
+                r#"
+                DELETE FROM public.evidence_files
+                WHERE id = $1 AND tenant_id = $2 AND status = 'PENDING_UPLOAD'
+                RETURNING id
+                "#,
+            )
+            .bind(pending.file_id)
+            .bind(tenant_id)
+            .fetch_optional(tx.tx_mut().as_mut())
+            .await
+            .ok()
+            .flatten();
+            let claimed = deleted.is_some() && tx.commit().await.is_ok();
+            return Err((quota_err, claimed));
+        }
+        return Err((quota_err, false));
+    }
+
+    // 3. Chốt `COMMITTED` + ghi `audit_logs` trong cùng transaction
+    sqlx::query(
+        r#"
+        UPDATE public.evidence_files
+        SET status = 'COMMITTED', sha256 = $3
+        WHERE id = $1 AND tenant_id = $2 AND status = 'PENDING_UPLOAD'
+        "#,
+    )
+    .bind(pending.file_id)
+    .bind(tenant_id)
+    .bind(verified_sha256)
+    .execute(tx.tx_mut().as_mut())
+    .await
+    .map_err(|e| {
+        tracing::error!(error = %e, %tenant_id, file_id = %pending.file_id, "finalize_commit_tx: lỗi UPDATE evidence_files");
+        (ApiError::database_unavailable(), false)
+    })?;
+
+    let audit_entry = AuditRecordInput {
+        module_code: pending.owner_module.clone(),
+        action: "EVIDENCE_FILE_COMMIT".to_owned(),
+        is_high_risk: false,
+        before_json: Some(serde_json::json!({
+            "file_id": pending.file_id,
+            "status": "PENDING_UPLOAD",
+        })),
+        after_json: Some(serde_json::json!({
+            "file_id": pending.file_id,
+            "owner_module": pending.owner_module,
+            "owner_id": pending.owner_id,
+            "slot_code": pending.slot_code,
+            "file_name": pending.file_name,
+            "mime_type": pending.mime_type,
+            "file_size_bytes": pending.file_size_bytes,
+            "s3_key": pending.s3_key,
+            "sha256": verified_sha256,
+            "status": "COMMITTED",
+        })),
+        reason: None,
+        ip_addr,
+        created_at: Utc::now(),
+    };
+    append_audit_log(&mut tx, &audit_entry)
+        .await
+        .map_err(|e| (e, false))?;
+
+    tx.commit().await.map_err(|e| (e, false))?;
+    Ok(())
+}
+
+/// `POST /api/v1/files/commit` — Bước 3: Xác minh tệp trên staging key (`Content-Type`, magic bytes,
+/// dung lượng, `SHA-256`), thăng hạng (`CopyObject`) sang key đích bất biến, chốt `COMMITTED`,
+/// ghi `audit_logs` và xóa staging key.
+async fn commit_upload(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<TenantContext>,
+    headers: HeaderMap,
+    Json(req): Json<CommitUploadRequest>,
+) -> Result<(StatusCode, ApiResponse<CommitUploadResponse>), ApiError> {
+    let storage = require_storage(&state)?;
+    require_write(&ctx)?;
+
+    if let Some(ref supplied_key) = req.s3_key {
+        validate_tenant_s3_key(ctx.tenant_id, supplied_key.trim())?;
+    }
+    let supplied_sha256 = match req.sha256.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw) => Some(validate_sha256_hex(raw)?),
+        None => None,
+    };
+
+    let pending = load_pending_file(&state, &ctx, req.file_id).await?;
+    if pending.status == "COMMITTED" {
+        return Err(ApiError::conflict(
+            "Tệp bằng chứng này đã được xác nhận trước đó.",
+        ));
+    }
+
+    require_module_upload_permission(&ctx, &pending.owner_module, pending.slot_code.as_deref())?;
+    if pending.uploaded_by != ctx.user_id && !ctx.role.is_lab_admin_or_super() {
+        return Err(ApiError::forbidden());
+    }
+    validate_tenant_s3_key(ctx.tenant_id, &pending.s3_key)?;
+    validate_tenant_s3_key(ctx.tenant_id, &pending.staging_key)?;
+
+    if Utc::now() - pending.uploaded_at > Duration::minutes(PENDING_UPLOAD_MAX_AGE_MINS) {
+        if claim_and_delete_pending_row(&state, &ctx, pending.file_id).await {
+            let _ = storage.delete_object(&pending.staging_key).await;
+        }
+        return Err(ApiError::validation(
+            "Phiên tải tệp (presign) đã hết hạn. Vui lòng tạo lại yêu cầu presign mới.",
+        ));
+    }
+
+    if let Some(ref supplied_key) = req.s3_key
+        && supplied_key.trim() != pending.s3_key
+    {
+        return Err(ApiError::validation(
+            "Đường dẫn `s3_key` không khớp với phiên presign đã cấp.",
+        ));
+    }
+
+    if let Some(ref supplied_sha) = supplied_sha256
+        && supplied_sha != &pending.expected_sha256
+    {
+        if claim_and_delete_pending_row(&state, &ctx, pending.file_id).await {
+            let _ = storage.delete_object(&pending.staging_key).await;
+        }
+        return Err(ApiError::file_integrity_mismatch(
+            "Mã băm SHA-256 gửi khi commit không khớp với giá trị đã khai báo khi presign.",
+        ));
+    }
+
+    // Xác minh staging object (HEAD + stream O(1) RAM: size, Content-Type, magic bytes, SHA-256)
+    let verified_sha256 = match storage
+        .verify_uploaded_object(
+            &pending.staging_key,
+            pending.file_size_bytes,
+            &pending.mime_type,
+            &pending.expected_sha256,
+        )
+        .await
+    {
+        Ok(digest) => digest,
+        Err(verify_err) => {
+            // CHỈ xóa DB + staging S3 khi là sai lệch toàn vẹn xác định (không xóa khi lỗi 5xx/Missing)
+            if verify_err.is_definitive_integrity_failure()
+                && claim_and_delete_pending_row(&state, &ctx, pending.file_id).await
+            {
+                let _ = storage.delete_object(&pending.staging_key).await;
+            }
+            return Err(verify_err.into_api_error());
+        }
+    };
+
+    // Thăng hạng từ staging key sang key đích bất biến mà client chưa từng nhận PUT URL
+    storage
+        .copy_object(&pending.staging_key, &pending.s3_key, &pending.mime_type)
+        .await?;
+
+    let ip_addr = extract_client_ip(&headers);
+    if let Err((err, should_cleanup_s3)) =
+        finalize_commit_tx(&state, &ctx, &pending, &verified_sha256, ip_addr).await
+    {
+        if should_cleanup_s3 {
+            let _ = storage.delete_object(&pending.staging_key).await;
+            let _ = storage.delete_object(&pending.s3_key).await;
+        }
+        return Err(err);
+    }
+
+    // Xóa staging key sau khi đã chốt COMMITTED thành công
+    let _ = storage.delete_object(&pending.staging_key).await;
+
+    Ok((
+        StatusCode::CREATED,
+        ApiResponse::ok(CommitUploadResponse {
+            file_id: pending.file_id,
+            s3_key: pending.s3_key,
+            file_name: pending.file_name,
+            mime_type: pending.mime_type,
+            file_size_bytes: pending.file_size_bytes,
+            sha256: verified_sha256,
+            status: EvidenceFileStatus::Committed,
+        }),
+    ))
+}
+
+/// `GET /api/v1/files/{id}/download-url` — Truy vấn metadata qua `TenantTx` RLS và cấp Presigned GET URL ngắn hạn.
+async fn get_download_url(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<TenantContext>,
+    Path(file_id): Path<Uuid>,
+) -> Result<ApiResponse<DownloadUrlResponse>, ApiError> {
+    let storage = require_storage(&state)?;
+
+    ctx.ensure_user_active()?;
+    if ctx.role != RoleCode::SuperAdmin {
+        ctx.ensure_lab_active()?;
+    }
+
+    let (s3_key, file_name, status): (String, String, String) = {
+        let mut tx = TenantTx::begin(&state.db, &ctx).await?;
+        let tenant_id = tx.tenant_id();
+
+        let row: (String, String, String) = sqlx::query_as(
+            r#"
+            SELECT s3_key, file_name, status
+            FROM public.evidence_files
+            WHERE id = $1 AND tenant_id = $2
+            "#,
+        )
+        .bind(file_id)
+        .bind(tenant_id)
+        .fetch_optional(tx.tx_mut().as_mut())
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, %tenant_id, %file_id, "get_download_url: lỗi đọc evidence_files");
+            ApiError::database_unavailable()
+        })?
+        .ok_or_else(|| {
+            ApiError::not_found("Không tìm thấy tệp bằng chứng trong phòng xét nghiệm.")
+        })?;
+
+        validate_tenant_s3_key(tenant_id, &row.0)?;
+        tx.commit().await?;
+        row
+    };
+
+    if status != "COMMITTED" {
+        return Err(ApiError::conflict(
+            "Tệp bằng chứng chưa hoàn tất xác nhận (PENDING_UPLOAD).",
+        ));
+    }
+
+    let (download_url, expires_in) = storage.presign_get(&s3_key, Some(&file_name))?;
+
+    Ok(ApiResponse::ok(DownloadUrlResponse {
+        file_id,
+        download_url,
+        expires_in,
+    }))
+}

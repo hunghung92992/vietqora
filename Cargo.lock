@@ -2353,7 +2353,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "sqlx",
- "thiserror",
+ "tracing",
  "uuid",
  "vietqora-domain",
 ]
@@ -2380,7 +2380,7 @@ dependencies = [
  "ring",
  "serde",
  "sha2",
- "thiserror",
+ "tracing",
  "uuid",
  "vietqora-domain",
 ]

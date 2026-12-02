@@ -2,10 +2,12 @@
 
 use std::fmt;
 
-/// Tên bucket riêng tư mặc định (`IMPLEMENTATION_PLAN.md §3.2`).
-pub const DEFAULT_BUCKET: &str = "vietqora-vault";
-/// TTL mặc định của Presigned PUT URL (giây).
-pub const DEFAULT_PUT_TTL_SECS: u64 = 300;
+/// Tên bucket riêng tư mặc định trên Supabase Storage (`Bước 1.4`).
+pub const DEFAULT_BUCKET: &str = "vietqora-evidence";
+/// Giới hạn kích thước tối đa mỗi tệp bằng chứng (50 MiB, khớp `supabase/config.jsonc`).
+pub const MAX_FILE_SIZE_BYTES: u64 = 50 * 1024 * 1024;
+/// TTL mặc định của Presigned PUT URL (giây) — ngắn hạn để giảm cửa sổ replay trên staging key.
+pub const DEFAULT_PUT_TTL_SECS: u64 = 120;
 /// TTL mặc định của Presigned GET URL (giây).
 pub const DEFAULT_GET_TTL_SECS: u64 = 120;
 
