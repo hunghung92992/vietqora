@@ -152,7 +152,7 @@ mod tests {
         let mut c = ctx(RoleCode::LabAdmin, LabStatus::Active);
         c.is_active = false;
         let err = c.ensure_lab_active().unwrap_err();
-        assert_eq!(err.status, 401);
+        assert_eq!(err.status, 403);
         assert_eq!(err.title, "ACCOUNT_DISABLED");
     }
 

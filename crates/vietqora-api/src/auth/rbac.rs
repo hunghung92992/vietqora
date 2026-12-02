@@ -22,6 +22,16 @@ pub fn require_super_admin(ctx: &TenantContext) -> Result<(), ApiError> {
     }
 }
 
+/// Cho phép `LAB_ADMIN` trong Lab `ACTIVE` của mình hoặc `SUPER_ADMIN` (đang vào Lab hoặc hệ thống).
+pub fn require_lab_admin(ctx: &TenantContext) -> Result<(), ApiError> {
+    ctx.ensure_user_active()?;
+    match ctx.role {
+        RoleCode::SuperAdmin => Ok(()),
+        RoleCode::LabAdmin => ctx.ensure_lab_active(),
+        _ => Err(ApiError::forbidden()),
+    }
+}
+
 /// Kiểm tra quyền cập nhật Cấp 1 cho 1 ngăn chương 2429-BYT (`1..=12`).
 pub fn require_iso2429_chapter_edit(ctx: &TenantContext, chapter: u8) -> Result<(), ApiError> {
     ctx.ensure_lab_active()?;

@@ -34,11 +34,8 @@ impl ErrorCode {
     pub const fn http_status(self) -> u16 {
         match self {
             Self::BadRequest | Self::TenantCodeRequired => 400,
-            Self::Unauthorized
-            | Self::InvalidCredentials
-            | Self::AccountDisabled
-            | Self::MfaRequired => 401,
-            Self::Forbidden | Self::LabNotActive => 403,
+            Self::Unauthorized | Self::InvalidCredentials | Self::MfaRequired => 401,
+            Self::AccountDisabled | Self::Forbidden | Self::LabNotActive => 403,
             Self::NotFound => 404,
             Self::Conflict | Self::RecordLocked => 409,
             Self::ValidationFailed
@@ -132,6 +129,17 @@ impl ApiError {
 
     pub fn bad_request(detail: impl Into<String>) -> Self {
         Self::new(ErrorCode::BadRequest, detail)
+    }
+
+    pub fn tenant_code_required() -> Self {
+        Self::new(
+            ErrorCode::TenantCodeRequired,
+            "Mã nhân viên tồn tại ở nhiều phòng xét nghiệm. Vui lòng nhập thêm mã phòng xét nghiệm (tenant_code).",
+        )
+    }
+
+    pub fn conflict(detail: impl Into<String>) -> Self {
+        Self::new(ErrorCode::Conflict, detail)
     }
 
     pub fn validation(detail: impl Into<String>) -> Self {

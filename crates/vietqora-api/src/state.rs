@@ -6,14 +6,18 @@ use sqlx::PgPool;
 use vietqora_db::create_lazy_pool;
 use vietqora_storage::StorageClient;
 
-use crate::auth::JwksVerifier;
+use crate::auth::{AuthSecurityStore, GoTrueClient, JwksVerifier, TotpCrypto};
 use crate::config::Config;
 
 #[derive(Clone)]
 pub struct AppState {
     pub db: PgPool,
     pub jwks: JwksVerifier,
+    pub gotrue: GoTrueClient,
+    pub totp: TotpCrypto,
+    pub auth_security: AuthSecurityStore,
     pub storage: Option<StorageClient>,
+    pub cookie_secure: bool,
 }
 
 impl AppState {
@@ -21,19 +25,40 @@ impl AppState {
     /// tạm chưa sẵn sàng; `/health` trả `503` thay vì làm sập tiến trình.
     pub fn from_config(config: &Config) -> Result<Self, sqlx::Error> {
         let db = create_lazy_pool(&config.database_url, config.database_max_connections)?;
-        let jwks_url = config
-            .supabase_jwks_url
+        let supabase_url = config
+            .supabase_url
             .clone()
-            .unwrap_or_else(|| "http://127.0.0.1:54321/auth/v1/.well-known/jwks.json".to_owned());
+            .unwrap_or_else(|| "http://127.0.0.1:54321".to_owned());
+        let jwks_url = config.supabase_jwks_url.clone().unwrap_or_else(|| {
+            format!(
+                "{}/auth/v1/.well-known/jwks.json",
+                supabase_url.trim_end_matches('/')
+            )
+        });
+        let gotrue = GoTrueClient::new(
+            supabase_url,
+            config.supabase_publishable_key.clone(),
+            config.supabase_secret_key.clone(),
+        );
+        let totp = match config.totp_enc_key.as_deref() {
+            Some(raw) => TotpCrypto::from_raw_key(raw),
+            None => TotpCrypto::dev_fallback(),
+        };
         let storage = config
             .storage
             .clone()
             .and_then(|cfg| StorageClient::new(cfg).ok());
+        let cookie_secure = !config.app_env.eq_ignore_ascii_case("development")
+            && !config.app_env.eq_ignore_ascii_case("test");
 
         Ok(Self {
             db,
             jwks: JwksVerifier::new(jwks_url, Duration::from_secs(3600)),
+            gotrue,
+            totp,
+            auth_security: AuthSecurityStore::new(),
             storage,
+            cookie_secure,
         })
     }
 }

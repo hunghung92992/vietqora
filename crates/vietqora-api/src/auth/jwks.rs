@@ -24,6 +24,8 @@ use vietqora_domain::ApiError;
 pub enum JwtError {
     #[error("định dạng token không hợp lệ")]
     Malformed,
+    #[error("thuật toán ký JWT không được hỗ trợ")]
+    UnsupportedAlgorithm,
     #[error("không tìm thấy khóa `kid` trong JWKS")]
     UnknownKey,
     #[error("chữ ký JWT không hợp lệ")]
@@ -96,7 +98,7 @@ pub fn verify_with_jwks(token: &str, jwks: &Jwks, now: u64) -> Result<VerifiedCl
         .ok_or(JwtError::MissingClaim("kid"))?;
     let alg = header.get("alg").and_then(|a| a.as_str()).unwrap_or("");
     if alg != "RS256" && alg != "ES256" {
-        return Err(JwtError::UnknownKey);
+        return Err(JwtError::UnsupportedAlgorithm);
     }
 
     let jwk = jwks
@@ -113,7 +115,7 @@ pub fn verify_with_jwks(token: &str, jwks: &Jwks, now: u64) -> Result<VerifiedCl
     match alg {
         "RS256" => verify_rs256(jwk, signing_input.as_bytes(), &signature)?,
         "ES256" => verify_es256(jwk, signing_input.as_bytes(), &signature)?,
-        _ => return Err(JwtError::UnknownKey),
+        _ => return Err(JwtError::UnsupportedAlgorithm),
     }
 
     let payload: serde_json::Value = serde_json::from_slice(
@@ -135,6 +137,21 @@ pub fn verify_with_jwks(token: &str, jwks: &Jwks, now: u64) -> Result<VerifiedCl
     if exp <= now {
         return Err(JwtError::Expired);
     }
+    if let Some(nbf) = payload.get("nbf").and_then(|n| n.as_u64())
+        && nbf > now.saturating_add(30)
+    {
+        return Err(JwtError::Expired);
+    }
+    if let Some(aud) = payload.get("aud") {
+        let valid_aud = match aud {
+            serde_json::Value::String(s) => s == "authenticated",
+            serde_json::Value::Array(arr) => arr.iter().any(|v| v.as_str() == Some("authenticated")),
+            _ => false,
+        };
+        if !valid_aud {
+            return Err(JwtError::MissingClaim("aud"));
+        }
+    }
     let email = payload
         .get("email")
         .and_then(|e| e.as_str())
@@ -145,12 +162,12 @@ pub fn verify_with_jwks(token: &str, jwks: &Jwks, now: u64) -> Result<VerifiedCl
 
 fn verify_rs256(jwk: &Jwk, msg: &[u8], sig: &[u8]) -> Result<(), JwtError> {
     if jwk.kty != "RSA" {
-        return Err(JwtError::UnknownKey);
+        return Err(JwtError::UnsupportedAlgorithm);
     }
     if let Some(alg) = &jwk.alg
         && alg != "RS256"
     {
-        return Err(JwtError::UnknownKey);
+        return Err(JwtError::UnsupportedAlgorithm);
     }
     if jwk.n.is_empty() || jwk.e.is_empty() {
         return Err(JwtError::Malformed);
@@ -168,16 +185,15 @@ fn verify_rs256(jwk: &Jwk, msg: &[u8], sig: &[u8]) -> Result<(), JwtError> {
 
 fn verify_es256(jwk: &Jwk, msg: &[u8], sig: &[u8]) -> Result<(), JwtError> {
     if jwk.kty != "EC" {
-        return Err(JwtError::UnknownKey);
+        return Err(JwtError::UnsupportedAlgorithm);
     }
     if let Some(alg) = &jwk.alg
         && alg != "ES256"
     {
-        return Err(JwtError::UnknownKey);
+        return Err(JwtError::UnsupportedAlgorithm);
     }
-    let crv = jwk.crv.as_deref().unwrap_or("");
-    if crv != "P-256" && !crv.is_empty() {
-        return Err(JwtError::UnknownKey);
+    if jwk.crv.as_deref() != Some("P-256") {
+        return Err(JwtError::UnsupportedAlgorithm);
     }
     let x_b64 = jwk.x.as_deref().ok_or(JwtError::Malformed)?;
     let y_b64 = jwk.y.as_deref().ok_or(JwtError::Malformed)?;
@@ -196,18 +212,21 @@ fn verify_es256(jwk: &Jwk, msg: &[u8], sig: &[u8]) -> Result<(), JwtError> {
         .map_err(|_| JwtError::BadSignature)
 }
 
-/// Bộ xác minh có cache JWKS (tự làm mới khi hết TTL hoặc gặp `kid` lạ).
+/// Bộ xác minh có cache JWKS (tự làm mới khi hết TTL hoặc gặp `kid` lạ, có cooldown & singleflight chống DoS).
 #[derive(Clone)]
 pub struct JwksVerifier {
     jwks_url: String,
     http: reqwest::Client,
     inner: Arc<RwLock<Cached>>,
+    refresh_lock: Arc<tokio::sync::Mutex<()>>,
     refresh_interval: Duration,
+    refetch_cooldown: Duration,
 }
 
 struct Cached {
     keys: HashMap<String, Jwk>,
-    fetched_at: Instant,
+    fetched_at: Option<Instant>,
+    last_attempt: Option<Instant>,
 }
 
 impl JwksVerifier {
@@ -220,25 +239,64 @@ impl JwksVerifier {
                 .expect("reqwest client build"),
             inner: Arc::new(RwLock::new(Cached {
                 keys: HashMap::new(),
-                fetched_at: Instant::now() - refresh_interval,
+                fetched_at: None,
+                last_attempt: None,
             })),
+            refresh_lock: Arc::new(tokio::sync::Mutex::new(())),
             refresh_interval,
+            refetch_cooldown: Duration::from_secs(30),
         }
     }
 
     async fn load_keys(&self) -> Result<HashMap<String, Jwk>, JwtError> {
         {
             let cached = self.inner.read().await;
-            if !cached.keys.is_empty() && cached.fetched_at.elapsed() < self.refresh_interval {
+            if !cached.keys.is_empty()
+                && cached
+                    .fetched_at
+                    .is_some_and(|t| t.elapsed() < self.refresh_interval)
+            {
                 return Ok(cached.keys.clone());
             }
         }
-        let keys = self.fetch_fresh().await?;
-        *self.inner.write().await = Cached {
-            keys: keys.clone(),
-            fetched_at: Instant::now(),
-        };
-        Ok(keys)
+        self.refresh_keys(false).await
+    }
+
+    async fn refresh_keys(&self, on_unknown_kid: bool) -> Result<HashMap<String, Jwk>, JwtError> {
+        let _guard = self.refresh_lock.lock().await;
+        {
+            let cached = self.inner.read().await;
+            if on_unknown_kid
+                && cached
+                    .last_attempt
+                    .is_some_and(|t| t.elapsed() < self.refetch_cooldown)
+            {
+                return Ok(cached.keys.clone());
+            }
+            if !on_unknown_kid
+                && !cached.keys.is_empty()
+                && cached
+                    .fetched_at
+                    .is_some_and(|t| t.elapsed() < self.refresh_interval)
+            {
+                return Ok(cached.keys.clone());
+            }
+        }
+
+        let attempt_at = Instant::now();
+        match self.fetch_fresh().await {
+            Ok(fresh) => {
+                let mut w = self.inner.write().await;
+                w.keys = fresh.clone();
+                w.fetched_at = Some(attempt_at);
+                w.last_attempt = Some(attempt_at);
+                Ok(fresh)
+            }
+            Err(err) => {
+                self.inner.write().await.last_attempt = Some(attempt_at);
+                Err(err)
+            }
+        }
     }
 
     async fn fetch_fresh(&self) -> Result<HashMap<String, Jwk>, JwtError> {
@@ -267,11 +325,7 @@ impl JwksVerifier {
         };
         match verify_with_jwks(token, &jwks, now) {
             Err(JwtError::UnknownKey) => {
-                let fresh = self.fetch_fresh().await?;
-                *self.inner.write().await = Cached {
-                    keys: fresh.clone(),
-                    fetched_at: Instant::now(),
-                };
+                let fresh = self.refresh_keys(true).await?;
                 let jwks = Jwks {
                     keys: fresh.values().cloned().collect(),
                 };
@@ -421,7 +475,7 @@ mod tests {
         let token = format!("{}.{}.{}", b64(&header), b64(&payload), "");
         assert_eq!(
             verify_with_jwks(&token, &jwks, 0),
-            Err(JwtError::UnknownKey)
+            Err(JwtError::UnsupportedAlgorithm)
         );
     }
 
@@ -513,7 +567,7 @@ mod tests {
         );
         assert_eq!(
             verify_with_jwks(&token, &jwks, 0),
-            Err(JwtError::UnknownKey)
+            Err(JwtError::UnsupportedAlgorithm)
         );
     }
 
@@ -526,7 +580,7 @@ mod tests {
         let token = format!("{}.{}.{}", b64(&header), b64(&payload), "c2ln");
         assert_eq!(
             verify_with_jwks(&token, &jwks, 0),
-            Err(JwtError::UnknownKey)
+            Err(JwtError::UnsupportedAlgorithm)
         );
     }
 }

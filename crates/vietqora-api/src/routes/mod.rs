@@ -1,6 +1,10 @@
 //! Nhóm route của `vietqora-api`.
 //! - `/health` ở gốc (công khai).
-//! - `/api/v1/*` là không gian API chuẩn hóa (`WEB_SPEC.md v3.0-RS §4.3`).
+//! - `/api/v1/auth/{login,2fa/verify,register-lab,lab-status}` (công khai — `Trang 00`).
+//! - `/api/v1/*` bảo vệ bởi `auth_middleware` (`WEB_SPEC.md v3.0-RS §4.3`).
 
 pub mod api_v1;
+pub mod auth;
 pub mod health;
+pub mod mod017_admin;
+pub mod super_labs;

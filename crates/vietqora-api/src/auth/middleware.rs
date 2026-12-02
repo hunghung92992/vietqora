@@ -1,24 +1,50 @@
 //! Auth middleware (`v3.0-RS` — Supabase Auth Hybrid):
-//! 1. Trích Bearer token từ `Authorization: Bearer <token>`.
+//! 1. Trích JWT từ `Authorization: Bearer <token>` (hoặc cookie `vietqora_access_token`).
 //! 2. Xác minh chữ ký & hạn dùng qua `JwksVerifier` (RS256/ES256).
-//! 3. Tải `public.users` + `public.tenants` (cờ `is_active`, 7 `permission_flags`, `scoped_permissions`).
-//! 4. Thu hồi tức thời bằng `401 ACCOUNT_DISABLED` nếu `is_active = false`.
-//! 5. Inject [`TenantContext`] vào request extension.
+//! 3. Nạp trạng thái sống từ DB qua tầng `pre_auth` cô lập:
+//!    - Nếu `users.is_active = false` (Soft Lock) → thu hồi tức thời `403 ACCOUNT_DISABLED`.
+//!    - Nếu `SUPER_ADMIN` có phiên `super_lab_sessions` đang hoạt động (hoặc header `X-Super-Session-Id`)
+//!      → gắn `tenant_id = target_tenant_id` và `super_session_id`.
+//!    - Nếu `tenants.status != 'ACTIVE'` (trừ `SUPER_ADMIN` và route xem trạng thái `/api/v1/me`)
+//!      → chặn `403 LAB_NOT_ACTIVE` kèm trạng thái Lab.
+//!    - Nếu phiên đang Auto-Lock (`AUTO_LOCK`) → chặn `423 SESSION_LOCKED` (trừ `/auth/unlock`, `/auth/lock`, `/auth/logout`, `/me`).
+//!    - Khóa cứng 2 lớp cho `VIEWER`: chặn `403 FORBIDDEN` mọi `POST/PUT/PATCH/DELETE` trừ danh sách cho phép.
+//! 4. Inject [`TenantContext`] và [`RequestAuthMeta`] vào request extension.
 
 use axum::extract::{Request, State};
+use axum::http::Method;
 use axum::http::header::{self, HeaderMap};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use sqlx::PgPool;
 use uuid::Uuid;
 
-use vietqora_domain::{
-    ApiError, LabStatus, PermissionFlag, RoleCode, ScopedPermissions, TenantContext,
-};
+use vietqora_domain::{ApiError, RoleCode};
 
+use crate::auth::pre_auth;
 use crate::state::AppState;
 
-type UserContextRow = (Uuid, String, bool, Vec<String>, serde_json::Value, Option<String>);
+/// Metadata xác thực phụ trợ gắn kèm [`vietqora_domain::TenantContext`] trong request extensions.
+#[derive(Debug, Clone)]
+pub struct RequestAuthMeta {
+    pub email: String,
+    pub session_locked: bool,
+}
+
+const VIEWER_ALLOWED_MUTATION_PATHS: &[&str] = &[
+    "/api/v1/auth/lock",
+    "/api/v1/auth/unlock",
+    "/api/v1/auth/logout",
+    "/api/v1/auth/2fa/setup",
+];
+
+const SESSION_LOCK_EXEMPT_PATHS: &[&str] = &[
+    "/api/v1/auth/lock",
+    "/api/v1/auth/unlock",
+    "/api/v1/auth/logout",
+    "/api/v1/me",
+];
+
+const INACTIVE_LAB_EXEMPT_PATHS: &[&str] = &["/api/v1/me", "/api/v1/auth/logout"];
 
 pub async fn auth_middleware(
     State(state): State<AppState>,
@@ -26,23 +52,51 @@ pub async fn auth_middleware(
     mut req: Request,
     next: Next,
 ) -> Response {
-    match authenticate(&state, &headers).await {
-        Ok(ctx) => {
+    let method = req.method().clone();
+    let path = req.uri().path().to_owned();
+
+    match authenticate_and_authorize(&state, &headers, &method, &path).await {
+        Ok((ctx, meta)) => {
             req.extensions_mut().insert(ctx);
+            req.extensions_mut().insert(meta);
             next.run(req).await
         }
         Err(err) => err.into_response(),
     }
 }
 
-async fn authenticate(state: &AppState, headers: &HeaderMap) -> Result<TenantContext, ApiError> {
-    let auth_header = headers
+/// Trích Bearer token từ `Authorization` hoặc cookie `vietqora_access_token`.
+pub(crate) fn extract_bearer_token(headers: &HeaderMap) -> Option<&str> {
+    if let Some(auth) = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
-        .ok_or_else(ApiError::unauthorized)?;
-    let token = auth_header
-        .strip_prefix("Bearer ")
-        .ok_or_else(ApiError::unauthorized)?;
+        && let Some((scheme, tok)) = auth.split_once(' ')
+        && scheme.eq_ignore_ascii_case("bearer")
+        && !tok.trim().is_empty()
+    {
+        return Some(tok.trim());
+    }
+
+    if let Some(cookie_hdr) = headers.get(header::COOKIE).and_then(|v| v.to_str().ok()) {
+        for part in cookie_hdr.split(';') {
+            let trimmed = part.trim();
+            if let Some(val) = trimmed.strip_prefix("vietqora_access_token=")
+                && !val.trim().is_empty()
+            {
+                return Some(val.trim());
+            }
+        }
+    }
+    None
+}
+
+async fn authenticate_and_authorize(
+    state: &AppState,
+    headers: &HeaderMap,
+    method: &Method,
+    path: &str,
+) -> Result<(vietqora_domain::TenantContext, RequestAuthMeta), ApiError> {
+    let token = extract_bearer_token(headers).ok_or_else(ApiError::unauthorized)?;
 
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -59,49 +113,62 @@ async fn authenticate(state: &AppState, headers: &HeaderMap) -> Result<TenantCon
         .parse()
         .map_err(|_| ApiError::unauthorized())?;
 
-    load_tenant_context(&state.db, user_id).await
-}
+    let super_session_header = match headers.get("x-super-session-id") {
+        Some(v) => {
+            let s = v
+                .to_str()
+                .map_err(|_| ApiError::bad_request("Header X-Super-Session-Id không hợp lệ."))?;
+            if s.trim().is_empty() {
+                None
+            } else {
+                Some(Uuid::parse_str(s.trim()).map_err(|_| {
+                    ApiError::bad_request("Header X-Super-Session-Id phải là UUID hợp lệ.")
+                })?)
+            }
+        }
+        None => None,
+    };
 
-async fn load_tenant_context(db: &PgPool, user_id: Uuid) -> Result<TenantContext, ApiError> {
-    let row: UserContextRow = sqlx::query_as(
-        r#"
-        SELECT u.tenant_id, u.role, u.is_active, u.permission_flags, u.scoped_permissions, t.status
-        FROM public.users u
-        LEFT JOIN public.tenants t ON t.id = u.tenant_id
-        WHERE u.id = $1
-        "#,
-    )
-    .bind(user_id)
-    .fetch_optional(db)
-    .await
-    .map_err(|_| ApiError::database_unavailable())?
-    .ok_or_else(ApiError::unauthorized)?;
+    // Pre-auth lookup: nạp trạng thái sống của user, Lab, Auto-Lock và Super Lab Switcher
+    let loaded = pre_auth::load_auth_context(&state.db, user_id, super_session_header).await?;
 
-    let (tenant_id, role_str, is_active, raw_flags, raw_scoped, lab_status_str) = row;
-    if !is_active {
-        return Err(ApiError::account_disabled());
+    // Chặn Lab không ở trạng thái ACTIVE (trừ SUPER_ADMIN và route xem trạng thái)
+    if loaded.ctx.role != RoleCode::SuperAdmin
+        && !loaded.ctx.lab_status.allows_business_access()
+        && !INACTIVE_LAB_EXEMPT_PATHS.contains(&path)
+    {
+        return Err(ApiError::lab_not_active().with_errors(serde_json::json!({
+            "lab_status": loaded.ctx.lab_status,
+            "lab_code": loaded.ctx.lab_status.lab_code(),
+            "tenant_code": loaded.tenant_code,
+            "tenant_name": loaded.tenant_name,
+            "rejection_reason": loaded.rejection_reason,
+        })));
     }
 
-    let role = RoleCode::from_code(&role_str).ok_or_else(ApiError::unauthorized)?;
-    let lab_status = lab_status_str
-        .as_deref()
-        .and_then(LabStatus::from_code)
-        .unwrap_or(LabStatus::Pending);
-    let permission_flags = raw_flags
-        .iter()
-        .filter_map(|s| PermissionFlag::from_code(s))
-        .collect();
-    let scoped_permissions: ScopedPermissions =
-        serde_json::from_value(raw_scoped).unwrap_or_default();
+    // Chặn phiên đang bị Auto-Lock (trừ unlock/lock/logout/me)
+    if loaded.session_locked && !SESSION_LOCK_EXEMPT_PATHS.contains(&path) {
+        return Err(ApiError::session_locked());
+    }
 
-    Ok(TenantContext {
-        tenant_id,
-        user_id,
-        role,
-        lab_status,
-        is_active,
-        permission_flags,
-        scoped_permissions,
-        super_session_id: None,
-    })
+    // Khóa cứng 2 lớp cho VIEWER: chặn 403 mọi mutation trừ các endpoint cho phép
+    if loaded.ctx.is_viewer()
+        && is_mutation_method(method)
+        && !VIEWER_ALLOWED_MUTATION_PATHS.contains(&path)
+    {
+        return Err(ApiError::forbidden());
+    }
+
+    let meta = RequestAuthMeta {
+        email: loaded.email,
+        session_locked: loaded.session_locked,
+    };
+    Ok((loaded.ctx, meta))
+}
+
+fn is_mutation_method(method: &Method) -> bool {
+    matches!(
+        *method,
+        Method::POST | Method::PUT | Method::PATCH | Method::DELETE
+    )
 }

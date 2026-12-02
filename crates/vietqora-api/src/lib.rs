@@ -18,12 +18,13 @@ pub use state::AppState;
 
 /// Dựng router đầy đủ (public routes + protected `/api/v1` + middleware CORS & Tracing).
 ///
-/// - `/health` là route công khai (không qua `auth_middleware`).
-/// - `/api/v1/*` đi qua `auth_middleware` để xác minh JWT Supabase JWKS và dựng [`vietqora_domain::TenantContext`].
-/// - Các route xác thực công khai (`POST /api/v1/auth/login`, `POST /api/v1/labs/register`) sẽ được ghép
-///   vào nhóm công khai ở Bước 1.3.
+/// - `/health` và các route xác thực công khai (`POST /api/v1/auth/login`,
+///   `POST /api/v1/auth/2fa/verify`, `POST /api/v1/auth/register-lab`,
+///   `GET /api/v1/auth/lab-status`) không đi qua `auth_middleware`.
+/// - Toàn bộ `/api/v1/*` còn lại đi qua `auth_middleware` để xác minh JWT Supabase JWKS
+///   và dựng [`vietqora_domain::TenantContext`].
 pub fn build_router(state: AppState, cors_allowed_origins: &[String]) -> Router {
-    let public = routes::health::router();
+    let public = routes::health::router().merge(routes::auth::public_router());
 
     let protected = routes::api_v1::router()
         .route_layer(middleware::from_fn_with_state(

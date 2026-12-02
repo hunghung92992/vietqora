@@ -20,7 +20,10 @@ pub struct Config {
     pub database_url: String,
     pub bind_addr: SocketAddr,
     pub supabase_url: Option<String>,
+    pub supabase_publishable_key: Option<String>,
+    pub supabase_secret_key: Option<String>,
     pub supabase_jwks_url: Option<String>,
+    pub totp_enc_key: Option<String>,
     pub storage: Option<StorageConfig>,
     pub cors_allowed_origins: Vec<String>,
     pub database_max_connections: u32,
@@ -35,7 +38,19 @@ impl std::fmt::Debug for Config {
             .field("database_url", &"<redacted>")
             .field("bind_addr", &self.bind_addr)
             .field("supabase_url", &self.supabase_url)
+            .field(
+                "supabase_publishable_key",
+                &self.supabase_publishable_key.as_ref().map(|_| "<redacted>"),
+            )
+            .field(
+                "supabase_secret_key",
+                &self.supabase_secret_key.as_ref().map(|_| "<redacted>"),
+            )
             .field("supabase_jwks_url", &self.supabase_jwks_url)
+            .field(
+                "totp_enc_key",
+                &self.totp_enc_key.as_ref().map(|_| "<redacted>"),
+            )
             .field("storage", &self.storage)
             .field("cors_allowed_origins", &self.cors_allowed_origins)
             .field("database_max_connections", &self.database_max_connections)
@@ -85,7 +100,26 @@ impl Config {
                 })?;
 
         let supabase_url = var("SUPABASE_URL");
+        let supabase_publishable_key =
+            var("SUPABASE_PUBLISHABLE_KEY").or_else(|| var("SUPABASE_ANON_KEY"));
+        let supabase_secret_key =
+            var("SUPABASE_SECRET_KEY").or_else(|| var("SUPABASE_SERVICE_ROLE_KEY"));
         let supabase_jwks_url = var("SUPABASE_JWKS_URL");
+        let totp_enc_key = var("TOTP_ENC_KEY");
+
+        let is_dev_or_test = app_env.eq_ignore_ascii_case("development")
+            || app_env.eq_ignore_ascii_case("test");
+        if !is_dev_or_test {
+            let key = totp_enc_key
+                .as_deref()
+                .ok_or(ConfigError::Missing("TOTP_ENC_KEY"))?;
+            if key.len() < 32 {
+                return Err(ConfigError::Invalid {
+                    name: "TOTP_ENC_KEY",
+                    reason: "phải dài tối thiểu 32 ký tự (khuyến nghị 64 ký tự hex 256-bit)".to_owned(),
+                });
+            }
+        }
 
         let storage = match (
             var("S3_ENDPOINT"),
@@ -127,7 +161,10 @@ impl Config {
             database_url,
             bind_addr,
             supabase_url,
+            supabase_publishable_key,
+            supabase_secret_key,
             supabase_jwks_url,
+            totp_enc_key,
             storage,
             cors_allowed_origins,
             database_max_connections,
@@ -186,11 +223,46 @@ mod tests {
             ("S3_ENDPOINT", "http://127.0.0.1:54321/storage/v1/s3"),
             ("S3_ACCESS_KEY", "ak_hidden"),
             ("S3_SECRET_KEY", "sk_hidden"),
+            ("SUPABASE_PUBLISHABLE_KEY", "pub_hidden"),
+            ("SUPABASE_SECRET_KEY", "sec_hidden"),
+            ("TOTP_ENC_KEY", "totp_hidden"),
         ]))
         .unwrap();
         let dbg = format!("{c:?}");
         assert!(!dbg.contains("db_secret"));
         assert!(!dbg.contains("ak_hidden"));
         assert!(!dbg.contains("sk_hidden"));
+        assert!(!dbg.contains("pub_hidden"));
+        assert!(!dbg.contains("sec_hidden"));
+        assert!(!dbg.contains("totp_hidden"));
+    }
+
+    #[test]
+    fn production_requires_strong_totp_enc_key() {
+        let missing = Config::from_lookup(lookup(&[
+            ("APP_ENV", "production"),
+            ("DATABASE_URL", "postgres://x"),
+        ]));
+        assert_eq!(missing.unwrap_err(), ConfigError::Missing("TOTP_ENC_KEY"));
+
+        let weak = Config::from_lookup(lookup(&[
+            ("APP_ENV", "production"),
+            ("DATABASE_URL", "postgres://x"),
+            ("TOTP_ENC_KEY", "too-short"),
+        ]));
+        assert!(matches!(
+            weak.unwrap_err(),
+            ConfigError::Invalid {
+                name: "TOTP_ENC_KEY",
+                ..
+            }
+        ));
+
+        let ok = Config::from_lookup(lookup(&[
+            ("APP_ENV", "production"),
+            ("DATABASE_URL", "postgres://x"),
+            ("TOTP_ENC_KEY", &"ab".repeat(32)),
+        ]));
+        assert!(ok.is_ok());
     }
 }
