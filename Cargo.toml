@@ -1,6 +1,13 @@
 [workspace]
 resolver = "3"
-members = ["crates/shared", "crates/calc-engine", "crates/api"]
+# Giai đoạn 1 — 5/9 crate lõi (khởi tạo lũy tiến theo docs/IMPLEMENTATION_PLAN.md Mục 1.2)
+members = [
+    "crates/vietqora-domain",
+    "crates/vietqora-db",
+    "crates/vietqora-calc-engine",
+    "crates/vietqora-storage",
+    "crates/vietqora-api",
+]
 
 [workspace.package]
 version = "0.1.0"
@@ -10,14 +17,16 @@ license = "Proprietary"
 publish = false
 
 [workspace.dependencies]
-# Nội bộ
-vietqora-shared = { path = "crates/shared", default-features = false }
-vietqora-calc-engine = { path = "crates/calc-engine", default-features = false }
+# Nội bộ (Giai đoạn 1)
+vietqora-domain = { path = "crates/vietqora-domain", default-features = false }
+vietqora-db = { path = "crates/vietqora-db" }
+vietqora-calc-engine = { path = "crates/vietqora-calc-engine", default-features = false }
+vietqora-storage = { path = "crates/vietqora-storage" }
 
-# Phiên bản ổn định mới nhất (tra crates.io + Context7, 2026-11-29)
+# Phụ thuộc ngoài đã ghim theo cache WSL2 & Cargo.lock
 axum = "0.8.9"
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "net", "signal", "time"] }
-sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "json"] }
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "json", "chrono"] }
 tower-http = { version = "0.7.1", features = ["trace", "cors"] }
 tower = { version = "0.5", features = ["util"] }
 serde = { version = "1.0.229", features = ["derive"] }
@@ -27,7 +36,10 @@ tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt"] }
 dotenvy = "0.15.7"
 uuid = { version = "1.29.3", features = ["serde", "v4"] }
-# Xác thực JWT/JWKS không cần crate `jsonwebtoken` (không có trong cache offline).
+chrono = { version = "0.4.45", features = ["serde"] }
+sha2 = "0.11.1"
+hex = "0.4.3"
+# Xác thực JWT/JWKS (RS256/ES256) và ký HMAC-SHA256 (AWS SigV4) bằng `ring`.
 ring = "0.17.14"
 base64 = "0.22.1"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "charset", "http2", "json"] }

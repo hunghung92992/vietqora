@@ -1,0 +1,24 @@
+[package]
+name = "vietqora-domain"
+description = "VIETQORA — thực thể miền, Value Objects, Type-State, RBAC 2 lớp + 7 flags + scoped permissions, Zero-PII, lỗi RFC 9457"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+# Bật để `ApiError` và `ApiResponse` triển khai `axum::response::IntoResponse` (chỉ dùng ở crate api).
+axum = ["dep:axum"]
+
+[dependencies]
+chrono = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true }
+axum = { workspace = true, optional = true }
+
+[lints]
+workspace = true

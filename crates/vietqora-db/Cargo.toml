@@ -1,0 +1,22 @@
+[package]
+name = "vietqora-db"
+description = "VIETQORA — tầng truy vấn SQLx PostgreSQL 16/17, TenantTx RLS Guard (vietqora_api NOBYPASSRLS) và Audit Hash Chain"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+vietqora-domain = { workspace = true }
+chrono = { workspace = true }
+hex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+sqlx = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,22 @@
+[package]
+name = "vietqora-storage"
+description = "VIETQORA — client Supabase Storage S3-compatible: cô lập prefix {tenant_id}/..., presign -> commit và xác thực SHA-256"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+vietqora-domain = { workspace = true }
+chrono = { workspace = true }
+hex = { workspace = true }
+reqwest = { workspace = true }
+ring = { workspace = true }
+serde = { workspace = true }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true }
+
+[lints]
+workspace = true

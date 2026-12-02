@@ -1,0 +1,74 @@
+//! Cấu hình kết nối Supabase Storage S3-compatible (`S3_ENDPOINT`).
+
+use std::fmt;
+
+/// Tên bucket riêng tư mặc định (`IMPLEMENTATION_PLAN.md §3.2`).
+pub const DEFAULT_BUCKET: &str = "vietqora-vault";
+/// TTL mặc định của Presigned PUT URL (giây).
+pub const DEFAULT_PUT_TTL_SECS: u64 = 300;
+/// TTL mặc định của Presigned GET URL (giây).
+pub const DEFAULT_GET_TTL_SECS: u64 = 120;
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct StorageConfig {
+    pub endpoint: String,
+    pub bucket: String,
+    pub region: String,
+    pub access_key: String,
+    pub secret_key: String,
+    pub presign_put_ttl_secs: u64,
+    pub presign_get_ttl_secs: u64,
+}
+
+impl StorageConfig {
+    pub fn new(
+        endpoint: impl Into<String>,
+        region: impl Into<String>,
+        access_key: impl Into<String>,
+        secret_key: impl Into<String>,
+    ) -> Self {
+        Self {
+            endpoint: endpoint.into().trim_end_matches('/').to_owned(),
+            bucket: DEFAULT_BUCKET.to_owned(),
+            region: region.into(),
+            access_key: access_key.into(),
+            secret_key: secret_key.into(),
+            presign_put_ttl_secs: DEFAULT_PUT_TTL_SECS,
+            presign_get_ttl_secs: DEFAULT_GET_TTL_SECS,
+        }
+    }
+}
+
+// Không bao giờ in `access_key` hay `secret_key` ra log.
+impl fmt::Debug for StorageConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("StorageConfig")
+            .field("endpoint", &self.endpoint)
+            .field("bucket", &self.bucket)
+            .field("region", &self.region)
+            .field("access_key", &"<redacted>")
+            .field("secret_key", &"<redacted>")
+            .field("presign_put_ttl_secs", &self.presign_put_ttl_secs)
+            .field("presign_get_ttl_secs", &self.presign_get_ttl_secs)
+            .finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn debug_redacts_s3_credentials() {
+        let cfg = StorageConfig::new(
+            "http://127.0.0.1:54321/storage/v1/s3/",
+            "local",
+            "ak_secret_123",
+            "sk_super_secret_456",
+        );
+        assert_eq!(cfg.endpoint, "http://127.0.0.1:54321/storage/v1/s3");
+        let dbg = format!("{cfg:?}");
+        assert!(!dbg.contains("ak_secret_123"));
+        assert!(!dbg.contains("sk_super_secret_456"));
+    }
+}

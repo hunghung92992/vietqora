@@ -1,0 +1,38 @@
+[package]
+name = "vietqora-api"
+description = "VIETQORA — máy chủ REST + SSE (Axum + Tokio + Tower), Supabase Auth Hybrid, RBAC 2 lớp & Zero-PII"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "vietqora-api"
+path = "src/main.rs"
+
+[dependencies]
+vietqora-domain = { workspace = true, features = ["axum"] }
+vietqora-db = { workspace = true }
+vietqora-calc-engine = { workspace = true }
+vietqora-storage = { workspace = true }
+axum = { workspace = true }
+tokio = { workspace = true }
+sqlx = { workspace = true }
+tower-http = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+dotenvy = { workspace = true }
+ring = { workspace = true }
+base64 = { workspace = true }
+reqwest = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+tower = { workspace = true }
+
+[lints]
+workspace = true
