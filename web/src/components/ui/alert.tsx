@@ -4,17 +4,19 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const alertVariants = cva(
-  "relative w-full rounded-lg border px-4 py-3 text-sm [&>svg~*]:pl-7 [&>svg]:absolute [&>svg]:left-4 [&>svg]:top-3.5 [&>svg]:size-4",
+  "relative w-full rounded-md border px-3.5 py-3 text-sm [&>svg~*]:pl-6 [&>svg]:absolute [&>svg]:left-3.5 [&>svg]:top-3.5 [&>svg]:size-4",
   {
     variants: {
       variant: {
-        default: "bg-card text-foreground",
+        default: "border-border bg-card text-foreground",
         destructive:
           "border-destructive/30 bg-destructive/5 text-destructive [&>svg]:text-destructive",
         warning:
-          "border-amber-500/40 bg-amber-50/80 text-amber-900 [&>svg]:text-amber-700",
+          "border-warning/35 bg-warning/10 text-amber-900 [&>svg]:text-warning",
         success:
-          "border-emerald-500/35 bg-emerald-50/80 text-emerald-900 [&>svg]:text-emerald-700",
+          "border-success/30 bg-success/10 text-emerald-950 [&>svg]:text-success",
+        super:
+          "border-super/30 bg-super/5 text-super [&>svg]:text-super",
       },
     },
     defaultVariants: {
@@ -26,10 +28,10 @@ const alertVariants = cva(
 const Alert = React.forwardRef<
   HTMLDivElement,
   React.HTMLAttributes<HTMLDivElement> & VariantProps<typeof alertVariants>
->(({ className, variant, ...props }, ref) => (
+>(({ className, variant, role, ...props }, ref) => (
   <div
     ref={ref}
-    role="alert"
+    role={role ?? (variant === "destructive" ? "alert" : "status")}
     className={cn(alertVariants({ variant }), className)}
     {...props}
   />
@@ -37,24 +39,27 @@ const Alert = React.forwardRef<
 Alert.displayName = "Alert";
 
 const AlertTitle = React.forwardRef<
-  HTMLParagraphElement,
-  React.HTMLAttributes<HTMLHeadingElement>
+  HTMLDivElement,
+  React.HTMLAttributes<HTMLDivElement>
 >(({ className, ...props }, ref) => (
-  <h5
+  <div
     ref={ref}
-    className={cn("mb-1 font-semibold leading-none tracking-tight", className)}
+    className={cn(
+      "mb-0.5 text-sm font-semibold leading-snug tracking-tight",
+      className,
+    )}
     {...props}
   />
 ));
 AlertTitle.displayName = "AlertTitle";
 
 const AlertDescription = React.forwardRef<
-  HTMLParagraphElement,
-  React.HTMLAttributes<HTMLParagraphElement>
+  HTMLDivElement,
+  React.HTMLAttributes<HTMLDivElement>
 >(({ className, ...props }, ref) => (
   <div
     ref={ref}
-    className={cn("text-sm [&_p]:leading-relaxed", className)}
+    className={cn("text-xs leading-relaxed [&_p]:leading-relaxed", className)}
     {...props}
   />
 ));

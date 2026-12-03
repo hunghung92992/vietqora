@@ -6,10 +6,14 @@ use std::fmt;
 pub const DEFAULT_BUCKET: &str = "vietqora-evidence";
 /// Giới hạn kích thước tối đa mỗi tệp bằng chứng (50 MiB, khớp `supabase/config.jsonc`).
 pub const MAX_FILE_SIZE_BYTES: u64 = 50 * 1024 * 1024;
+/// Giới hạn kích thước tối đa cho ảnh logo cơ quan của Lab (2 MiB).
+pub const MAX_LOGO_FILE_SIZE_BYTES: u64 = 2 * 1024 * 1024;
 /// TTL mặc định của Presigned PUT URL (giây) — ngắn hạn để giảm cửa sổ replay trên staging key.
 pub const DEFAULT_PUT_TTL_SECS: u64 = 120;
 /// TTL mặc định của Presigned GET URL (giây).
 pub const DEFAULT_GET_TTL_SECS: u64 = 120;
+/// TTL ngắn hạn cho Presigned GET URL hiển thị inline ảnh logo cơ quan (30 phút, đồng bộ ngưỡng Auto-Lock).
+pub const DEFAULT_LOGO_GET_TTL_SECS: u64 = 1800;
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct StorageConfig {

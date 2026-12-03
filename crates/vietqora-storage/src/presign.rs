@@ -108,7 +108,7 @@ pub fn sign_presigned_url(
     expires_secs: u64,
     now: DateTime<Utc>,
 ) -> Result<String, ApiError> {
-    sign_presigned_url_inner(cfg, method, s3_key, None, None, expires_secs, now)
+    sign_presigned_url_inner(cfg, method, s3_key, None, None, None, expires_secs, now)
 }
 
 /// Ký Presigned PUT URL khóa chặt header `content-type` trong `X-Amz-SignedHeaders`.
@@ -120,7 +120,16 @@ pub fn sign_presigned_put_url(
     now: DateTime<Utc>,
 ) -> Result<String, ApiError> {
     let ct = content_type.trim().to_ascii_lowercase();
-    sign_presigned_url_inner(cfg, PresignMethod::Put, s3_key, Some(&ct), None, expires_secs, now)
+    sign_presigned_url_inner(
+        cfg,
+        PresignMethod::Put,
+        s3_key,
+        Some(&ct),
+        None,
+        None,
+        expires_secs,
+        now,
+    )
 }
 
 /// Ký Presigned GET URL kèm `response-content-disposition=attachment` (chống XSS inline trên trình duyệt).
@@ -145,17 +154,42 @@ pub fn sign_presigned_get_attachment_url(
         s3_key,
         None,
         disposition.as_deref(),
+        None,
         expires_secs,
         now,
     )
 }
 
+/// Ký Presigned GET URL hiển thị inline ảnh đã kiểm định, ghim chặt `response-content-type`
+/// (`image/png`, `image/jpeg`, `image/webp`) trong chữ ký AWS SigV4 để chống XSS ngay cả khi mở URL trực tiếp.
+pub fn sign_presigned_get_inline_image_url(
+    cfg: &StorageConfig,
+    s3_key: &str,
+    response_content_type: &str,
+    expires_secs: u64,
+    now: DateTime<Utc>,
+) -> Result<String, ApiError> {
+    let ct = response_content_type.trim().to_ascii_lowercase();
+    sign_presigned_url_inner(
+        cfg,
+        PresignMethod::Get,
+        s3_key,
+        None,
+        None,
+        Some(&ct),
+        expires_secs,
+        now,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
 fn sign_presigned_url_inner(
     cfg: &StorageConfig,
     method: PresignMethod,
     s3_key: &str,
     signed_content_type: Option<&str>,
     response_content_disposition: Option<&str>,
+    response_content_type: Option<&str>,
     expires_secs: u64,
     now: DateTime<Utc>,
 ) -> Result<String, ApiError> {
@@ -190,6 +224,9 @@ fn sign_presigned_url_inner(
     ];
     if let Some(disp) = response_content_disposition {
         params.push(("response-content-disposition", disp.to_owned()));
+    }
+    if let Some(rct) = response_content_type {
+        params.push(("response-content-type", rct.to_owned()));
     }
     params.sort_by(|a, b| a.0.cmp(b.0));
 

@@ -20,33 +20,51 @@
 -- 1) tenants (1 bản ghi = 1 Phòng xét nghiệm / Lab; vòng đời LAB-01..LAB-05)
 -- -----------------------------------------------------------------------------
 create table public.tenants (
-  id               uuid primary key default gen_random_uuid(),
-  code             varchar(32) not null unique,
-  name             text        not null,
-  status           varchar(20) not null default 'PENDING',
-  plan_code        varchar(32) not null default 'TRIAL_6M',
-  expires_at       timestamptz,
-  max_users        int         not null default 50,
-  storage_quota_gb int         not null default 50,
-  enabled_modules  text[]      not null default array[
+  id                uuid primary key default gen_random_uuid(),
+  code              varchar(32) not null unique,
+  name              text        not null,
+  organization_name text,
+  logo_s3_key       text,
+  status            varchar(20) not null default 'PENDING',
+  plan_code         varchar(32) not null default 'TRIAL_6M',
+  expires_at        timestamptz,
+  max_users         int         not null default 50,
+  storage_quota_gb  int         not null default 50,
+  enabled_modules   text[]      not null default array[
     'MOD-001','MOD-002','MOD-003','MOD-004','MOD-005','MOD-006',
     'MOD-007','MOD-008','MOD-009','MOD-010','MOD-011','MOD-012',
     'MOD-013','MOD-014','MOD-015','MOD-016','MOD-017','MOD-018'
   ],
-  settings_json    jsonb       not null default '{}'::jsonb,
-  owner_user_id    uuid,
-  rejection_reason text,
-  approved_by      uuid,
-  approved_at      timestamptz,
-  created_at       timestamptz not null default now(),
-  updated_at       timestamptz not null default now(),
-  deleted_at       timestamptz,
+  settings_json     jsonb       not null default '{}'::jsonb,
+  owner_user_id     uuid,
+  rejection_reason  text,
+  approved_by       uuid,
+  approved_at       timestamptz,
+  created_at        timestamptz not null default now(),
+  updated_at        timestamptz not null default now(),
+  deleted_at        timestamptz,
   constraint tenants_status_check
     check (status in ('PENDING', 'APPROVED', 'REJECTED', 'ACTIVE', 'SUSPENDED')),
   constraint tenants_max_users_check
     check (max_users > 0),
   constraint tenants_storage_quota_check
-    check (storage_quota_gb > 0)
+    check (storage_quota_gb > 0),
+  constraint tenants_logo_s3_key_prefix_check
+    check (
+      logo_s3_key is null
+      or (
+        length(logo_s3_key) <= 512
+        and logo_s3_key like (id::text || '/%')
+        and length(logo_s3_key) > length(id::text) + 1
+        and position('/_staging/' in lower(logo_s3_key)) = 0
+        and position('/_verifying/' in lower(logo_s3_key)) = 0
+        and position('..' in logo_s3_key) = 0
+        and position('\' in logo_s3_key) = 0
+        and position('//' in logo_s3_key) = 0
+        and logo_s3_key !~ '[[:cntrl:]]'
+        and lower(logo_s3_key) ~ '/[^/.][^/]*\.(png|jpe?g|webp)$'
+      )
+    )
 );
 
 -- -----------------------------------------------------------------------------
@@ -427,11 +445,11 @@ create policy tenants_update on public.tenants
   for update to vietqora_api
   using (
     app.is_super()
-    or (id = app.current_tenant_id() and app.is_tenant_admin(id))
+    or (id = app.current_tenant_id() and app.tenant_is_active(id) and app.is_tenant_admin(id))
   )
   with check (
     app.is_super()
-    or (id = app.current_tenant_id() and app.is_tenant_admin(id))
+    or (id = app.current_tenant_id() and app.tenant_is_active(id) and app.is_tenant_admin(id))
   );
 
 create policy tenants_delete on public.tenants

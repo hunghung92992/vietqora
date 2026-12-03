@@ -9,6 +9,10 @@ use crate::config::MAX_FILE_SIZE_BYTES;
 
 const MAX_FILE_NAME_CHARS: usize = 255;
 const MAX_S3_KEY_BYTES: usize = 1024;
+const MAX_LOGO_S3_KEY_BYTES: usize = 512;
+
+/// Danh sách MIME ảnh an toàn cho logo cơ quan Lab (cấm tuyệt đối SVG/HTML để chống XSS).
+const ALLOWED_LOGO_MIMES: [&str; 3] = ["image/png", "image/jpeg", "image/webp"];
 
 /// Danh sách MIME chuẩn được phép tải lên (`IMPLEMENTATION_PLAN.md §3.2`).
 const BASE_ALLOWED_MIMES: [&str; 7] = [
@@ -97,6 +101,51 @@ pub fn validate_tenant_s3_key(tenant_id: Uuid, s3_key: &str) -> Result<(), ApiEr
     {
         return Err(ApiError::validation(
             "Đường dẫn đối tượng S3 chứa ký tự không hợp lệ hoặc dấu hiệu Path Traversal.",
+        ));
+    }
+    Ok(())
+}
+
+/// Kiểm tra MIME thuộc danh sách ảnh an toàn cho logo cơ quan Lab (`image/png`, `image/jpeg`, `image/webp`).
+pub fn is_allowed_logo_mime(mime_type: &str) -> bool {
+    let normalized = mime_type.trim().to_ascii_lowercase();
+    ALLOWED_LOGO_MIMES.contains(&normalized.as_str())
+}
+
+/// Suy luận MIME ảnh an toàn từ phần mở rộng của `logo_s3_key` (chỉ PNG, JPEG, WebP).
+pub fn infer_safe_logo_mime_from_key(s3_key: &str) -> Option<&'static str> {
+    let file_name = s3_key.trim().rsplit('/').next()?;
+    let (stem, ext) = file_name.rsplit_once('.')?;
+    if stem.is_empty() || stem.starts_with('.') {
+        return None;
+    }
+    match ext.to_ascii_lowercase().as_str() {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "webp" => Some("image/webp"),
+        _ => None,
+    }
+}
+
+/// Xác minh `logo_s3_key` thuộc đúng prefix `{tenant_id}/`, không trỏ tới `_staging/` hay `_verifying/`,
+/// không Path Traversal và có phần mở rộng ảnh an toàn (`.png`, `.jpg`, `.jpeg`, `.webp` — chặn tuyệt đối `.svg`).
+pub fn validate_tenant_logo_s3_key(tenant_id: Uuid, s3_key: &str) -> Result<(), ApiError> {
+    let key = s3_key.trim();
+    if key.len() > MAX_LOGO_S3_KEY_BYTES {
+        return Err(ApiError::validation(
+            "Đường dẫn `logo_s3_key` vượt quá giới hạn tối đa 512 ký tự.",
+        ));
+    }
+    validate_tenant_s3_key(tenant_id, key)?;
+    let lower_key = key.to_ascii_lowercase();
+    if lower_key.contains("/_staging/") || lower_key.contains("/_verifying/") {
+        return Err(ApiError::validation(
+            "Đường dẫn `logo_s3_key` không được trỏ tới tệp tạm chưa xác nhận.",
+        ));
+    }
+    if infer_safe_logo_mime_from_key(key).is_none() {
+        return Err(ApiError::validation(
+            "Logo cơ quan chỉ hỗ trợ định dạng ảnh PNG, JPEG hoặc WebP (cấm SVG/HTML và tên tệp rỗng).",
         ));
     }
     Ok(())
@@ -266,6 +315,25 @@ pub fn build_staging_s3_key(
     Ok(key)
 }
 
+/// Tạo S3 key kiểm định nội bộ chỉ dành cho server (`{tenant_id}/_verifying/{file_id}_{attempt_id}_{sanitized_name}`).
+/// Client không bao giờ nhận Presigned PUT URL cho prefix `_verifying/`, giúp triệt tiêu lỗ hổng TOCTOU
+/// tráo payload giữa lúc server đang xác minh SHA-256/magic bytes và lúc thăng hạng sang key đích bất biến.
+pub fn build_verifying_s3_key(
+    tenant_id: Uuid,
+    file_id: Uuid,
+    attempt_id: Uuid,
+    raw_file_name: &str,
+) -> Result<String, ApiError> {
+    let safe_name = sanitize_file_name(raw_file_name)?;
+    let key = format!("{tenant_id}/_verifying/{file_id}_{attempt_id}_{safe_name}");
+    if key.len() > MAX_S3_KEY_BYTES {
+        return Err(ApiError::validation(
+            "Đường dẫn kiểm định S3 vượt quá giới hạn tối đa 1024 byte.",
+        ));
+    }
+    Ok(key)
+}
+
 /// Kiểm định MIME theo whitelist; chỉ cho `model/gltf-binary` đối với `MOD-007`.
 pub fn validate_mime_type(mime_type: &str, owner_module: &str) -> Result<(), ApiError> {
     let normalized = mime_type.trim().to_ascii_lowercase();
@@ -393,5 +461,31 @@ mod tests {
             "a".repeat(64)
         );
         assert!(validate_sha256_hex("not-hex").is_err());
+
+        // Kiểm định logo_s3_key & MIME logo (chặn SVG, staging, chéo Lab)
+        assert!(is_allowed_logo_mime("image/png"));
+        assert!(is_allowed_logo_mime("IMAGE/WEBP"));
+        assert!(!is_allowed_logo_mime("image/svg+xml"));
+        assert!(!is_allowed_logo_mime("application/pdf"));
+
+        let ok_logo = format!("{tenant_a}/MOD-017/{tenant_a}/{}_logo.png", Uuid::new_v4());
+        assert!(validate_tenant_logo_s3_key(tenant_a, &ok_logo).is_ok());
+        assert!(validate_tenant_logo_s3_key(tenant_b, &ok_logo).is_err());
+        assert!(
+            validate_tenant_logo_s3_key(tenant_a, &format!("{tenant_a}/_staging/a.png")).is_err()
+        );
+        assert!(
+            validate_tenant_logo_s3_key(tenant_a, &format!("{tenant_a}/_STAGING/a.png")).is_err()
+        );
+        assert!(
+            validate_tenant_logo_s3_key(tenant_a, &format!("{tenant_a}/_verifying/a.png")).is_err()
+        );
+        assert!(validate_tenant_logo_s3_key(tenant_a, &format!("{tenant_a}/.png")).is_err());
+        assert!(
+            validate_tenant_logo_s3_key(tenant_a, &format!("{tenant_a}/branding/evil.svg")).is_err()
+        );
+        assert!(
+            validate_tenant_logo_s3_key(tenant_a, &format!("{tenant_a}/branding/doc.pdf")).is_err()
+        );
     }
 }

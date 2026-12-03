@@ -37,6 +37,9 @@ use crate::auth::{
     GoTrueError, MfaChallengePayload, RequestAuthMeta, base32_encode, build_otpauth_uri,
     generate_secret, hash_totp_secret_enc, verify_totp_code,
 };
+use crate::routes::mod017_admin::{
+    build_safe_logo_url, resolve_logo_s3_key, resolve_organization_name,
+};
 use crate::state::AppState;
 
 const MFA_CHALLENGE_TTL_SECS: u64 = 300;
@@ -279,6 +282,9 @@ pub struct MeTenantDetail {
     pub id: Uuid,
     pub code: String,
     pub name: String,
+    pub organization_name: Option<String>,
+    pub logo_s3_key: Option<String>,
+    pub logo_url: Option<String>,
     pub status: LabStatus,
     pub lab_code: &'static str,
     pub plan_code: String,
@@ -1180,6 +1186,8 @@ async fn get_me(
         Uuid,
         String,
         String,
+        Option<String>,
+        Option<String>,
         String,
         String,
         Option<DateTime<Utc>>,
@@ -1188,7 +1196,8 @@ async fn get_me(
     );
     let t_row: TenantRow = sqlx::query_as(
         r#"
-        SELECT id, code, name, status, plan_code, expires_at, enabled_modules, settings_json
+        SELECT id, code, name, organization_name, logo_s3_key, status, plan_code, expires_at,
+               enabled_modules, settings_json
         FROM public.tenants
         WHERE id = $1
         "#,
@@ -1234,7 +1243,10 @@ async fn get_me(
 
     tx.commit().await?;
 
-    let tenant_status = LabStatus::from_code(&t_row.3).unwrap_or(LabStatus::Pending);
+    let tenant_status = LabStatus::from_code(&t_row.5).unwrap_or(LabStatus::Pending);
+    let organization_name = resolve_organization_name(t_row.3, &t_row.9);
+    let logo_s3_key = resolve_logo_s3_key(t_row.4, &t_row.9);
+    let logo_url = build_safe_logo_url(&state, t_row.0, logo_s3_key.as_deref());
 
     Ok(ApiResponse::ok(MeResponse {
         user: AuthUserSummary {
@@ -1251,12 +1263,15 @@ async fn get_me(
             id: t_row.0,
             code: t_row.1,
             name: t_row.2,
+            organization_name,
+            logo_s3_key,
+            logo_url,
             status: tenant_status,
             lab_code: tenant_status.lab_code(),
-            plan_code: t_row.4,
-            expires_at: t_row.5,
-            enabled_modules: t_row.6,
-            settings_json: t_row.7,
+            plan_code: t_row.6,
+            expires_at: t_row.7,
+            enabled_modules: t_row.8,
+            settings_json: t_row.9,
         },
         role: ctx.role,
         account_tier: ctx.account_tier(),
@@ -1421,6 +1436,11 @@ pub(crate) fn validate_human_name(
     max_chars: usize,
 ) -> Result<String, ApiError> {
     let trimmed = raw.trim();
+    if trimmed.chars().any(|c| c.is_control()) {
+        return Err(ApiError::validation(format!(
+            "{label} không được chứa ký tự điều khiển."
+        )));
+    }
     let count = trimmed.chars().count();
     if count < min_chars || count > max_chars {
         return Err(ApiError::validation(format!(

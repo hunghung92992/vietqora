@@ -1,0 +1,573 @@
+export type ErrorCode =
+  | "BAD_REQUEST"
+  | "TENANT_CODE_REQUIRED"
+  | "VALIDATION_FAILED"
+  | "UNAUTHORIZED"
+  | "INVALID_CREDENTIALS"
+  | "ACCOUNT_DISABLED"
+  | "MFA_REQUIRED"
+  | "FORBIDDEN"
+  | "LAB_NOT_ACTIVE"
+  | "NOT_FOUND"
+  | "CONFLICT"
+  | "RECORD_LOCKED"
+  | "SESSION_LOCKED"
+  | "HARD_LOCK_ACTIVE"
+  | "ACCOUNT_LOCKED"
+  | "PII_REJECTED"
+  | "FILE_INTEGRITY_MISMATCH"
+  | "SAMPLE_DATA_LOCK_BLOCKED"
+  | "CALCULATION_ERROR"
+  | "DATABASE_UNAVAILABLE"
+  | "INTERNAL"
+  | "NETWORK_ERROR";
+
+export type AccountTier = "ACC-001" | "ACC-002" | "ACC-003";
+
+export type RoleCode =
+  | "SUPER_ADMIN"
+  | "LAB_ADMIN"
+  | "TRUONG_KHOA"
+  | "QA"
+  | "LAB_STAFF"
+  | "VIEWER";
+
+export type LabStatus =
+  | "PENDING"
+  | "APPROVED"
+  | "REJECTED"
+  | "ACTIVE"
+  | "SUSPENDED";
+
+export type PermissionFlag =
+  | "VIEW_INVENTORY_FINANCIAL"
+  | "EMERGENCY_UNLOCK_HARDLOCK"
+  | "REOPEN_LOCKED_PERIOD"
+  | "APPROVE_VALIDATION_DOSSIER"
+  | "MANAGE_LIS_BRIDGE_SANDBOX"
+  | "EXPORT_RAW_BI_DATA"
+  | "VIEW_EXPORT_AUDIT_LOGS";
+
+export interface ScopedPermissions {
+  iso2429_chapters: number[];
+  knowledge_mods: string[];
+  documents_editor: boolean;
+}
+
+export interface HealthResponse {
+  status: string;
+  service: string;
+  version: string;
+  database: {
+    status: string;
+    latency_ms: number;
+  };
+}
+
+export interface AuthUserSummary {
+  id: string;
+  email: string;
+  employee_code: string | null;
+  full_name: string;
+  role: RoleCode;
+  account_tier: AccountTier;
+  is_active: boolean;
+  totp_enabled: boolean;
+}
+
+export interface AuthTenantSummary {
+  id: string;
+  code: string;
+  name: string;
+  status: LabStatus;
+  lab_code: string;
+  plan_code: string;
+  expires_at: string | null;
+}
+
+export interface QuietHoursConfig {
+  enabled: boolean;
+  start?: string | null;
+  end?: string | null;
+}
+
+export interface LabSettingsJson {
+  hospital_name?: string;
+  department_name?: string;
+  sop_footer?: string;
+  logo_s3_key?: string;
+  auto_lock_minutes?: number;
+  require_2fa?: boolean;
+  quiet_hours?: QuietHoursConfig;
+  [key: string]: unknown;
+}
+
+export interface MeTenantDetail extends AuthTenantSummary {
+  organization_name: string | null;
+  logo_s3_key: string | null;
+  logo_url: string | null;
+  enabled_modules: string[];
+  settings_json: LabSettingsJson;
+}
+
+export interface SuperContextInfo {
+  session_id: string;
+  target_tenant_id: string;
+  target_tenant_code: string;
+  target_tenant_name: string;
+  reason: string;
+  started_at: string;
+}
+
+export interface MeResponse {
+  user: AuthUserSummary;
+  tenant: MeTenantDetail;
+  role: RoleCode;
+  account_tier: AccountTier;
+  permission_flags: PermissionFlag[];
+  scoped_permissions: ScopedPermissions;
+  session_locked: boolean;
+  super_context: SuperContextInfo | null;
+}
+
+export interface AuthenticatedLoginData {
+  status: "OK";
+  access_token: string;
+  refresh_token: string;
+  token_type: string;
+  expires_in: number;
+  user: AuthUserSummary;
+  tenant: AuthTenantSummary;
+  permission_flags: PermissionFlag[];
+  scoped_permissions: ScopedPermissions;
+}
+
+export interface MfaRequiredLoginData {
+  status: "MFA_REQUIRED";
+  mfa_challenge_token: string;
+  expires_in: number;
+}
+
+export type LoginResponseData = AuthenticatedLoginData | MfaRequiredLoginData;
+
+export interface Setup2faResponse {
+  secret_base32: string;
+  otpauth_uri: string;
+  totp_enabled: boolean;
+}
+
+export interface Activate2faResponse {
+  totp_enabled: boolean;
+}
+
+export interface LockStateResponse {
+  locked: boolean;
+  updated_at: string;
+}
+
+export interface LabStatusSummary {
+  id?: string;
+  code: string;
+  name: string;
+  status: LabStatus;
+  lab_code: string;
+  plan_code?: string;
+  rejection_reason?: string | null;
+  created_at?: string;
+}
+
+export interface RegisteredOwnerSummary {
+  id: string;
+  email: string;
+  full_name: string;
+  employee_code: string | null;
+  role: RoleCode;
+}
+
+export interface RegisterLabRequest {
+  code: string;
+  name: string;
+  admin_email: string;
+  admin_full_name: string;
+  admin_password: string;
+  admin_employee_code?: string;
+}
+
+export interface RegisterLabResponse {
+  tenant: LabStatusSummary;
+  owner: RegisteredOwnerSummary;
+}
+
+export interface SuperLabItem {
+  id: string;
+  code: string;
+  name: string;
+  status: LabStatus;
+  lab_code: string;
+  plan_code: string;
+  expires_at: string | null;
+  max_users: number;
+  storage_quota_gb: number;
+  enabled_modules: string[];
+  active_users_count: number;
+  owner_user_id: string | null;
+  rejection_reason: string | null;
+  approved_by: string | null;
+  approved_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SuperLabsListResponse {
+  labs: SuperLabItem[];
+  total: number;
+}
+
+export interface CreateSuperLabRequest {
+  code: string;
+  name: string;
+  admin_email: string;
+  admin_full_name: string;
+  admin_password: string;
+  admin_employee_code?: string;
+  status?: LabStatus;
+  plan_code?: string;
+  expires_at?: string | null;
+  max_users?: number;
+  storage_quota_gb?: number;
+  enabled_modules?: string[];
+}
+
+export interface CreateSuperLabResponse {
+  lab: SuperLabItem;
+  owner: RegisteredOwnerSummary;
+}
+
+export interface UpdateLabStatusRequest {
+  status: LabStatus;
+  plan_code?: string;
+  expires_at?: string | null;
+  max_users?: number;
+  storage_quota_gb?: number;
+  enabled_modules?: string[];
+  rejection_reason?: string;
+}
+
+export interface SwitchLabResponse {
+  session_id: string;
+  target_tenant_id: string;
+  tenant_code: string;
+  tenant_name: string;
+  tenant_status: LabStatus;
+  reason: string;
+  started_at: string;
+}
+
+export interface ExitLabResponse {
+  exited: boolean;
+  closed_sessions: number;
+}
+
+export interface AdminUserDto {
+  id: string;
+  tenant_id: string;
+  email: string;
+  employee_code: string | null;
+  full_name: string;
+  role: RoleCode;
+  account_tier: AccountTier;
+  permission_flags: PermissionFlag[];
+  scoped_permissions: ScopedPermissions;
+  is_active: boolean;
+  totp_enabled: boolean;
+  failed_login_attempts: number;
+  locked_until: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface UsersListResponse {
+  tenant_id: string;
+  users: AdminUserDto[];
+  total: number;
+}
+
+export interface CreateLabUserRequest {
+  email: string;
+  password: string;
+  full_name: string;
+  employee_code?: string;
+  role: Exclude<RoleCode, "SUPER_ADMIN">;
+  permission_flags: PermissionFlag[];
+  scoped_permissions: ScopedPermissions;
+}
+
+export interface UpdateLabUserRequest {
+  full_name?: string;
+  employee_code?: string;
+  role?: Exclude<RoleCode, "SUPER_ADMIN">;
+  permission_flags?: PermissionFlag[];
+  scoped_permissions?: ScopedPermissions;
+  is_active?: boolean;
+}
+
+export interface LabSettingsResponse {
+  id: string;
+  code: string;
+  name: string;
+  organization_name: string | null;
+  logo_s3_key: string | null;
+  logo_url: string | null;
+  status: LabStatus;
+  lab_code: string;
+  plan_code: string;
+  expires_at: string | null;
+  max_users: number;
+  storage_quota_gb: number;
+  enabled_modules: string[];
+  settings_json: LabSettingsJson;
+  updated_at: string;
+}
+
+export interface UpdateLabSettingsRequest {
+  name?: string;
+  organization_name?: string;
+  hospital_name?: string;
+  department_name?: string;
+  sop_footer?: string;
+  logo_s3_key?: string | null;
+  auto_lock_minutes?: number;
+  require_2fa?: boolean;
+  quiet_hours?: QuietHoursConfig;
+}
+
+export interface PresignUploadRequest {
+  owner_module: string;
+  owner_id: string;
+  slot_code?: string;
+  file_name: string;
+  mime_type: string;
+  file_size_bytes: number;
+  client_sha256: string;
+}
+
+export interface PresignUploadResponse {
+  file_id: string;
+  upload_url: string;
+  s3_key: string;
+  content_type: string;
+  expires_in: number;
+}
+
+export interface CommitUploadRequest {
+  file_id: string;
+  s3_key?: string;
+  sha256?: string;
+}
+
+export interface CommitUploadResponse {
+  file_id: string;
+  s3_key: string;
+  file_name: string;
+  mime_type: string;
+  file_size_bytes: number;
+  sha256: string;
+  status: "PENDING_UPLOAD" | "COMMITTED";
+}
+
+export interface AuditLogRecord {
+  id: number;
+  tenant_id: string;
+  actor_id: string;
+  actor_is_super: boolean;
+  module_code: string;
+  action: string;
+  is_high_risk: boolean;
+  before_json: unknown | null;
+  after_json: unknown | null;
+  reason: string | null;
+  ip_addr: string | null;
+  prev_hash: string;
+  current_hash: string;
+  created_at: string;
+}
+
+export interface AuditLogsListResponse {
+  tenant_id: string;
+  items: AuditLogRecord[];
+  page: number;
+  per_page: number;
+  total: number;
+}
+
+export interface AuditLogsFilter {
+  module_code?: string;
+  action?: string;
+  is_high_risk?: boolean;
+  actor_id?: string;
+  from?: string;
+  to?: string;
+  page?: number;
+  per_page?: number;
+}
+
+export interface VerifyAuditChainResponse {
+  tenant_id: string;
+  status: "VALID" | "BROKEN";
+  valid: boolean;
+  checked_count: number;
+  broken_at_id?: number;
+  reason?: string;
+  verified_at: string;
+}
+
+// =============================================================================
+// Vietnamese Metadata Catalogs (WEB_SPEC.md v3.0-RS §1.4 & §2.2)
+// =============================================================================
+
+export const ROLE_METADATA: Record<
+  RoleCode,
+  { label: string; short: string; description: string }
+> = {
+  SUPER_ADMIN: {
+    label: "Quản trị Hệ thống (Super)",
+    short: "SUPER_ADMIN",
+    description: "Quản trị thương mại đa Lab và chuyển ngữ cảnh kiểm toán.",
+  },
+  LAB_ADMIN: {
+    label: "Quản trị Lab",
+    short: "LAB_ADMIN",
+    description: "Toàn quyền quản trị cấu hình, nhân sự và nghiệp vụ trong 1 Lab.",
+  },
+  TRUONG_KHOA: {
+    label: "Trưởng khoa XN",
+    short: "TRUONG_KHOA",
+    description: "Phê duyệt hồ sơ chuyên môn, ký chốt sổ tháng, EQA, CAPA, 2429.",
+  },
+  QA: {
+    label: "Quản lý Chất lượng (QA)",
+    short: "QA",
+    description: "Giám sát IQC/EQA, xử lý SKPH/CAPA, hồ sơ thẩm định và 2429-BYT.",
+  },
+  LAB_STAFF: {
+    label: "Kỹ thuật viên (KTV)",
+    short: "LAB_STAFF",
+    description: "Thực hiện nhập kết quả nội kiểm, vận hành thiết bị và kho hàng ngày.",
+  },
+  VIEWER: {
+    label: "Chỉ xem / Thanh tra",
+    short: "VIEWER",
+    description: "Khóa chỉ đọc 2 lớp (UI + API 403), không được phép ghi hoặc tải tệp.",
+  },
+};
+
+export const LAB_MEMBER_ROLES: Exclude<RoleCode, "SUPER_ADMIN">[] = [
+  "LAB_ADMIN",
+  "TRUONG_KHOA",
+  "QA",
+  "LAB_STAFF",
+  "VIEWER",
+];
+
+export const PERMISSION_FLAG_METADATA: {
+  code: PermissionFlag;
+  label: string;
+  description: string;
+}[] = [
+  {
+    code: "VIEW_INVENTORY_FINANCIAL",
+    label: "Xem giá trị tài chính Kho & Bảo trì",
+    description: "Hiển thị cột đơn giá, thành tiền tồn kho và chi phí bảo trì.",
+  },
+  {
+    code: "EMERGENCY_UNLOCK_HARDLOCK",
+    label: "Mở khóa khẩn cấp Hard-Lock",
+    description: "Mở khóa máy XN đang Hard-Lock (bắt buộc lý do & ghi vết đỏ).",
+  },
+  {
+    code: "REOPEN_LOCKED_PERIOD",
+    label: "Mở khóa ngược kỳ đã chốt",
+    description: "Mở khóa sổ IQC tháng / đợt EQA / phiếu SKPH đã đóng.",
+  },
+  {
+    code: "APPROVE_VALIDATION_DOSSIER",
+    label: "Ký duyệt chốt hồ sơ XNGTSD",
+    description: "Phê duyệt hồ sơ thẩm định (MOD-002) và tự mở khóa Lô Kho FEFO.",
+  },
+  {
+    code: "MANAGE_LIS_BRIDGE_SANDBOX",
+    label: "Quản trị Cầu nối LIS & Sandbox",
+    description: "Cấu hình cổng COM/TCP/FILE, Driver Profile và chạy Sandbox.",
+  },
+  {
+    code: "EXPORT_RAW_BI_DATA",
+    label: "Xuất dữ liệu thô BI (CSV/JSON)",
+    description: "Cho phép xuất dữ liệu thô hàng loạt từ Báo cáo BI (MOD-016).",
+  },
+  {
+    code: "VIEW_EXPORT_AUDIT_LOGS",
+    label: "Tra cứu & xác minh Nhật ký Kiểm toán",
+    description: "Truy cập MOD-018, đối chiếu JSON Diff và xác minh chuỗi băm SHA-256.",
+  },
+];
+
+export const KNOWLEDGE_MODULES: { code: string; label: string }[] = [
+  { code: "MOD-005", label: "MOD-005 · Tiêu bản" },
+  { code: "MOD-006", label: "MOD-006 · Thư viện XN" },
+  { code: "MOD-007", label: "MOD-007 · Mô phỏng 3D" },
+  { code: "MOD-008", label: "MOD-008 · Văn bản pháp quy" },
+  { code: "MOD-009", label: "MOD-009 · Tin tức" },
+  { code: "MOD-010", label: "MOD-010 · Bài viết chuyên môn" },
+];
+
+export const ISO_2429_CHAPTERS: number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+
+export const PLAN_OPTIONS: { code: string; label: string }[] = [
+  { code: "FREE", label: "Miễn phí (FREE)" },
+  { code: "TRIAL_6M", label: "Dùng thử 6 tháng (TRIAL_6M)" },
+  { code: "PRO_1Y", label: "Chuyên nghiệp 1 năm (PRO_1Y)" },
+  { code: "PRO_2Y", label: "Chuyên nghiệp 2 năm (PRO_2Y)" },
+  { code: "PRO_3Y", label: "Chuyên nghiệp 3 năm (PRO_3Y)" },
+  { code: "PERPETUAL", label: "Vĩnh viễn (PERPETUAL)" },
+];
+
+export const LAB_STATUS_META: Record<
+  LabStatus,
+  {
+    label: string;
+    code: string;
+    variant: "warning" | "default" | "destructive" | "success" | "secondary";
+    description: string;
+  }
+> = {
+  PENDING: {
+    label: "Chờ phê duyệt",
+    code: "LAB-01",
+    variant: "warning",
+    description: "Hồ sơ đăng ký phòng xét nghiệm đang chờ Quản trị Hệ thống phê duyệt.",
+  },
+  APPROVED: {
+    label: "Đã duyệt · Chờ kích hoạt",
+    code: "LAB-02",
+    variant: "default",
+    description: "Phòng xét nghiệm đã được phê duyệt và đang chờ kích hoạt vận hành.",
+  },
+  REJECTED: {
+    label: "Bị từ chối",
+    code: "LAB-03",
+    variant: "destructive",
+    description: "Hồ sơ đăng ký không được phê duyệt. Vui lòng xem lý do bên dưới.",
+  },
+  ACTIVE: {
+    label: "Đang hoạt động",
+    code: "LAB-04",
+    variant: "success",
+    description: "Phòng xét nghiệm đang hoạt động bình thường trên nền tảng VIETQORA.",
+  },
+  SUSPENDED: {
+    label: "Tạm ngưng / Hết hạn",
+    code: "LAB-05",
+    variant: "destructive",
+    description: "Phòng xét nghiệm đang bị tạm ngưng hoặc đã hết hạn gói thuê bao.",
+  },
+};

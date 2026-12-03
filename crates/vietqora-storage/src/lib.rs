@@ -13,15 +13,19 @@ pub mod validation;
 
 pub use client::{ObjectHead, StorageClient, VerifyObjectError};
 pub use config::{
-    DEFAULT_BUCKET, DEFAULT_GET_TTL_SECS, DEFAULT_PUT_TTL_SECS, MAX_FILE_SIZE_BYTES, StorageConfig,
+    DEFAULT_BUCKET, DEFAULT_GET_TTL_SECS, DEFAULT_LOGO_GET_TTL_SECS, DEFAULT_PUT_TTL_SECS,
+    MAX_FILE_SIZE_BYTES, MAX_LOGO_FILE_SIZE_BYTES, StorageConfig,
 };
 pub use presign::{
     CommitUploadRequest, CommitUploadResponse, DownloadUrlResponse, PresignMethod,
     PresignUploadRequest, PresignUploadResponse, SignedCopyRequest, sign_copy_object_request,
-    sign_presigned_get_attachment_url, sign_presigned_put_url, sign_presigned_url,
+    sign_presigned_get_attachment_url, sign_presigned_get_inline_image_url, sign_presigned_put_url,
+    sign_presigned_url,
 };
 pub use validation::{
-    build_staging_s3_key, build_tenant_s3_key, compute_sha256_hex, sanitize_file_name,
+    build_staging_s3_key, build_tenant_s3_key, build_verifying_s3_key, compute_sha256_hex,
+    infer_safe_logo_mime_from_key, is_allowed_logo_mime, sanitize_file_name,
     validate_file_extension_for_mime, validate_file_size, validate_magic_bytes, validate_mime_type,
-    validate_owner_module, validate_sha256_hex, validate_tenant_s3_key, verify_sha256_bytes,
+    validate_owner_module, validate_sha256_hex, validate_tenant_logo_s3_key,
+    validate_tenant_s3_key, verify_sha256_bytes,
 };

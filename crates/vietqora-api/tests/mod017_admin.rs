@@ -563,7 +563,7 @@ async fn lab_admin_reads_and_updates_lab_settings() {
     assert_eq!(st_bad, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(body_bad["code"], "VALIDATION_FAILED");
 
-    // PATCH với `logo_s3_key` trỏ sang Lab khác hoặc Path Traversal -> 422 VALIDATION_FAILED
+    // PATCH với `logo_s3_key` trỏ sang Lab khác, Path Traversal, staging hoặc SVG -> 422 VALIDATION_FAILED
     let (st_xtenant_logo, _) = send_req(
         &app,
         Method::PATCH,
@@ -586,21 +586,260 @@ async fn lab_admin_reads_and_updates_lab_settings() {
     .await;
     assert_eq!(st_trav_logo, StatusCode::UNPROCESSABLE_ENTITY);
 
-    // PATCH với `logo_s3_key` đúng prefix `{tenant_id}/...` -> 200 OK
+    let (st_svg_logo, _) = send_req(
+        &app,
+        Method::PATCH,
+        "/api/v1/system-admin/lab-settings",
+        Some(&owner_tok),
+        None,
+        Some(json!({ "logo_s3_key": format!("{lab_id}/branding/xss.svg") })),
+    )
+    .await;
+    assert_eq!(st_svg_logo, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let (st_staging_logo, _) = send_req(
+        &app,
+        Method::PATCH,
+        "/api/v1/system-admin/lab-settings",
+        Some(&owner_tok),
+        None,
+        Some(json!({ "logo_s3_key": format!("{lab_id}/_staging/tmp.png") })),
+    )
+    .await;
+    assert_eq!(st_staging_logo, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Chặn gán đường dẫn logo tùy ý chưa qua luồng 2 bước presign/commit (422)
+    let (st_unverified_logo, _) = send_req(
+        &app,
+        Method::PATCH,
+        "/api/v1/system-admin/lab-settings",
+        Some(&owner_tok),
+        None,
+        Some(json!({ "logo_s3_key": format!("{lab_id}/branding/unverified.png") })),
+    )
+    .await;
+    assert_eq!(st_unverified_logo, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Chặn gắn tệp ảnh PNG đã COMMITTED từ phân hệ khác (MOD-012) làm logo cơ quan (422)
+    let http = reqwest::Client::new();
+    let png_1x1_mod12: &[u8] = &[
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F,
+        0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00,
+        0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
+        0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    ];
+    let png_mod12_sha = vietqora_storage::compute_sha256_hex(png_1x1_mod12);
+    let (st_pre_m12, body_pre_m12) = send_req(
+        &app,
+        Method::POST,
+        "/api/v1/files/presign",
+        Some(&owner_tok),
+        None,
+        Some(json!({
+            "owner_module": "MOD-012",
+            "owner_id": Uuid::new_v4(),
+            "file_name": "capa-photo.png",
+            "mime_type": "image/png",
+            "file_size_bytes": png_1x1_mod12.len(),
+            "client_sha256": png_mod12_sha,
+        })),
+    )
+    .await;
+    assert_eq!(st_pre_m12, StatusCode::OK);
+    let m12_fid = body_pre_m12["data"]["file_id"].as_str().unwrap();
+    let m12_url = body_pre_m12["data"]["upload_url"].as_str().unwrap();
+    let m12_key = body_pre_m12["data"]["s3_key"].as_str().unwrap().to_owned();
+    assert!(
+        http.put(m12_url)
+            .header("Content-Type", "image/png")
+            .body(png_1x1_mod12.to_vec())
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .is_success()
+    );
+    let (st_cm_m12, _) = send_req(
+        &app,
+        Method::POST,
+        "/api/v1/files/commit",
+        Some(&owner_tok),
+        None,
+        Some(json!({ "file_id": m12_fid })),
+    )
+    .await;
+    assert_eq!(st_cm_m12, StatusCode::CREATED);
+    let (st_xmod_logo, _) = send_req(
+        &app,
+        Method::PATCH,
+        "/api/v1/system-admin/lab-settings",
+        Some(&owner_tok),
+        None,
+        Some(json!({ "logo_s3_key": m12_key })),
+    )
+    .await;
+    assert_eq!(
+        st_xmod_logo,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "không được gắn tệp từ phân hệ khác (MOD-012) làm logo cơ quan"
+    );
+    if let Some(storage) = state.storage.as_ref() {
+        let _ = storage.delete_object(&m12_key).await;
+    }
+
+    // Chặn SVG, PDF và tệp > 2MB ngay ở /files/presign khi slot_code = LAB_LOGO
+    let png_1x1: &[u8] = &[
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F,
+        0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00,
+        0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
+        0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    ];
+    let png_sha = vietqora_storage::compute_sha256_hex(png_1x1);
+
+    for (fname, mime, size) in [
+        ("logo.svg", "image/svg+xml", png_1x1.len() as u64),
+        ("doc.pdf", "application/pdf", png_1x1.len() as u64),
+        ("huge.png", "image/png", 2 * 1024 * 1024 + 1),
+    ] {
+        let (st_rej, _) = send_req(
+            &app,
+            Method::POST,
+            "/api/v1/files/presign",
+            Some(&owner_tok),
+            None,
+            Some(json!({
+                "owner_module": "MOD-017",
+                "owner_id": lab_id,
+                "slot_code": "LAB_LOGO",
+                "file_name": fname,
+                "mime_type": mime,
+                "file_size_bytes": size,
+                "client_sha256": png_sha,
+            })),
+        )
+        .await;
+        assert_eq!(
+            st_rej,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "phải chặn 422 cho logo ({fname}, {mime}, {size})"
+        );
+    }
+
+    // Luồng đầy đủ 2 bước tải PNG logo (presign -> PUT S3 -> commit -> PATCH lab-settings -> GET /me)
+    let (st_pre, body_pre) = send_req(
+        &app,
+        Method::POST,
+        "/api/v1/files/presign",
+        Some(&owner_tok),
+        None,
+        Some(json!({
+            "owner_module": "MOD-017",
+            "owner_id": lab_id,
+            "slot_code": "LAB_LOGO",
+            "file_name": "benh-vien-logo.png",
+            "mime_type": "image/png",
+            "file_size_bytes": png_1x1.len(),
+            "client_sha256": png_sha,
+        })),
+    )
+    .await;
+    assert_eq!(st_pre, StatusCode::OK, "presign logo lỗi: {body_pre}");
+    let logo_file_id = body_pre["data"]["file_id"].as_str().unwrap().to_owned();
+    let logo_upload_url = body_pre["data"]["upload_url"].as_str().unwrap().to_owned();
+    let logo_s3_key = body_pre["data"]["s3_key"].as_str().unwrap().to_owned();
+
+    let put_res = http
+        .put(&logo_upload_url)
+        .header("Content-Type", "image/png")
+        .body(png_1x1.to_vec())
+        .send()
+        .await
+        .expect("PUT logo PNG lên S3");
+    assert!(put_res.status().is_success());
+
+    let (st_commit, body_commit) = send_req(
+        &app,
+        Method::POST,
+        "/api/v1/files/commit",
+        Some(&owner_tok),
+        None,
+        Some(json!({ "file_id": logo_file_id, "s3_key": logo_s3_key, "sha256": png_sha })),
+    )
+    .await;
+    assert_eq!(st_commit, StatusCode::CREATED, "commit logo lỗi: {body_commit}");
+
+    // PATCH với organization_name + logo_s3_key đã COMMITTED -> 200 OK & sinh logo_url Presigned GET
     let (st_ok_logo, body_ok_logo) = send_req(
         &app,
         Method::PATCH,
         "/api/v1/system-admin/lab-settings",
         Some(&owner_tok),
         None,
-        Some(json!({ "logo_s3_key": format!("{lab_id}/branding/logo.png") })),
+        Some(json!({
+            "organization_name": "Bệnh viện Đa khoa Thử nghiệm",
+            "logo_s3_key": logo_s3_key,
+        })),
     )
     .await;
-    assert_eq!(st_ok_logo, StatusCode::OK);
+    assert_eq!(st_ok_logo, StatusCode::OK, "patch logo lỗi: {body_ok_logo}");
     assert_eq!(
-        body_ok_logo["data"]["settings_json"]["logo_s3_key"],
-        format!("{lab_id}/branding/logo.png")
+        body_ok_logo["data"]["organization_name"],
+        "Bệnh viện Đa khoa Thử nghiệm"
     );
+    assert_eq!(body_ok_logo["data"]["logo_s3_key"], logo_s3_key);
+    assert_eq!(body_ok_logo["data"]["settings_json"]["logo_s3_key"], logo_s3_key);
+    let settings_logo_url = body_ok_logo["data"]["logo_url"]
+        .as_str()
+        .expect("lab-settings phải trả về logo_url Presigned GET");
+    assert!(settings_logo_url.contains("X-Amz-Signature="));
+
+    // GET /api/v1/me cũng phải trả organization_name + logo_url tải được đúng byte PNG gốc
+    let (st_me, body_me) = send_req(
+        &app,
+        Method::GET,
+        "/api/v1/me",
+        Some(&owner_tok),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st_me, StatusCode::OK);
+    assert_eq!(
+        body_me["data"]["tenant"]["organization_name"],
+        "Bệnh viện Đa khoa Thử nghiệm"
+    );
+    let me_logo_url = body_me["data"]["tenant"]["logo_url"]
+        .as_str()
+        .expect("/api/v1/me phải trả về tenant.logo_url");
+    let fetched_bytes = http
+        .get(me_logo_url)
+        .send()
+        .await
+        .expect("tải ảnh logo từ Presigned GET URL")
+        .bytes()
+        .await
+        .unwrap();
+    assert_eq!(fetched_bytes.as_ref(), png_1x1);
+
+    // Xóa logo bằng logo_s3_key = null -> logo_s3_key và logo_url trở về null
+    let (st_clear, body_clear) = send_req(
+        &app,
+        Method::PATCH,
+        "/api/v1/system-admin/lab-settings",
+        Some(&owner_tok),
+        None,
+        Some(json!({ "logo_s3_key": null })),
+    )
+    .await;
+    assert_eq!(st_clear, StatusCode::OK, "xóa logo lỗi: {body_clear}");
+    assert!(body_clear["data"]["logo_s3_key"].is_null());
+    assert!(body_clear["data"]["logo_url"].is_null());
+
+    if let Some(storage) = state.storage.as_ref() {
+        let _ = storage.delete_object(&logo_s3_key).await;
+    }
 
     soft_delete_temp_tenant(&state.db, lab_id).await;
 }

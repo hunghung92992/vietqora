@@ -9,6 +9,7 @@ export interface ModalDialogProps {
   onClose: () => void;
   title: string;
   description?: string;
+  preventClose?: boolean;
   children: React.ReactNode;
   className?: string;
 }
@@ -16,8 +17,7 @@ export interface ModalDialogProps {
 /**
  * Native `<dialog>` modal following modern web standards:
  * - Opened via `showModal()` (top layer, inert page, focus return, Esc built in).
- * - Declarative `closedby="any"` light-dismiss with pointerdown/pointerup fallback
- *   when `HTMLDialogElement.prototype.closedBy` is unsupported.
+ * - Declarative `closedby="any"` (hoặc `"none"` khi `preventClose`) với fallback an toàn.
  * - Scroll containment via `dialog:modal` + `dialog::backdrop` CSS in `index.css`.
  */
 export function ModalDialog({
@@ -25,18 +25,25 @@ export function ModalDialog({
   onClose,
   title,
   description,
+  preventClose = false,
   children,
   className,
 }: ModalDialogProps) {
   const dialogRef = React.useRef<HTMLDialogElement | null>(null);
   const titleId = React.useId();
   const descriptionId = React.useId();
+  const onCloseRef = React.useRef(onClose);
+  const openRef = React.useRef(open);
+  const preventCloseRef = React.useRef(preventClose);
+  onCloseRef.current = onClose;
+  openRef.current = open;
+  preventCloseRef.current = preventClose;
 
   React.useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
 
-    if (open && !dialog.open) {
+    if (open && !dialog.open && dialog.isConnected) {
       dialog.showModal();
     } else if (!open && dialog.open) {
       dialog.close();
@@ -47,14 +54,22 @@ export function ModalDialog({
     const dialog = dialogRef.current;
     if (!dialog) return;
 
-    const handleClose = () => {
-      dialog.returnValue = "";
-      onClose();
+    const handleCancel = (e: Event) => {
+      if (preventCloseRef.current) {
+        e.preventDefault();
+      }
     };
 
+    const handleClose = () => {
+      dialog.returnValue = "";
+      if (!dialog.open && openRef.current) {
+        onCloseRef.current();
+      }
+    };
+
+    dialog.addEventListener("cancel", handleCancel);
     dialog.addEventListener("close", handleClose);
 
-    // Light-dismiss fallback for browsers without native `closedby="any"` (e.g. Safari)
     const supportsClosedBy = "closedBy" in HTMLDialogElement.prototype;
     let pressedOutside = false;
 
@@ -69,11 +84,18 @@ export function ModalDialog({
     };
 
     const handlePointerDown = (e: PointerEvent) => {
-      pressedOutside = isOutside(e);
+      pressedOutside =
+        !preventCloseRef.current && e.target === dialog && isOutside(e);
     };
 
     const handlePointerUp = (e: PointerEvent) => {
-      if (pressedOutside && isOutside(e) && dialog.open) {
+      if (
+        !preventCloseRef.current &&
+        pressedOutside &&
+        e.target === dialog &&
+        isOutside(e) &&
+        dialog.open
+      ) {
         dialog.close();
       }
       pressedOutside = false;
@@ -85,33 +107,34 @@ export function ModalDialog({
     }
 
     return () => {
+      dialog.removeEventListener("cancel", handleCancel);
       dialog.removeEventListener("close", handleClose);
       if (!supportsClosedBy) {
         dialog.removeEventListener("pointerdown", handlePointerDown);
         dialog.removeEventListener("pointerup", handlePointerUp);
       }
     };
-  }, [onClose]);
+  }, []);
 
   return (
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
-      {...({ closedby: "any" } as Record<string, string>)}
+      {...({ closedby: preventClose ? "none" : "any" } as Record<string, string>)}
       className={cn(
-        "m-auto w-[min(92vw,36rem)] max-h-[90dvh] rounded-xl border bg-card p-0 text-card-foreground shadow-xl open:flex open:flex-col",
+        "m-auto w-[min(92vw,34rem)] max-h-[90dvh] rounded-lg border border-border bg-card p-0 text-card-foreground open:flex open:flex-col",
         className,
       )}
     >
-      <div className="flex items-start justify-between gap-4 border-b px-5 py-4">
-        <div className="space-y-1">
-          <h1
+      <div className="flex items-start justify-between gap-3 border-b border-border bg-background px-5 py-3.5">
+        <div className="space-y-0.5">
+          <h2
             id={titleId}
             className="text-base font-semibold leading-snug tracking-tight text-foreground"
           >
             {title}
-          </h1>
+          </h2>
           {description ? (
             <p id={descriptionId} className="text-xs text-muted-foreground">
               {description}
@@ -122,7 +145,8 @@ export function ModalDialog({
           type="button"
           variant="ghost"
           size="icon"
-          className="h-8 w-8 shrink-0"
+          className="shrink-0"
+          disabled={preventClose}
           onClick={() => dialogRef.current?.close()}
           aria-label="Đóng hộp thoại"
         >
@@ -130,7 +154,7 @@ export function ModalDialog({
         </Button>
       </div>
 
-      <div className="overflow-y-auto px-5 py-4">{children}</div>
+      <div className="overflow-y-auto overscroll-contain px-5 py-4">{children}</div>
     </dialog>
   );
 }

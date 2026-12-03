@@ -118,6 +118,9 @@ pub struct LabSettingsResponse {
     pub id: Uuid,
     pub code: String,
     pub name: String,
+    pub organization_name: Option<String>,
+    pub logo_s3_key: Option<String>,
+    pub logo_url: Option<String>,
     pub status: LabStatus,
     pub lab_code: &'static str,
     pub plan_code: String,
@@ -139,18 +142,31 @@ pub struct QuietHoursConfig {
     pub end: Option<String>,
 }
 
+/// Phân biệt trường JSON bị bỏ qua (`None`) với trường được gửi rõ ràng là `null` (`Some(None)`)
+/// hoặc chuỗi (`Some(Some(s))`), giúp xóa `logo_s3_key` an toàn qua cả `null` lẫn `""`.
+fn deserialize_optional_nullable_string<'de, D>(
+    deserializer: D,
+) -> Result<Option<Option<String>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(Some(Option::<String>::deserialize(deserializer)?))
+}
+
 #[derive(Debug, Deserialize)]
 pub struct UpdateLabSettingsRequest {
     #[serde(default)]
     pub name: Option<String>,
+    #[serde(default)]
+    pub organization_name: Option<String>,
     #[serde(default)]
     pub hospital_name: Option<String>,
     #[serde(default)]
     pub department_name: Option<String>,
     #[serde(default)]
     pub sop_footer: Option<String>,
-    #[serde(default)]
-    pub logo_s3_key: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_optional_nullable_string")]
+    pub logo_s3_key: Option<Option<String>>,
     #[serde(default)]
     pub auto_lock_minutes: Option<u32>,
     #[serde(default)]
@@ -621,13 +637,13 @@ async fn get_lab_settings(
     let mut tx = TenantTx::begin(&state.db, &ctx).await?;
     let tenant_id = tx.tenant_id();
 
-    let resp = fetch_lab_settings(&mut tx, tenant_id).await?;
+    let resp = fetch_lab_settings(&state, &mut tx, tenant_id).await?;
     tx.commit().await?;
 
     Ok(ApiResponse::ok(resp))
 }
 
-/// `PATCH /api/v1/system-admin/lab-settings` — Cập nhật tên Lab, chân trang SOP, bảo mật
+/// `PATCH /api/v1/system-admin/lab-settings` — Cập nhật tên cơ quan, tên Lab, chân trang SOP, bảo mật
 /// (`auto_lock_minutes`, `require_2fa`, `quiet_hours`), và `logo_s3_key` (bắt buộc đúng prefix `{tenant_id}/`).
 async fn update_lab_settings(
     State(state): State<AppState>,
@@ -653,27 +669,88 @@ async fn update_lab_settings(
     let mut tx = TenantTx::begin(&state.db, &ctx).await?;
     let tenant_id = tx.tenant_id();
 
-    if let Some(ref key) = req.logo_s3_key {
-        validate_logo_s3_key(tenant_id, key)?;
-    }
+    // Chuẩn hóa và kiểm định `logo_s3_key` (chặn chéo Lab, staging, path traversal, SVG/non-image)
+    let normalized_logo_update: Option<Option<String>> = match req.logo_s3_key {
+        None => None,
+        Some(None) => Some(None),
+        Some(Some(raw)) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                Some(None)
+            } else {
+                validate_logo_s3_key(tenant_id, trimmed)?;
+                // Bắt buộc logo đã đi qua quy trình 2 bước `presign -> commit` của đúng Lab (`MOD-017`, `LAB_LOGO`),
+                // chặn gắn đường dẫn tùy ý chưa xác minh SHA-256 hoặc kéo tệp bằng chứng từ phân hệ khác.
+                let ev_row: Option<(String, String, String, Option<String>, i64)> = sqlx::query_as(
+                    r#"
+                    SELECT status, mime_type, owner_module, slot_code, file_size_bytes
+                    FROM public.evidence_files
+                    WHERE tenant_id = $1 AND s3_key = $2
+                    "#,
+                )
+                .bind(tenant_id)
+                .bind(trimmed)
+                .fetch_optional(tx.tx_mut().as_mut())
+                .await
+                .map_err(|_| ApiError::database_unavailable())?;
 
-    let (current_name, current_settings): (String, serde_json::Value) = sqlx::query_as(
-        r#"
-        SELECT name, settings_json
-        FROM public.tenants
-        WHERE id = $1 AND deleted_at IS NULL
-        FOR UPDATE
-        "#,
-    )
-    .bind(tenant_id)
-    .fetch_optional(tx.tx_mut().as_mut())
-    .await
-    .map_err(|_| ApiError::database_unavailable())?
-    .ok_or_else(|| ApiError::not_found("Không tìm thấy phòng xét nghiệm."))?;
+                let Some((ev_status, ev_mime, ev_module, ev_slot, ev_size_bytes)) = ev_row else {
+                    return Err(ApiError::validation(
+                        "Tệp logo chưa tồn tại trong Kho bằng chứng đã xác nhận của Lab. Vui lòng tải lên qua quy trình presign/commit.",
+                    ));
+                };
+                if ev_status != "COMMITTED" {
+                    return Err(ApiError::validation(
+                        "Tệp logo chưa hoàn tất xác nhận toàn vẹn SHA-256 (COMMITTED).",
+                    ));
+                }
+                if ev_module != "MOD-017"
+                    || !ev_slot
+                        .as_deref()
+                        .is_some_and(|s| s.eq_ignore_ascii_case("LAB_LOGO"))
+                {
+                    return Err(ApiError::validation(
+                        "Tệp được chọn không phải là ảnh Logo cơ quan thuộc phân hệ MOD-017 (slot_code = LAB_LOGO).",
+                    ));
+                }
+                if !vietqora_storage::is_allowed_logo_mime(&ev_mime) {
+                    return Err(ApiError::validation(
+                        "Logo cơ quan chỉ hỗ trợ ảnh PNG, JPEG hoặc WebP.",
+                    ));
+                }
+                if ev_size_bytes <= 0
+                    || (ev_size_bytes as u64) > vietqora_storage::MAX_LOGO_FILE_SIZE_BYTES
+                {
+                    return Err(ApiError::validation(
+                        "Dung lượng logo cơ quan vượt quá giới hạn tối đa 2 MB.",
+                    ));
+                }
+                Some(Some(trimmed.to_owned()))
+            }
+        }
+    };
+
+    type CurrentSettingsRow = (String, Option<String>, Option<String>, serde_json::Value);
+    let (current_name, current_org_name, current_logo_key, current_settings): CurrentSettingsRow =
+        sqlx::query_as(
+            r#"
+            SELECT name, organization_name, logo_s3_key, settings_json
+            FROM public.tenants
+            WHERE id = $1 AND deleted_at IS NULL
+            FOR UPDATE
+            "#,
+        )
+        .bind(tenant_id)
+        .fetch_optional(tx.tx_mut().as_mut())
+        .await
+        .map_err(|_| ApiError::database_unavailable())?
+        .ok_or_else(|| ApiError::not_found("Không tìm thấy phòng xét nghiệm."))?;
 
     let before_snapshot = serde_json::json!({
         "tenant_id": tenant_id,
         "name": current_name,
+        "organization_name": current_org_name,
+        "logo_s3_key": current_logo_key,
         "settings_json": current_settings,
     });
 
@@ -687,10 +764,25 @@ async fn update_lab_settings(
         _ => serde_json::Map::new(),
     };
 
-    if let Some(v) = req.hospital_name {
-        let clean = validate_human_name(&v, "Tên bệnh viện", 0, 200)?;
-        settings_map.insert("hospital_name".to_owned(), serde_json::Value::String(clean));
-    }
+    // Đồng bộ `organization_name` (cột chuẩn hóa) với `settings_json.hospital_name` (tương thích ngược)
+    let incoming_org = req.organization_name.or(req.hospital_name);
+    let new_org_name = match incoming_org {
+        Some(v) => {
+            let clean = validate_human_name(&v, "Tên cơ quan / Bệnh viện", 0, 200)?;
+            if clean.is_empty() {
+                settings_map.remove("hospital_name");
+                None
+            } else {
+                settings_map.insert(
+                    "hospital_name".to_owned(),
+                    serde_json::Value::String(clean.clone()),
+                );
+                Some(clean)
+            }
+        }
+        None => current_org_name,
+    };
+
     if let Some(v) = req.department_name {
         let clean = validate_human_name(&v, "Tên khoa", 0, 200)?;
         settings_map.insert("department_name".to_owned(), serde_json::Value::String(clean));
@@ -699,12 +791,22 @@ async fn update_lab_settings(
         let clean = validate_human_name(&v, "Chân trang biểu mẫu SOP", 0, 300)?;
         settings_map.insert("sop_footer".to_owned(), serde_json::Value::String(clean));
     }
-    if let Some(v) = req.logo_s3_key {
-        settings_map.insert(
-            "logo_s3_key".to_owned(),
-            serde_json::Value::String(v.trim().to_owned()),
-        );
-    }
+
+    let new_logo_key = match normalized_logo_update {
+        Some(Some(key)) => {
+            settings_map.insert(
+                "logo_s3_key".to_owned(),
+                serde_json::Value::String(key.clone()),
+            );
+            Some(key)
+        }
+        Some(None) => {
+            settings_map.remove("logo_s3_key");
+            None
+        }
+        None => current_logo_key,
+    };
+
     if let Some(mins) = req.auto_lock_minutes {
         settings_map.insert("auto_lock_minutes".to_owned(), serde_json::json!(mins));
     }
@@ -721,16 +823,25 @@ async fn update_lab_settings(
     sqlx::query(
         r#"
         UPDATE public.tenants
-        SET name = $2, settings_json = $3
+        SET name = $2, organization_name = $3, logo_s3_key = $4, settings_json = $5
         WHERE id = $1
         "#,
     )
     .bind(tenant_id)
     .bind(&new_name)
+    .bind(&new_org_name)
+    .bind(&new_logo_key)
     .bind(&new_settings)
     .execute(tx.tx_mut().as_mut())
     .await
     .map_err(|e| {
+        if let sqlx::Error::Database(db_err) = &e
+            && matches!(db_err.code().as_deref(), Some("23514" | "22021"))
+        {
+            return ApiError::validation(
+                "Dữ liệu cấu hình Lab không hợp lệ theo ràng buộc toàn vẹn cơ sở dữ liệu.",
+            );
+        }
         tracing::error!(error = %e, "update_lab_settings: lỗi cập nhật public.tenants");
         ApiError::database_unavailable()
     })?;
@@ -743,6 +854,8 @@ async fn update_lab_settings(
         after_json: Some(serde_json::json!({
             "tenant_id": tenant_id,
             "name": new_name,
+            "organization_name": new_org_name,
+            "logo_s3_key": new_logo_key,
             "settings_json": new_settings,
         })),
         reason: None,
@@ -751,13 +864,14 @@ async fn update_lab_settings(
     };
     append_audit_log(&mut tx, &audit_entry).await?;
 
-    let resp = fetch_lab_settings(&mut tx, tenant_id).await?;
+    let resp = fetch_lab_settings(&state, &mut tx, tenant_id).await?;
     tx.commit().await?;
 
     Ok(ApiResponse::ok(resp))
 }
 
 async fn fetch_lab_settings(
+    state: &AppState,
     tx: &mut TenantTx<'_>,
     tenant_id: Uuid,
 ) -> Result<LabSettingsResponse, ApiError> {
@@ -765,6 +879,8 @@ async fn fetch_lab_settings(
         Uuid,
         String,
         String,
+        Option<String>,
+        Option<String>,
         String,
         String,
         Option<DateTime<Utc>>,
@@ -777,7 +893,7 @@ async fn fetch_lab_settings(
 
     let r: Row = sqlx::query_as(
         r#"
-        SELECT id, code, name, status, plan_code, expires_at,
+        SELECT id, code, name, organization_name, logo_s3_key, status, plan_code, expires_at,
                max_users, storage_quota_gb, enabled_modules, settings_json, updated_at
         FROM public.tenants
         WHERE id = $1 AND deleted_at IS NULL
@@ -789,21 +905,95 @@ async fn fetch_lab_settings(
     .map_err(|_| ApiError::database_unavailable())?
     .ok_or_else(|| ApiError::not_found("Không tìm thấy phòng xét nghiệm."))?;
 
-    let status = LabStatus::from_code(&r.3).unwrap_or(LabStatus::Pending);
+    let status = LabStatus::from_code(&r.5).unwrap_or(LabStatus::Pending);
+    let organization_name = resolve_organization_name(r.3, &r.11);
+    let logo_s3_key = resolve_logo_s3_key(r.4, &r.11);
+    let logo_url = build_safe_logo_url(state, r.0, logo_s3_key.as_deref());
+
     Ok(LabSettingsResponse {
         id: r.0,
         code: r.1,
         name: r.2,
+        organization_name,
+        logo_s3_key,
+        logo_url,
         status,
         lab_code: status.lab_code(),
-        plan_code: r.4,
-        expires_at: r.5,
-        max_users: r.6,
-        storage_quota_gb: r.7,
-        enabled_modules: r.8,
-        settings_json: r.9,
-        updated_at: r.10,
+        plan_code: r.6,
+        expires_at: r.7,
+        max_users: r.8,
+        storage_quota_gb: r.9,
+        enabled_modules: r.10,
+        settings_json: r.11,
+        updated_at: r.12,
     })
+}
+
+pub(crate) fn resolve_organization_name(
+    column_val: Option<String>,
+    settings_json: &serde_json::Value,
+) -> Option<String> {
+    if let Some(val) = column_val {
+        let trimmed = val.trim();
+        if !trimmed.is_empty() {
+            return Some(trimmed.to_owned());
+        }
+    }
+    settings_json
+        .get("hospital_name")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+}
+
+pub(crate) fn resolve_logo_s3_key(
+    column_val: Option<String>,
+    settings_json: &serde_json::Value,
+) -> Option<String> {
+    if let Some(val) = column_val {
+        let trimmed = val.trim();
+        if !trimmed.is_empty() {
+            return Some(trimmed.to_owned());
+        }
+    }
+    settings_json
+        .get("logo_s3_key")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+}
+
+/// Sinh Presigned GET URL ngắn hạn cho ảnh logo cơ quan của Lab.
+/// - Cưỡng chế kiểm định prefix `{tenant_id}/`, chặn staging/traversal/SVG trước khi ký.
+/// - Nếu Storage chưa cấu hình hoặc tạm không khả dụng, chỉ ghi `warn` và trả `None` để không bao giờ làm hỏng `/api/v1/me`.
+pub(crate) fn build_safe_logo_url(
+    state: &AppState,
+    tenant_id: Uuid,
+    logo_s3_key: Option<&str>,
+) -> Option<String> {
+    let key = logo_s3_key.map(str::trim).filter(|s| !s.is_empty())?;
+    if let Err(err) = vietqora_storage::validate_tenant_logo_s3_key(tenant_id, key) {
+        tracing::warn!(
+            %tenant_id,
+            error = %err,
+            "Bỏ qua ký logo_url do logo_s3_key không vượt qua kiểm định an toàn"
+        );
+        return None;
+    }
+    let storage = state.storage.as_ref()?;
+    match storage.presign_inline_get(key, vietqora_storage::DEFAULT_LOGO_GET_TTL_SECS) {
+        Ok((url, _)) => Some(url),
+        Err(err) => {
+            tracing::warn!(
+                %tenant_id,
+                error = %err,
+                "Không thể ký Presigned GET URL cho logo cơ quan; trả logo_url = null để giữ ổn định /me"
+            );
+            None
+        }
+    }
 }
 
 async fn ensure_under_max_users(
@@ -886,9 +1076,9 @@ fn validate_logo_s3_key(tenant_id: Uuid, raw: &str) -> Result<(), ApiError> {
     if key.is_empty() {
         return Ok(());
     }
-    if key.len() > 512 || vietqora_storage::validate_tenant_s3_key(tenant_id, key).is_err() {
+    if vietqora_storage::validate_tenant_logo_s3_key(tenant_id, key).is_err() {
         return Err(ApiError::validation(
-            "Đường dẫn `logo_s3_key` không hợp lệ (bắt buộc thuộc tiền tố `{tenant_id}/...` và không chứa ký tự đi ngược thư mục).",
+            "Đường dẫn `logo_s3_key` không hợp lệ (bắt buộc thuộc `{tenant_id}/...`, không trỏ tới `_staging/` và chỉ chấp nhận ảnh PNG/JPEG/WebP).",
         ));
     }
     Ok(())

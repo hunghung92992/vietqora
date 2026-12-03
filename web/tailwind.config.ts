@@ -67,6 +67,10 @@ const config: Config = {
           DEFAULT: "hsl(var(--warning))",
           foreground: "hsl(var(--warning-foreground))",
         },
+        super: {
+          DEFAULT: "hsl(var(--super))",
+          foreground: "hsl(var(--super-foreground))",
+        },
       },
       borderRadius: {
         lg: "var(--radius)",

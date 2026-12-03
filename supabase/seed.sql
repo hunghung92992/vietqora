@@ -56,16 +56,16 @@ begin
   -- 1) Tạo 3 tenant: Platform SYSTEM + 2 Lab ACTIVE độc lập (LAB-A, LAB-B)
   -- ---------------------------------------------------------------------------
   insert into public.tenants (
-    id, code, name, status, plan_code, max_users, storage_quota_gb,
+    id, code, name, organization_name, status, plan_code, max_users, storage_quota_gb,
     settings_json, owner_user_id, approved_by, approved_at
   )
   values
-    (v_tenant_sys, 'SYSTEM', 'VietQora Platform Administration', 'ACTIVE', 'PERPETUAL', 100, 500,
+    (v_tenant_sys, 'SYSTEM', 'VietQora Platform Administration', null, 'ACTIVE', 'PERPETUAL', 100, 500,
       '{"auto_lock_minutes":30,"require_2fa":false}'::jsonb, v_super_id, v_super_id, now()),
-    (v_tenant_a,   'LAB-A',  'Khoa Xet nghiem - BV Da khoa A',   'ACTIVE', 'PRO_1Y',    50,  100,
-      '{"auto_lock_minutes":30,"sop_footer":"XN.QTQL — Lab A"}'::jsonb, v_admin_a, v_super_id, now()),
-    (v_tenant_b,   'LAB-B',  'Khoa Xet nghiem - BV Chuyen khoa B','ACTIVE', 'TRIAL_6M', 30,  50,
-      '{"auto_lock_minutes":30,"sop_footer":"XN.QTQL — Lab B"}'::jsonb, v_admin_b, v_super_id, now())
+    (v_tenant_a,   'LAB-A',  'Khoa Xét nghiệm', 'Bệnh viện Đa khoa A', 'ACTIVE', 'PRO_1Y', 50, 100,
+      '{"auto_lock_minutes":30,"hospital_name":"Bệnh viện Đa khoa A","department_name":"Khoa Xét nghiệm","sop_footer":"XN.QTQL — Lab A"}'::jsonb, v_admin_a, v_super_id, now()),
+    (v_tenant_b,   'LAB-B',  'Khoa Xét nghiệm', 'Bệnh viện Chuyên khoa B', 'ACTIVE', 'TRIAL_6M', 30, 50,
+      '{"auto_lock_minutes":30,"hospital_name":"Bệnh viện Chuyên khoa B","department_name":"Khoa Xét nghiệm","sop_footer":"XN.QTQL — Lab B"}'::jsonb, v_admin_b, v_super_id, now())
   on conflict (id) do nothing;
 
   -- ---------------------------------------------------------------------------

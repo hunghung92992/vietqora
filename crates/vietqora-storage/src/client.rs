@@ -12,9 +12,11 @@ use vietqora_domain::{ApiError, ErrorCode};
 use crate::config::{MAX_FILE_SIZE_BYTES, StorageConfig};
 use crate::presign::{
     PresignMethod, sign_copy_object_request, sign_presigned_get_attachment_url,
-    sign_presigned_put_url, sign_presigned_url,
+    sign_presigned_get_inline_image_url, sign_presigned_put_url, sign_presigned_url,
 };
-use crate::validation::{validate_file_size, validate_magic_bytes, validate_sha256_hex};
+use crate::validation::{
+    infer_safe_logo_mime_from_key, validate_file_size, validate_magic_bytes, validate_sha256_hex,
+};
 
 const MAGIC_BYTES_PEEK_LEN: usize = 64;
 const INTERNAL_S3_OP_TTL_SECS: u64 = 60;
@@ -97,6 +99,28 @@ impl StorageClient {
             Utc::now(),
         )?;
         Ok((url, ttl))
+    }
+
+    /// Sinh Presigned GET URL ngắn hạn phục vụ hiển thị inline ảnh đã qua kiểm định (logo PNG/JPEG/WebP),
+    /// ghim chặt `response-content-type` trong chữ ký SigV4 để ngăn XSS inline.
+    pub fn presign_inline_get(
+        &self,
+        s3_key: &str,
+        ttl_secs: u64,
+    ) -> Result<(String, u64), ApiError> {
+        let safe_mime = infer_safe_logo_mime_from_key(s3_key).ok_or_else(|| {
+            ApiError::validation(
+                "Chỉ cho phép ký inline GET URL cho ảnh PNG, JPEG hoặc WebP an toàn.",
+            )
+        })?;
+        let url = sign_presigned_get_inline_image_url(
+            &self.config,
+            s3_key,
+            safe_mime,
+            ttl_secs,
+            Utc::now(),
+        )?;
+        Ok((url, ttl_secs))
     }
 
     /// Kiểm tra sự tồn tại, `Content-Length` và `Content-Type` của đối tượng trên S3 bằng `HEAD`.

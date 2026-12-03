@@ -25,9 +25,10 @@ use vietqora_domain::{
     RoleCode, TenantContext,
 };
 use vietqora_storage::{
-    CommitUploadRequest, CommitUploadResponse, DownloadUrlResponse, PresignUploadRequest,
-    PresignUploadResponse, StorageClient, build_staging_s3_key, build_tenant_s3_key,
-    validate_file_extension_for_mime, validate_file_size, validate_mime_type,
+    CommitUploadRequest, CommitUploadResponse, DownloadUrlResponse, MAX_FILE_SIZE_BYTES,
+    MAX_LOGO_FILE_SIZE_BYTES, ObjectHead, PresignUploadRequest, PresignUploadResponse,
+    StorageClient, build_staging_s3_key, build_tenant_s3_key, build_verifying_s3_key,
+    is_allowed_logo_mime, validate_file_extension_for_mime, validate_file_size, validate_mime_type,
     validate_owner_module, validate_sha256_hex, validate_tenant_s3_key,
 };
 
@@ -41,6 +42,30 @@ use crate::state::AppState;
 const BYTES_PER_GIB: u128 = 1024 * 1024 * 1024;
 const MAX_SLOT_CODE_LEN: usize = 64;
 const PENDING_UPLOAD_MAX_AGE_MINS: i64 = 15;
+const LAB_LOGO_SLOT_CODE: &str = "LAB_LOGO";
+
+fn validate_lab_logo_upload_constraints(
+    owner_module: &str,
+    slot_code: Option<&str>,
+    mime_type: &str,
+    file_size_bytes: u64,
+) -> Result<(), ApiError> {
+    if owner_module == "MOD-017"
+        && slot_code.is_some_and(|s| s.eq_ignore_ascii_case(LAB_LOGO_SLOT_CODE))
+    {
+        if !is_allowed_logo_mime(mime_type) {
+            return Err(ApiError::validation(
+                "Logo cơ quan chỉ hỗ trợ ảnh PNG, JPEG hoặc WebP (tuyệt đối không chấp nhận SVG/HTML).",
+            ));
+        }
+        if file_size_bytes > MAX_LOGO_FILE_SIZE_BYTES {
+            return Err(ApiError::validation(
+                "Dung lượng logo cơ quan không được vượt quá 2 MB.",
+            ));
+        }
+    }
+    Ok(())
+}
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -229,6 +254,12 @@ async fn presign_upload(
     validate_file_size(req.file_size_bytes)?;
     validate_mime_type(&req.mime_type, &owner_module)?;
     let normalized_mime = req.mime_type.trim().to_ascii_lowercase();
+    validate_lab_logo_upload_constraints(
+        &owner_module,
+        slot_code.as_deref(),
+        &normalized_mime,
+        req.file_size_bytes,
+    )?;
     validate_file_extension_for_mime(&req.file_name, &normalized_mime)?;
     let normalized_sha256 = validate_sha256_hex(&req.client_sha256)?;
 
@@ -400,20 +431,23 @@ async fn claim_and_delete_pending_row(
 }
 
 /// Bước 3 nguyên tử: khóa `evidence_files FOR UPDATE` kiểm `PENDING_UPLOAD` trước,
-/// sau đó mới khóa `tenants FOR UPDATE` kiểm quota, chốt `COMMITTED` và ghi `audit_logs`.
+/// sau đó khóa `tenants FOR UPDATE` kiểm quota, thăng hạng từ `verifying_key` nội bộ sang key đích
+/// bất biến (chống race double-commit ghi đè tệp đã COMMITTED), chốt `COMMITTED` và ghi `audit_logs`.
 async fn finalize_commit_tx(
     state: &AppState,
+    storage: &StorageClient,
     ctx: &TenantContext,
     pending: &PendingFileRecord,
+    verifying_key: &str,
     verified_sha256: &str,
     ip_addr: Option<String>,
-) -> Result<(), (ApiError, bool)> {
+) -> Result<(), (ApiError, bool, bool)> {
     let mut tx = TenantTx::begin(&state.db, ctx)
         .await
-        .map_err(|e| (e, false))?;
+        .map_err(|e| (e, false, false))?;
     let tenant_id = tx.tenant_id();
 
-    // 1. Khóa dòng `evidence_files` TRƯỚC khi kiểm quota để chặn tuyệt đối race double-commit xóa nhầm tệp
+    // 1. Khóa dòng `evidence_files` TRƯỚC khi kiểm quota & CopyObject để chặn tuyệt đối race double-commit
     let current_status: Option<(String,)> = sqlx::query_as(
         r#"
         SELECT status
@@ -428,7 +462,7 @@ async fn finalize_commit_tx(
     .await
     .map_err(|e| {
         tracing::error!(error = %e, %tenant_id, file_id = %pending.file_id, "finalize_commit_tx: lỗi khóa evidence_files");
-        (ApiError::database_unavailable(), false)
+        (ApiError::database_unavailable(), false, false)
     })?;
 
     match current_status.as_ref().map(|(s,)| s.as_str()) {
@@ -436,17 +470,23 @@ async fn finalize_commit_tx(
             return Err((
                 ApiError::not_found("Không tìm thấy phiên tải tệp bằng chứng trong phòng xét nghiệm."),
                 false,
+                false,
             ));
         }
         Some("COMMITTED") => {
             return Err((
                 ApiError::conflict("Tệp bằng chứng này đã được xác nhận trước đó."),
                 false,
+                false,
             ));
         }
         Some("PENDING_UPLOAD") => {}
         Some(_) => {
-            return Err((ApiError::conflict("Trạng thái tệp bằng chứng không hợp lệ."), false));
+            return Err((
+                ApiError::conflict("Trạng thái tệp bằng chứng không hợp lệ."),
+                false,
+                false,
+            ));
         }
     }
 
@@ -470,12 +510,19 @@ async fn finalize_commit_tx(
             .ok()
             .flatten();
             let claimed = deleted.is_some() && tx.commit().await.is_ok();
-            return Err((quota_err, claimed));
+            return Err((quota_err, claimed, false));
         }
-        return Err((quota_err, false));
+        return Err((quota_err, false, false));
     }
 
-    // 3. Chốt `COMMITTED` + ghi `audit_logs` trong cùng transaction
+    // 3. Thăng hạng từ `verifying_key` nội bộ (server-only, đã xác minh SHA-256 + magic bytes)
+    //    sang key đích bất biến TRONG khi đang giữ khóa `FOR UPDATE` trên `PENDING_UPLOAD`.
+    storage
+        .copy_object(verifying_key, &pending.s3_key, &pending.mime_type)
+        .await
+        .map_err(|e| (e, false, false))?;
+
+    // 4. Chốt `COMMITTED` + ghi `audit_logs` trong cùng transaction
     sqlx::query(
         r#"
         UPDATE public.evidence_files
@@ -490,7 +537,7 @@ async fn finalize_commit_tx(
     .await
     .map_err(|e| {
         tracing::error!(error = %e, %tenant_id, file_id = %pending.file_id, "finalize_commit_tx: lỗi UPDATE evidence_files");
-        (ApiError::database_unavailable(), false)
+        (ApiError::database_unavailable(), false, true)
     })?;
 
     let audit_entry = AuditRecordInput {
@@ -519,9 +566,9 @@ async fn finalize_commit_tx(
     };
     append_audit_log(&mut tx, &audit_entry)
         .await
-        .map_err(|e| (e, false))?;
+        .map_err(|e| (e, false, true))?;
 
-    tx.commit().await.map_err(|e| (e, false))?;
+    tx.commit().await.map_err(|e| (e, false, true))?;
     Ok(())
 }
 
@@ -553,6 +600,12 @@ async fn commit_upload(
     }
 
     require_module_upload_permission(&ctx, &pending.owner_module, pending.slot_code.as_deref())?;
+    validate_lab_logo_upload_constraints(
+        &pending.owner_module,
+        pending.slot_code.as_deref(),
+        &pending.mime_type,
+        pending.file_size_bytes,
+    )?;
     if pending.uploaded_by != ctx.user_id && !ctx.role.is_lab_admin_or_super() {
         return Err(ApiError::forbidden());
     }
@@ -587,10 +640,61 @@ async fn commit_upload(
         ));
     }
 
-    // Xác minh staging object (HEAD + stream O(1) RAM: size, Content-Type, magic bytes, SHA-256)
+    // 1. Kiểm tra nhanh staging key tồn tại & dung lượng hợp lệ trước khi tạo bản chụp server-only `_verifying/`
+    match storage
+        .head_object(&pending.staging_key)
+        .await
+        .map_err(|e| e.into_api_error())?
+    {
+        ObjectHead::Missing => {
+            return Err(ApiError::file_integrity_mismatch(
+                "Tệp chưa tồn tại trên kho lưu trữ S3.",
+            ));
+        }
+        ObjectHead::Present {
+            content_length,
+            content_type,
+        } => {
+            if let Some(actual_len) = content_length
+                && (actual_len != pending.file_size_bytes || actual_len > MAX_FILE_SIZE_BYTES)
+            {
+                if claim_and_delete_pending_row(&state, &ctx, pending.file_id).await {
+                    let _ = storage.delete_object(&pending.staging_key).await;
+                }
+                return Err(ApiError::file_integrity_mismatch(
+                    "Dung lượng tệp thực tế trên S3 không khớp giá trị đã khai báo.",
+                ));
+            }
+            if let Some(actual_ct) = content_type
+                && actual_ct != pending.mime_type
+            {
+                if claim_and_delete_pending_row(&state, &ctx, pending.file_id).await {
+                    let _ = storage.delete_object(&pending.staging_key).await;
+                }
+                return Err(ApiError::file_integrity_mismatch(format!(
+                    "Content-Type thực tế trên S3 (`{actual_ct}`) không khớp `{}` đã khai báo.",
+                    pending.mime_type
+                )));
+            }
+        }
+    }
+
+    // 2. Chụp ảnh staging sang `_verifying/` (client không bao giờ có PUT URL vào prefix này -> triệt tiêu TOCTOU)
+    let verifying_key = build_verifying_s3_key(
+        ctx.tenant_id,
+        pending.file_id,
+        Uuid::new_v4(),
+        &pending.file_name,
+    )?;
+    validate_tenant_s3_key(ctx.tenant_id, &verifying_key)?;
+    storage
+        .copy_object(&pending.staging_key, &verifying_key, &pending.mime_type)
+        .await?;
+
+    // 3. Xác minh bản chụp `_verifying/` bất biến (stream O(1) RAM: size, Content-Type, magic bytes, SHA-256)
     let verified_sha256 = match storage
         .verify_uploaded_object(
-            &pending.staging_key,
+            &verifying_key,
             pending.file_size_bytes,
             &pending.mime_type,
             &pending.expected_sha256,
@@ -599,6 +703,7 @@ async fn commit_upload(
     {
         Ok(digest) => digest,
         Err(verify_err) => {
+            let _ = storage.delete_object(&verifying_key).await;
             // CHỈ xóa DB + staging S3 khi là sai lệch toàn vẹn xác định (không xóa khi lỗi 5xx/Missing)
             if verify_err.is_definitive_integrity_failure()
                 && claim_and_delete_pending_row(&state, &ctx, pending.file_id).await
@@ -609,17 +714,27 @@ async fn commit_upload(
         }
     };
 
-    // Thăng hạng từ staging key sang key đích bất biến mà client chưa từng nhận PUT URL
-    storage
-        .copy_object(&pending.staging_key, &pending.s3_key, &pending.mime_type)
-        .await?;
-
+    // 4. Khóa nguyên tử `evidence_files FOR UPDATE` -> kiểm quota -> CopyObject(_verifying -> final) -> chốt COMMITTED
     let ip_addr = extract_client_ip(&headers);
-    if let Err((err, should_cleanup_s3)) =
-        finalize_commit_tx(&state, &ctx, &pending, &verified_sha256, ip_addr).await
-    {
-        if should_cleanup_s3 {
+    let finalize_res = finalize_commit_tx(
+        &state,
+        storage,
+        &ctx,
+        &pending,
+        &verifying_key,
+        &verified_sha256,
+        ip_addr,
+    )
+    .await;
+
+    // Luôn dọn bản chụp `_verifying/` dù thành công hay thất bại
+    let _ = storage.delete_object(&verifying_key).await;
+
+    if let Err((err, should_cleanup_staging, should_cleanup_final)) = finalize_res {
+        if should_cleanup_staging {
             let _ = storage.delete_object(&pending.staging_key).await;
+        }
+        if should_cleanup_final {
             let _ = storage.delete_object(&pending.s3_key).await;
         }
         return Err(err);
