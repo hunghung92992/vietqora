@@ -12,11 +12,12 @@
 //! - Chống race condition double-commit (`FOR UPDATE` kiểm `PENDING_UPLOAD` trước khi kiểm quota),
 //!   chỉ xóa tệp staging khi xóa nguyên tử được bản ghi `PENDING_UPLOAD` (không bao giờ xóa tệp đã `COMMITTED`).
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
 use chrono::{DateTime, Duration, Utc};
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use vietqora_db::{TenantTx, append_audit_log};
@@ -69,9 +70,199 @@ fn validate_lab_logo_upload_constraints(
 
 pub fn router() -> Router<AppState> {
     Router::new()
+        .route("/api/v1/files", get(list_committed_files))
         .route("/api/v1/files/presign", post(presign_upload))
         .route("/api/v1/files/commit", post(commit_upload))
         .route("/api/v1/files/{id}/download-url", get(get_download_url))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ListEvidenceFilesQuery {
+    pub owner_module: String,
+    pub owner_id: Uuid,
+}
+
+#[derive(Debug, Serialize)]
+pub struct EvidenceFileSummary {
+    pub id: Uuid,
+    pub owner_module: String,
+    pub owner_id: Uuid,
+    pub slot_code: Option<String>,
+    pub file_name: String,
+    pub mime_type: String,
+    pub file_size_bytes: i64,
+    pub sha256: String,
+    pub uploaded_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct EvidenceFilesListResponse {
+    pub items: Vec<EvidenceFileSummary>,
+    pub total: usize,
+}
+
+/// `GET /api/v1/files?owner_module=MOD-014&owner_id=<uuid>` — Danh sách tệp bằng chứng đã `COMMITTED`
+/// thuộc đúng Lab hiện tại (`TenantTx` RLS), kiểm `enabled_modules` và khóa đọc `DOCUMENTS` chỉ cho bản `ACTIVE`
+/// với người dùng không có quyền biên tập tài liệu (`VIEWER`/Cấp 2).
+async fn list_committed_files(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<TenantContext>,
+    Query(query): Query<ListEvidenceFilesQuery>,
+) -> Result<ApiResponse<EvidenceFilesListResponse>, ApiError> {
+    ctx.ensure_user_active()?;
+    if ctx.role != RoleCode::SuperAdmin {
+        ctx.ensure_lab_active()?;
+    }
+
+    let owner_module = validate_owner_module(&query.owner_module)?;
+    let mut tx = TenantTx::begin(&state.db, &ctx).await?;
+    let tenant_id = tx.tenant_id();
+
+    ensure_module_enabled_for_read(&mut tx, tenant_id, &owner_module).await?;
+    ensure_document_read_access(&mut tx, &ctx, tenant_id, &owner_module, query.owner_id).await?;
+
+    type FileRow = (
+        Uuid,
+        String,
+        Uuid,
+        Option<String>,
+        String,
+        String,
+        i64,
+        String,
+        DateTime<Utc>,
+    );
+    let rows: Vec<FileRow> = sqlx::query_as(
+        r#"
+        SELECT id, owner_module, owner_id, slot_code, file_name, mime_type,
+               file_size_bytes, sha256, uploaded_at
+        FROM public.evidence_files
+        WHERE tenant_id = $1
+          AND owner_module = $2
+          AND owner_id = $3
+          AND status = 'COMMITTED'
+        ORDER BY uploaded_at DESC
+        LIMIT 200
+        "#,
+    )
+    .bind(tenant_id)
+    .bind(&owner_module)
+    .bind(query.owner_id)
+    .fetch_all(tx.tx_mut().as_mut())
+    .await
+    .map_err(|e| {
+        tracing::error!(error = %e, %tenant_id, "list_committed_files: lỗi đọc evidence_files");
+        ApiError::database_unavailable()
+    })?;
+
+    tx.commit().await?;
+
+    let items: Vec<EvidenceFileSummary> = rows
+        .into_iter()
+        .map(|r| EvidenceFileSummary {
+            id: r.0,
+            owner_module: r.1,
+            owner_id: r.2,
+            slot_code: r.3,
+            file_name: r.4,
+            mime_type: r.5,
+            file_size_bytes: r.6,
+            sha256: r.7,
+            uploaded_at: r.8,
+        })
+        .collect();
+    let total = items.len();
+
+    Ok(ApiResponse::ok(EvidenceFilesListResponse { items, total }))
+}
+
+async fn ensure_module_enabled_for_read(
+    tx: &mut TenantTx<'_>,
+    tenant_id: Uuid,
+    owner_module: &str,
+) -> Result<(), ApiError> {
+    let enabled_modules: Option<Vec<String>> = sqlx::query_scalar(
+        "SELECT enabled_modules FROM public.tenants WHERE id = $1 AND deleted_at IS NULL",
+    )
+    .bind(tenant_id)
+    .fetch_optional(tx.tx_mut().as_mut())
+    .await
+    .map_err(|e| {
+        tracing::error!(error = %e, %tenant_id, "ensure_module_enabled_for_read: lỗi đọc tenants");
+        ApiError::database_unavailable()
+    })?;
+
+    let Some(mods) = enabled_modules else {
+        return Err(ApiError::not_found("Không tìm thấy phòng xét nghiệm."));
+    };
+    if !module_is_enabled_for_tenant(&mods, owner_module) {
+        return Err(ApiError::forbidden());
+    }
+    Ok(())
+}
+
+async fn ensure_document_read_access(
+    tx: &mut TenantTx<'_>,
+    ctx: &TenantContext,
+    tenant_id: Uuid,
+    owner_module: &str,
+    owner_id: Uuid,
+) -> Result<(), ApiError> {
+    if owner_module == "DOCUMENTS" && !ctx.can_edit_documents() {
+        let is_active_doc: bool = sqlx::query_scalar(
+            r#"
+            SELECT EXISTS (
+                SELECT 1 FROM public.sop_documents
+                WHERE tenant_id = $1 AND id = $2 AND status = 'ACTIVE'
+            )
+            "#,
+        )
+        .bind(tenant_id)
+        .bind(owner_id)
+        .fetch_one(tx.tx_mut().as_mut())
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, %tenant_id, %owner_id, "ensure_document_read_access: lỗi kiểm sop_documents");
+            ApiError::database_unavailable()
+        })?;
+        if !is_active_doc {
+            return Err(ApiError::forbidden());
+        }
+    }
+    Ok(())
+}
+
+async fn ensure_owner_exists_for_upload(
+    tx: &mut TenantTx<'_>,
+    tenant_id: Uuid,
+    owner_module: &str,
+    owner_id: Uuid,
+) -> Result<(), ApiError> {
+    if owner_module == "MOD-014" {
+        let exists: bool = sqlx::query_scalar(
+            r#"
+            SELECT (
+                EXISTS (SELECT 1 FROM public.equipment WHERE tenant_id = $1 AND id = $2 AND NOT is_deleted)
+                OR EXISTS (SELECT 1 FROM public.equipment_maintenance_logs WHERE tenant_id = $1 AND id = $2)
+                OR EXISTS (SELECT 1 FROM public.inventory_lots WHERE tenant_id = $1 AND id = $2)
+            )
+            "#,
+        )
+        .bind(tenant_id)
+        .bind(owner_id)
+        .fetch_one(tx.tx_mut().as_mut())
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, %tenant_id, %owner_id, "ensure_owner_exists_for_upload: lỗi kiểm MOD-014 owner");
+            ApiError::database_unavailable()
+        })?;
+        if !exists {
+            return Err(ApiError::not_found(
+                "Không tìm thấy thiết bị, nhật ký bảo trì hoặc lô kho tương ứng trong phòng xét nghiệm.",
+            ));
+        }
+    }
+    Ok(())
 }
 
 struct PendingFileRecord {
@@ -153,7 +344,7 @@ fn validate_slot_code(raw: Option<&str>) -> Result<Option<String>, ApiError> {
     Ok(Some(s.to_owned()))
 }
 
-fn module_is_enabled_for_tenant(enabled_modules: &[String], owner_module: &str) -> bool {
+pub(crate) fn module_is_enabled_for_tenant(enabled_modules: &[String], owner_module: &str) -> bool {
     if enabled_modules.iter().any(|m| m.eq_ignore_ascii_case(owner_module)) {
         return true;
     }
@@ -290,6 +481,7 @@ async fn presign_upload(
         Some(&owner_module),
     )
     .await?;
+    ensure_owner_exists_for_upload(&mut tx, tenant_id, &owner_module, req.owner_id).await?;
 
     sqlx::query(
         r#"
@@ -774,9 +966,9 @@ async fn get_download_url(
         let mut tx = TenantTx::begin(&state.db, &ctx).await?;
         let tenant_id = tx.tenant_id();
 
-        let row: (String, String, String) = sqlx::query_as(
+        let row: (String, String, String, String, Uuid) = sqlx::query_as(
             r#"
-            SELECT s3_key, file_name, status
+            SELECT s3_key, file_name, status, owner_module, owner_id
             FROM public.evidence_files
             WHERE id = $1 AND tenant_id = $2
             "#,
@@ -793,9 +985,11 @@ async fn get_download_url(
             ApiError::not_found("Không tìm thấy tệp bằng chứng trong phòng xét nghiệm.")
         })?;
 
+        ensure_module_enabled_for_read(&mut tx, tenant_id, &row.3).await?;
+        ensure_document_read_access(&mut tx, &ctx, tenant_id, &row.3, row.4).await?;
         validate_tenant_s3_key(tenant_id, &row.0)?;
         tx.commit().await?;
-        row
+        (row.0, row.1, row.2)
     };
 
     if status != "COMMITTED" {

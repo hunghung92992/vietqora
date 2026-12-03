@@ -6,25 +6,46 @@ import type {
   AuthenticatedLoginData,
   CommitUploadRequest,
   CommitUploadResponse,
+  CreateEquipmentRequest,
+  CreateInventoryItemRequest,
+  CreateInventoryLotRequest,
   CreateLabUserRequest,
+  CreateMaintenanceLogRequest,
+  CreateStockTransactionRequest,
+  CreateStockTransactionResponse,
   CreateSuperLabRequest,
   CreateSuperLabResponse,
+  DownloadUrlResponse,
+  EquipmentDto,
+  EquipmentListResponse,
   ErrorCode,
+  EvidenceFilesListResponse,
   ExitLabResponse,
   HealthResponse,
+  InventoryItemDto,
+  InventoryLotDto,
+  InventorySummaryDto,
   LabSettingsResponse,
   LabStatusSummary,
   LockStateResponse,
   LoginResponseData,
+  MaintenanceLogDto,
+  MaintenanceLogsListResponse,
   MeResponse,
   PresignUploadRequest,
   PresignUploadResponse,
+  PushToQcLotRequest,
+  PushToQcLotResponse,
   RegisterLabRequest,
   RegisterLabResponse,
   Setup2faResponse,
+  StockTransactionsListResponse,
   SuperLabItem,
   SuperLabsListResponse,
   SwitchLabResponse,
+  UpdateEquipmentRequest,
+  UpdateInventoryItemRequest,
+  UpdateInventoryLotRequest,
   UpdateLabSettingsRequest,
   UpdateLabStatusRequest,
   UpdateLabUserRequest,
@@ -558,6 +579,11 @@ export const apiClient = {
     }),
 
   // Storage 2-step upload (Presign -> Direct S3 PUT -> Commit SHA-256)
+  listCommittedFiles: (ownerModule: string, ownerId: string) =>
+    apiRequest<EvidenceFilesListResponse>(
+      `/files${toQuery({ owner_module: ownerModule, owner_id: ownerId })}`,
+    ),
+
   presignFileUpload: (body: PresignUploadRequest) =>
     apiRequest<PresignUploadResponse>("/files/presign", {
       method: "POST",
@@ -566,6 +592,155 @@ export const apiClient = {
 
   commitFileUpload: (body: CommitUploadRequest) =>
     apiRequest<CommitUploadResponse>("/files/commit", {
+      method: "POST",
+      body,
+    }),
+
+  getFileDownloadUrl: (fileId: string) =>
+    apiRequest<DownloadUrlResponse>(`/files/${encodeURIComponent(fileId)}/download-url`),
+
+  // MOD-014 — Thiết bị LIS & Nhật ký Bảo trì / Hiệu chuẩn / Downtime
+  listEquipment: (
+    params: { group_type?: string; status?: string; department?: string; q?: string } = {},
+  ) =>
+    apiRequest<EquipmentListResponse>(
+      `/equipment${toQuery({
+        group_type: params.group_type,
+        status: params.status,
+        department: params.department,
+        q: params.q,
+      })}`,
+    ),
+
+  createEquipment: (body: CreateEquipmentRequest) =>
+    apiRequest<EquipmentDto>("/equipment", {
+      method: "POST",
+      body,
+    }),
+
+  updateEquipment: (equipmentId: string, body: UpdateEquipmentRequest) =>
+    apiRequest<EquipmentDto>(`/equipment/${encodeURIComponent(equipmentId)}`, {
+      method: "PATCH",
+      body,
+    }),
+
+  listMaintenanceLogs: (equipmentId: string) =>
+    apiRequest<MaintenanceLogsListResponse>(
+      `/equipment/${encodeURIComponent(equipmentId)}/maintenance-logs`,
+    ),
+
+  createMaintenanceLog: (equipmentId: string, body: CreateMaintenanceLogRequest) =>
+    apiRequest<MaintenanceLogDto>(
+      `/equipment/${encodeURIComponent(equipmentId)}/maintenance-logs`,
+      {
+        method: "POST",
+        body,
+      },
+    ),
+
+  // MOD-014 — Kho Vật tư & Hóa chất FEFO 2429-BYT
+  getInventorySummary: () => apiRequest<InventorySummaryDto>("/inventory/summary"),
+
+  listInventoryItems: (
+    params: {
+      category?: string;
+      is_iqc_material?: boolean;
+      is_active?: boolean;
+      low_stock_only?: boolean;
+      q?: string;
+    } = {},
+  ) =>
+    apiRequest<InventoryItemDto[]>(
+      `/inventory/items${toQuery({
+        category: params.category,
+        is_iqc_material: params.is_iqc_material,
+        is_active: params.is_active,
+        low_stock_only: params.low_stock_only,
+        q: params.q,
+      })}`,
+    ),
+
+  createInventoryItem: (body: CreateInventoryItemRequest) =>
+    apiRequest<InventoryItemDto>("/inventory/items", {
+      method: "POST",
+      body,
+    }),
+
+  updateInventoryItem: (itemId: string, body: UpdateInventoryItemRequest) =>
+    apiRequest<InventoryItemDto>(`/inventory/items/${encodeURIComponent(itemId)}`, {
+      method: "PATCH",
+      body,
+    }),
+
+  listInventoryLots: (
+    params: {
+      item_id?: string;
+      qc_status?: string;
+      fefo_only?: boolean;
+      expiry_state?: string;
+      include_empty?: boolean;
+      q?: string;
+    } = {},
+  ) =>
+    apiRequest<InventoryLotDto[]>(
+      `/inventory/lots${toQuery({
+        item_id: params.item_id,
+        qc_status: params.qc_status,
+        fefo_only: params.fefo_only,
+        expiry_state: params.expiry_state,
+        include_empty: params.include_empty,
+        q: params.q,
+      })}`,
+    ),
+
+  createInventoryLot: (body: CreateInventoryLotRequest) =>
+    apiRequest<InventoryLotDto>("/inventory/lots", {
+      method: "POST",
+      body,
+    }),
+
+  updateInventoryLot: (lotId: string, body: UpdateInventoryLotRequest) =>
+    apiRequest<InventoryLotDto>(`/inventory/lots/${encodeURIComponent(lotId)}`, {
+      method: "PATCH",
+      body,
+    }),
+
+  pushLotToQcLot: (lotId: string, body: PushToQcLotRequest) =>
+    apiRequest<PushToQcLotResponse>(
+      `/inventory/lots/${encodeURIComponent(lotId)}/push-to-qc-lot`,
+      {
+        method: "POST",
+        body,
+      },
+    ),
+
+  listStockTransactions: (
+    params: {
+      lot_id?: string;
+      item_id?: string;
+      tx_type?: string;
+      from?: string;
+      to?: string;
+      sort?: "asc" | "desc";
+      page?: number;
+      per_page?: number;
+    } = {},
+  ) =>
+    apiRequest<StockTransactionsListResponse>(
+      `/inventory/transactions${toQuery({
+        lot_id: params.lot_id,
+        item_id: params.item_id,
+        tx_type: params.tx_type,
+        from: params.from,
+        to: params.to,
+        sort: params.sort,
+        page: params.page,
+        per_page: params.per_page,
+      })}`,
+    ),
+
+  createStockTransaction: (body: CreateStockTransactionRequest) =>
+    apiRequest<CreateStockTransactionResponse>("/inventory/transactions", {
       method: "POST",
       body,
     }),

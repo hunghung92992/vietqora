@@ -571,3 +571,395 @@ export const LAB_STATUS_META: Record<
     description: "Phòng xét nghiệm đang bị tạm ngưng hoặc đã hết hạn gói thuê bao.",
   },
 };
+
+// =============================================================================
+// Storage — Evidence Files List & Download URL
+// =============================================================================
+
+export interface EvidenceFileSummary {
+  id: string;
+  owner_module: string;
+  owner_id: string;
+  slot_code: string | null;
+  file_name: string;
+  mime_type: string;
+  file_size_bytes: number;
+  sha256: string;
+  uploaded_at: string;
+}
+
+export interface EvidenceFilesListResponse {
+  items: EvidenceFileSummary[];
+  total: number;
+}
+
+export interface DownloadUrlResponse {
+  file_id: string;
+  download_url: string;
+  expires_in: number;
+}
+
+// =============================================================================
+// MOD-014 — Thiết bị LIS & Nhật ký Bảo trì / Hiệu chuẩn / Downtime
+// =============================================================================
+
+export type EquipmentGroupType =
+  | "MAIN_ANALYZER"
+  | "SUPPORT_EQUIPMENT"
+  | "MEASURING_TOOL"
+  | "IT_INFRA";
+
+export type DeviceStatus = "ACTIVE" | "MAINTENANCE" | "BROKEN" | "RETIRED";
+
+export type LisProtocol = "ASTM_1394" | "HL7_V2" | "RAW_ASCII" | "NONE";
+
+export type CalibrationStatus = "OK" | "DUE_SOON" | "OVERDUE" | "NONE";
+
+export type EquipmentConnectionConfig =
+  | { type: "NONE" }
+  | { type: "TCP_IP"; ip: string; port: number }
+  | {
+      type: "SERIAL";
+      port_name: string;
+      baud_rate: number;
+      data_bits: number;
+      parity: string;
+    }
+  | { type: "FILE"; path: string };
+
+export interface EquipmentDto {
+  id: string;
+  tenant_id: string;
+  code: string;
+  name: string;
+  department: string;
+  group_type: EquipmentGroupType;
+  model: string;
+  serial_number: string | null;
+  protocol: LisProtocol;
+  connection_config: EquipmentConnectionConfig;
+  lis_driver_profile: Record<string, unknown> | null;
+  maintenance_interval_days: number;
+  last_maintenance_date: string | null;
+  next_calibration_date: string | null;
+  status: DeviceStatus;
+  calibration_status: CalibrationStatus;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface EquipmentSummaryCounts {
+  total: number;
+  active: number;
+  maintenance: number;
+  broken: number;
+  retired: number;
+  calibration_due_soon: number;
+  calibration_overdue: number;
+}
+
+export interface EquipmentListResponse {
+  items: EquipmentDto[];
+  summary: EquipmentSummaryCounts;
+}
+
+export interface CreateEquipmentRequest {
+  code: string;
+  name: string;
+  department?: string;
+  group_type: EquipmentGroupType;
+  model: string;
+  serial_number?: string | null;
+  protocol: LisProtocol;
+  connection_config: EquipmentConnectionConfig;
+  maintenance_interval_days?: number;
+  last_maintenance_date?: string | null;
+  next_calibration_date?: string | null;
+  status?: DeviceStatus;
+}
+
+export interface UpdateEquipmentRequest {
+  name?: string;
+  department?: string;
+  group_type?: EquipmentGroupType;
+  model?: string;
+  serial_number?: string | null;
+  protocol?: LisProtocol;
+  connection_config?: EquipmentConnectionConfig;
+  maintenance_interval_days?: number;
+  last_maintenance_date?: string | null;
+  next_calibration_date?: string | null;
+  status?: DeviceStatus;
+}
+
+export type MaintenanceLogType = "MAINTENANCE" | "CALIBRATION" | "REPAIR";
+
+export interface EquipmentEvidenceFileDto {
+  id: string;
+  file_name: string;
+  mime_type: string;
+  file_size_bytes: number;
+  slot_code: string | null;
+  sha256: string;
+  uploaded_at: string;
+}
+
+export interface MaintenanceLogDto {
+  id: string;
+  tenant_id: string;
+  equipment_id: string;
+  log_type: MaintenanceLogType;
+  reported_at: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+  downtime_minutes: number | null;
+  /** Chỉ có trong JSON khi tài khoản có cờ VIEW_INVENTORY_FINANCIAL (không phải VIEWER). */
+  cost_amount?: number;
+  performed_by: string | null;
+  notes: string | null;
+  created_by: string | null;
+  created_at: string;
+  evidence_files: EquipmentEvidenceFileDto[];
+}
+
+export interface MaintenanceLogsListResponse {
+  equipment_id: string;
+  items: MaintenanceLogDto[];
+  total: number;
+  total_downtime_minutes: number;
+}
+
+export interface CreateMaintenanceLogRequest {
+  log_type: MaintenanceLogType;
+  reported_at?: string | null;
+  started_at?: string | null;
+  completed_at?: string | null;
+  downtime_minutes?: number | null;
+  cost_amount?: number;
+  performed_by?: string | null;
+  notes?: string | null;
+  update_equipment_status?: DeviceStatus | null;
+  next_calibration_date?: string | null;
+}
+
+// =============================================================================
+// MOD-014 — Kho Vật tư & Hóa chất FEFO 2429-BYT
+// =============================================================================
+
+export type InventoryCategory =
+  | "REAGENT"
+  | "CALIBRATOR"
+  | "IQC_MATERIAL"
+  | "CONSUMABLE"
+  | "CHEMICAL"
+  | "OTHER";
+
+export type ExpiryWarnMode = "FIXED_DAYS" | "LIFESPAN_PCT";
+
+export type LotQcStatus = "PENDING_ACCEPTANCE" | "ACCEPTED" | "QUARANTINED";
+
+export type ExpiryStatus = "OK" | "EXPIRING_SOON" | "EXPIRED";
+
+export type StockTxType = "IMPORT" | "EXPORT" | "OPEN_VIAL" | "DISCARD" | "ADJUST";
+
+export interface InventorySummaryDto {
+  total_items: number;
+  active_items: number;
+  low_stock_items: number;
+  total_active_lots: number;
+  pending_acceptance_lots: number;
+  quarantined_lots: number;
+  expiring_soon_lots: number;
+  expired_lots: number;
+  financial_visible: boolean;
+  /** Chỉ có khi tài khoản có cờ VIEW_INVENTORY_FINANCIAL. */
+  total_stock_value?: number;
+}
+
+export interface InventoryItemDto {
+  id: string;
+  tenant_id: string;
+  sku_code: string;
+  name: string;
+  category: InventoryCategory;
+  unit: string;
+  min_stock_qty: number;
+  expiry_warn_mode: ExpiryWarnMode;
+  expiry_warn_value: number;
+  default_open_vial_days: number | null;
+  is_iqc_material: boolean;
+  is_active: boolean;
+  total_qty_on_hand: number;
+  usable_qty_on_hand: number;
+  active_lots_count: number;
+  pending_lots_count: number;
+  is_low_stock: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateInventoryItemRequest {
+  sku_code: string;
+  name: string;
+  category: InventoryCategory;
+  unit: string;
+  min_stock_qty: number;
+  expiry_warn_mode: ExpiryWarnMode;
+  expiry_warn_value: number;
+  default_open_vial_days?: number | null;
+  is_iqc_material: boolean;
+  is_active?: boolean;
+}
+
+export interface UpdateInventoryItemRequest {
+  sku_code?: string;
+  name?: string;
+  category?: InventoryCategory;
+  unit?: string;
+  min_stock_qty?: number;
+  expiry_warn_mode?: ExpiryWarnMode;
+  expiry_warn_value?: number;
+  default_open_vial_days?: number | null;
+  is_iqc_material?: boolean;
+  is_active?: boolean;
+}
+
+export interface LotEvidenceFileDto {
+  id: string;
+  file_name: string;
+  mime_type: string;
+  file_size_bytes: number;
+  sha256: string;
+  uploaded_at: string;
+}
+
+export interface PushedQcLotSummary {
+  id: string;
+  lot_number: string;
+  level: "L1" | "L2" | "L3";
+  department: string;
+  is_active: boolean;
+}
+
+export interface InventoryLotDto {
+  id: string;
+  tenant_id: string;
+  item_id: string;
+  sku_code: string;
+  item_name: string;
+  item_category: InventoryCategory;
+  item_unit: string;
+  is_iqc_material: boolean;
+  lot_number: string;
+  mfg_date: string | null;
+  expiry_date: string;
+  open_date: string | null;
+  open_vial_days: number | null;
+  open_expiry_date: string | null;
+  effective_expiry_date: string;
+  days_until_expiry: number;
+  expiry_status: ExpiryStatus;
+  qty_on_hand: number;
+  qc_status: LotQcStatus;
+  can_export: boolean;
+  fefo_rank: number | null;
+  validation_dossier_id: string | null;
+  /** Chỉ có khi tài khoản có cờ VIEW_INVENTORY_FINANCIAL. */
+  unit_price?: number;
+  /** Chỉ có khi tài khoản có cờ VIEW_INVENTORY_FINANCIAL. */
+  line_total_value?: number;
+  pushed_qc_lots: PushedQcLotSummary[];
+  evidence_files: LotEvidenceFileDto[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateInventoryLotRequest {
+  item_id: string;
+  lot_number: string;
+  mfg_date?: string | null;
+  expiry_date: string;
+  open_vial_days?: number | null;
+  initial_qty: number;
+  unit_price?: number;
+  qc_status?: LotQcStatus;
+  ref_code?: string | null;
+  reason?: string | null;
+}
+
+export interface UpdateInventoryLotRequest {
+  mfg_date?: string | null;
+  expiry_date?: string;
+  open_vial_days?: number | null;
+  unit_price?: number;
+  qc_status?: LotQcStatus;
+  reason?: string | null;
+}
+
+export interface PushToQcLotRequest {
+  level: "L1" | "L2" | "L3";
+  name?: string;
+  department: string;
+  manufacturer?: string;
+}
+
+export interface PushToQcLotResponse {
+  qc_lot_id: string;
+  inventory_lot_id: string;
+  lot_number: string;
+  name: string;
+  level: "L1" | "L2" | "L3";
+  department: string;
+  closed_expiry_date: string;
+  open_date: string | null;
+  open_expiry_date: string | null;
+}
+
+export interface StockTransactionDto {
+  id: string;
+  tenant_id: string;
+  lot_id: string;
+  lot_number: string;
+  item_id: string;
+  sku_code: string;
+  item_name: string;
+  item_unit: string;
+  tx_type: StockTxType;
+  qty_delta: number;
+  balance_after: number;
+  /** Chỉ có khi tài khoản có cờ VIEW_INVENTORY_FINANCIAL. */
+  unit_price_snapshot?: number;
+  /** Chỉ có khi tài khoản có cờ VIEW_INVENTORY_FINANCIAL. */
+  tx_total_value?: number;
+  ref_code: string | null;
+  actor_id: string;
+  actor_name: string;
+  actor_employee_code: string | null;
+  reason: string | null;
+  created_at: string;
+}
+
+export interface StockTransactionsListResponse {
+  items: StockTransactionDto[];
+  total: number;
+  page: number;
+  per_page: number;
+}
+
+export interface CreateStockTransactionRequest {
+  lot_id: string;
+  tx_type: StockTxType;
+  qty_delta: number;
+  unit_price_snapshot?: number;
+  open_vial_days_override?: number | null;
+  ref_code?: string | null;
+  reason?: string | null;
+}
+
+export interface CreateStockTransactionResponse {
+  transaction: StockTransactionDto;
+  lot_qty_on_hand: number;
+  lot_open_date: string | null;
+  lot_open_expiry_date: string | null;
+}

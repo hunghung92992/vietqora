@@ -28,6 +28,11 @@ const SystemAdminPage = lazy(() =>
 const AuditLogsPage = lazy(() =>
   import("@/pages/AuditLogsPage").then((m) => ({ default: m.AuditLogsPage })),
 );
+const EquipmentInventoryPage = lazy(() =>
+  import("@/pages/EquipmentInventoryPage").then((m) => ({
+    default: m.EquipmentInventoryPage,
+  })),
+);
 const ModulePlaceholderPage = lazy(() =>
   import("@/pages/ModulePlaceholderPage").then((m) => ({
     default: m.ModulePlaceholderPage,
@@ -80,18 +85,7 @@ export function App() {
                 <Route path="/audit-logs" element={<AuditLogsPage />} />
 
                 {/* Giai đoạn 2 — Thiết bị/Kho FEFO, Danh mục, IQC & Cầu nối LIS */}
-                <Route
-                  path="/equipment-inventory"
-                  element={
-                    <ModulePlaceholderPage
-                      moduleCode="MOD-014"
-                      phase="Giai đoạn 2 · Bước 2.1"
-                      title="Thiết bị LIS & Kho Vật tư Hóa chất FEFO"
-                      description="Quản lý 4 nhóm thiết bị, nhật ký bảo trì/hiệu chuẩn tính Downtime và kho FEFO 2429-BYT (ẩn đơn giá khi thiếu cờ VIEW_INVENTORY_FINANCIAL)."
-                      plannedEndpoint="/api/v1/equipment, /api/v1/inventory/lots"
-                    />
-                  }
-                />
+                <Route path="/equipment-inventory" element={<EquipmentInventoryPage />} />
                 <Route
                   path="/catalogs"
                   element={

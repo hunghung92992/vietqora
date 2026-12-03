@@ -11,7 +11,9 @@ use axum::routing::get;
 
 use vietqora_domain::{ApiError, ApiResponse};
 
-use crate::routes::{auth, files, mod017_admin, mod018_audit, super_labs};
+use crate::routes::{
+    auth, files, mod014_equipment, mod014_inventory, mod017_admin, mod018_audit, super_labs,
+};
 use crate::state::AppState;
 
 pub fn router() -> Router<AppState> {
@@ -19,6 +21,8 @@ pub fn router() -> Router<AppState> {
         .route("/api/v1/ping", get(ping))
         .merge(auth::protected_router())
         .merge(super_labs::router())
+        .merge(mod014_equipment::router())
+        .merge(mod014_inventory::router())
         .merge(mod017_admin::router())
         .merge(files::router())
         .merge(mod018_audit::router())

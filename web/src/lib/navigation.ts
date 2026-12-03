@@ -147,21 +147,20 @@ export const NAV_GROUPS: NavGroupDef[] = [
     items: [
       {
         to: "/equipment-inventory",
-        label: "Thiết bị LIS & Kho FEFO",
+        label: "Thiết Bị & Kho Vật Tư",
         moduleCode: "MOD-014",
         icon: Package,
-        phase: "GĐ 2",
       },
       {
         to: "/lis-bridge",
-        label: "Cầu nối Thiết bị LIS",
+        label: "Kết Nối Thiết Bị - LIS",
         moduleCode: "MOD-013",
         icon: Cable,
         phase: "GĐ 2",
       },
       {
         to: "/calendar",
-        label: "Lịch & Cảnh báo 6 nguồn",
+        label: "Lịch và Cảnh Báo",
         moduleCode: "MOD-015",
         icon: CalendarClock,
         phase: "GĐ 4",
@@ -181,7 +180,7 @@ export const NAV_GROUPS: NavGroupDef[] = [
       },
       {
         to: "/reports",
-        label: "Báo cáo BI Tổng hợp",
+        label: "Báo cáo & Phân Tích",
         moduleCode: "MOD-016",
         icon: BarChart3,
         phase: "GĐ 4",
@@ -195,7 +194,7 @@ export const NAV_GROUPS: NavGroupDef[] = [
       },
       {
         to: "/audit-logs",
-        label: "Nhật ký Kiểm toán",
+        label: "Nhật ký sử dụng",
         moduleCode: "MOD-018",
         icon: ShieldCheck,
         isVisible: (me) => canAccessAuditLogs(me),
@@ -208,7 +207,7 @@ export const NAV_GROUPS: NavGroupDef[] = [
     items: [
       {
         to: "/slides",
-        label: "Tiêu bản vi thể",
+        label: "Tiêu Bản Và Hình Ảnh",
         moduleCode: "MOD-005",
         icon: Microscope,
         phase: "GĐ 4",
@@ -222,14 +221,14 @@ export const NAV_GROUPS: NavGroupDef[] = [
       },
       {
         to: "/3d-simulation",
-        label: "Mô phỏng 3D WebGL",
+        label: "Mô Phỏng 3D & Video",
         moduleCode: "MOD-007",
         icon: Box,
         phase: "GĐ 4",
       },
       {
         to: "/regulations",
-        label: "Văn bản pháp quy",
+        label: "Văn bản Pháp Luật",
         moduleCode: "MOD-008",
         icon: Scale,
         phase: "GĐ 4",
