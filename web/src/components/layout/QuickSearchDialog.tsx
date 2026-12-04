@@ -15,12 +15,14 @@ interface QuickSearchDialogProps {
   open: boolean;
   onClose: () => void;
   groups: NavGroupDef[];
+  simplified?: boolean;
 }
 
 export function QuickSearchDialog({
   open,
   onClose,
   groups,
+  simplified = false,
 }: QuickSearchDialogProps) {
   const navigate = useNavigate();
   const inputRef = React.useRef<HTMLInputElement | null>(null);
@@ -99,7 +101,11 @@ export function QuickSearchDialog({
       open={open}
       onClose={onClose}
       title="Điều hướng nhanh (Ctrl+K)"
-      description="Tìm phân hệ theo tên tiếng Việt có dấu, không dấu hoặc mã MOD."
+      description={
+        simplified
+          ? "Tìm nhanh chức năng theo tên tiếng Việt có dấu hoặc không dấu."
+          : "Tìm phân hệ theo tên tiếng Việt có dấu, không dấu hoặc mã MOD."
+      }
       className="w-[min(92vw,34rem)]"
     >
       <div className="space-y-3">
@@ -119,7 +125,11 @@ export function QuickSearchDialog({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={handleKeyDown}
-            placeholder="Nhập tên phân hệ (vd: audit, quan tri, iqc, 2429)…"
+            placeholder={
+              simplified
+                ? "Nhập tên chức năng (vd: thiết bị, kho, xét nghiệm)…"
+                : "Nhập tên phân hệ (vd: audit, quan tri, iqc, 2429)…"
+            }
             aria-label="Tìm kiếm phân hệ"
             className="h-9 w-full rounded-md border border-input bg-card pl-9 pr-3 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
@@ -166,14 +176,16 @@ export function QuickSearchDialog({
                         {item.label}
                       </span>
                       <span className="block truncate text-[11px] text-muted-foreground">
-                        {item.groupLabel} · {item.to}
+                        {simplified ? item.groupLabel : `${item.groupLabel} · ${item.to}`}
                       </span>
                     </span>
                   </span>
                   <span className="flex shrink-0 items-center gap-1.5">
-                    <Badge variant="outline" className="font-mono text-[10px]">
-                      {item.moduleCode}
-                    </Badge>
+                    {!simplified ? (
+                      <Badge variant="outline" className="font-mono text-[10px]">
+                        {item.moduleCode}
+                      </Badge>
+                    ) : null}
                     {isSelected ? (
                       <CornerDownLeft
                         className="size-3.5 text-primary"

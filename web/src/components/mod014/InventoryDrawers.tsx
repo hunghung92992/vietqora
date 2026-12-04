@@ -1184,7 +1184,11 @@ export function StockTransactionDrawer({
         : defaultList[0]?.id ?? "";
     setLotId(validInitial);
     const selected = lots.find((l) => l.id === validInitial);
-    setOpenVialOverride(selected?.open_vial_days ? String(selected.open_vial_days) : "");
+    setOpenVialOverride(
+      selected && !selected.open_date && selected.open_vial_days
+        ? String(selected.open_vial_days)
+        : "",
+    );
     setQtyInput("1");
     setAdjustDirection("MINUS");
     setUnitPriceSnap("");
@@ -1223,7 +1227,9 @@ export function StockTransactionDrawer({
         tx_type: txType,
         qty_delta: qtyDelta,
         ...(parsedPrice !== undefined ? { unit_price_snapshot: parsedPrice } : {}),
-        ...(txType === "OPEN_VIAL" && openVialOverride.trim() !== ""
+        ...(txType === "OPEN_VIAL" &&
+        !selectedLot?.open_date &&
+        openVialOverride.trim() !== ""
           ? { open_vial_days_override: Number.parseInt(openVialOverride, 10) }
           : {}),
         ref_code: refCode.trim() || null,
@@ -1326,8 +1332,8 @@ export function StockTransactionDrawer({
             >
               <option value="EXPORT">Xuất kho FEFO (EXPORT)</option>
               <option value="OPEN_VIAL">Mở nắp lọ (OPEN_VIAL)</option>
-              <option value="IMPORT">Nhập bổ sung vào lô (IMPORT)</option>
-              <option value="DISCARD">Hủy hàng hỏng / hết hạn (DISCARD)</option>
+              {canApprove && <option value="IMPORT">Nhập bổ sung vào lô (IMPORT)</option>}
+              {canApprove && <option value="DISCARD">Hủy hàng hỏng / hết hạn (DISCARD)</option>}
               {canApprove && <option value="ADJUST">Điều chỉnh kiểm kê (ADJUST)</option>}
             </Select>
           </div>
@@ -1358,7 +1364,11 @@ export function StockTransactionDrawer({
               onChange={(e) => {
                 setLotId(e.target.value);
                 const found = lots.find((l) => l.id === e.target.value);
-                setOpenVialOverride(found?.open_vial_days ? String(found.open_vial_days) : "");
+                setOpenVialOverride(
+                  found && !found.open_date && found.open_vial_days
+                    ? String(found.open_vial_days)
+                    : "",
+                );
               }}
               required
             >
@@ -1460,18 +1470,34 @@ export function StockTransactionDrawer({
           </div>
 
           {txType === "OPEN_VIAL" && (
-            <div className="space-y-1">
-              <Label htmlFor="tx-open-days">Hạn dùng sau mở nắp (số ngày)</Label>
-              <Input
-                id="tx-open-days"
-                type="number"
-                min={1}
-                max={3650}
-                value={openVialOverride}
-                onChange={(e) => setOpenVialOverride(e.target.value)}
-                placeholder="VD: 14 ngày (tự tính ngày hết hạn mở nắp)"
-              />
-            </div>
+            selectedLot?.open_date ? (
+              <div className="space-y-1">
+                <Label>Hạn dùng sau mở nắp (đã chốt)</Label>
+                <p className="rounded-md border border-border bg-muted/30 px-2.5 py-2 text-xs text-muted-foreground tabular-nums">
+                  Đã mở nắp từ {formatDateVn(selectedLot.open_date)} · Hạn hiệu lực{" "}
+                  <strong className="font-semibold text-foreground">
+                    {formatDateVn(selectedLot.open_expiry_date)}
+                  </strong>
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-1">
+                <Label htmlFor="tx-open-days">Hạn dùng sau mở nắp (số ngày)</Label>
+                <Input
+                  id="tx-open-days"
+                  type="number"
+                  min={1}
+                  max={
+                    !canApprove && selectedLot?.open_vial_days
+                      ? selectedLot.open_vial_days
+                      : 3650
+                  }
+                  value={openVialOverride}
+                  onChange={(e) => setOpenVialOverride(e.target.value)}
+                  placeholder="VD: 14 ngày (tự tính ngày hết hạn mở nắp)"
+                />
+              </div>
+            )
           )}
 
           {showFinancial && txType === "IMPORT" && (

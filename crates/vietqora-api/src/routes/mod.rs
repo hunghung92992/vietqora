@@ -7,6 +7,8 @@ pub mod api_v1;
 pub mod auth;
 pub mod files;
 pub mod health;
+pub mod mod003_catalogs;
+pub mod mod003_lis_maps;
 pub mod mod014_equipment;
 pub mod mod014_inventory;
 pub mod mod017_admin;

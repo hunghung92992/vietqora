@@ -304,7 +304,7 @@ async fn inventory_fefo_acceptance_financial_guard_viewer_and_audit_chain() {
     let vwr_a = login_token(&app, "LABA-VWR").await;
     let adm_b = login_token(&app, "LABB-ADM").await;
     let tag = rand_tag();
-    let today = Utc::now().date_naive();
+    let today = (Utc::now() + Duration::hours(7)).date_naive();
 
     // 2.1 Tạo mặt hàng IQC Material
     let (st, item_res) = send_req(

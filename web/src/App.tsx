@@ -33,6 +33,11 @@ const EquipmentInventoryPage = lazy(() =>
     default: m.EquipmentInventoryPage,
   })),
 );
+const CatalogsPage = lazy(() =>
+  import("@/pages/CatalogsPage").then((m) => ({
+    default: m.CatalogsPage,
+  })),
+);
 const ModulePlaceholderPage = lazy(() =>
   import("@/pages/ModulePlaceholderPage").then((m) => ({
     default: m.ModulePlaceholderPage,
@@ -86,18 +91,7 @@ export function App() {
 
                 {/* Giai đoạn 2 — Thiết bị/Kho FEFO, Danh mục, IQC & Cầu nối LIS */}
                 <Route path="/equipment-inventory" element={<EquipmentInventoryPage />} />
-                <Route
-                  path="/catalogs"
-                  element={
-                    <ModulePlaceholderPage
-                      moduleCode="MOD-003-CAT"
-                      phase="Giai đoạn 2 · Bước 2.2"
-                      title="Danh mục Xét nghiệm, Lô QC & Giới hạn TEa"
-                      description="Bố cục Master–Detail 32%/68% cho Định lượng, Bán định lượng, Định tính, Clone Lô, lịch sử mốc CLSI C24 và Mapping LIS."
-                      plannedEndpoint="/api/v1/catalogs/tests, /api/v1/catalogs/qc-lots"
-                    />
-                  }
-                />
+                <Route path="/catalogs" element={<CatalogsPage />} />
                 <Route
                   path="/iqc"
                   element={

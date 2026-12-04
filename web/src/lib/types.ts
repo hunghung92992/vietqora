@@ -963,3 +963,404 @@ export interface CreateStockTransactionResponse {
   lot_open_date: string | null;
   lot_open_expiry_date: string | null;
 }
+
+// =============================================================================
+// MOD-003-CAT — Danh mục Xét nghiệm, Lô QC, Chuỗi IQC, Mốc CLSI C24, Westgard & LIS Mapping
+// =============================================================================
+
+export type TestDataType = "QUANT" | "SEMI_QUANT" | "QUAL";
+export type TeaSource = "CLIA" | "RICOS" | "BV" | "LAB" | "OTHER";
+export type QcLevelCode = "L1" | "L2" | "L3";
+export type ControlLimitSource =
+  | "LAB_ESTABLISHED"
+  | "MANUFACTURER"
+  | "PEER_GROUP"
+  | "CLONE_EP26A"
+  | "CLSI_C24_SUGGESTED";
+
+export type WestgardRuleCode =
+  | "1_2s"
+  | "1_3s"
+  | "2_2s"
+  | "R_4s"
+  | "2of3_2s"
+  | "3_1s"
+  | "4_1s"
+  | "6_x"
+  | "8_x"
+  | "9_x"
+  | "10_x"
+  | "12_x"
+  | "7T";
+
+export interface SemiQuantScaleConfig {
+  levels: string[];
+  tolerance_steps?: number;
+}
+
+export interface TestCatalogDto {
+  id: string;
+  tenant_id: string;
+  code: string;
+  name: string;
+  department: string;
+  data_type: TestDataType;
+  unit: string | null;
+  tea_percent: number | null;
+  tea_source: TeaSource | null;
+  decimal_places: number;
+  ref_range_json: Record<string, unknown>;
+  semi_quant_scale_json: SemiQuantScaleConfig | null;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateTestCatalogRequest {
+  code: string;
+  name: string;
+  department?: string;
+  data_type?: TestDataType;
+  unit?: string | null;
+  tea_percent?: number | null;
+  tea_source?: TeaSource | null;
+  decimal_places?: number;
+  ref_range_json?: Record<string, unknown>;
+  semi_quant_scale_json?: SemiQuantScaleConfig | null;
+  is_active?: boolean;
+}
+
+export interface UpdateTestCatalogRequest {
+  name?: string;
+  department?: string;
+  data_type?: TestDataType;
+  unit?: string | null;
+  tea_percent?: number | null;
+  tea_source?: TeaSource | null;
+  decimal_places?: number;
+  ref_range_json?: Record<string, unknown>;
+  semi_quant_scale_json?: SemiQuantScaleConfig | null;
+  is_active?: boolean;
+}
+
+export interface QcLotDto {
+  id: string;
+  tenant_id: string;
+  inventory_lot_id: string | null;
+  from_inventory: boolean;
+  inventory_qty_on_hand: number | null;
+  inventory_qc_status: string | null;
+  lot_number: string;
+  name: string;
+  department: string;
+  manufacturer: string | null;
+  level: QcLevelCode;
+  closed_expiry_date: string;
+  open_date: string | null;
+  open_expiry_date: string | null;
+  effective_expiry_date: string;
+  days_until_expiry: number;
+  expiry_status: ExpiryStatus;
+  is_expired: boolean;
+  is_active: boolean;
+  chains_count: number;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateQcLotRequest {
+  inventory_lot_id?: string | null;
+  lot_number: string;
+  name: string;
+  department?: string;
+  manufacturer?: string | null;
+  level: QcLevelCode;
+  closed_expiry_date: string;
+  open_date?: string | null;
+  open_expiry_date?: string | null;
+  is_active?: boolean;
+}
+
+export interface UpdateQcLotRequest {
+  name?: string;
+  department?: string;
+  manufacturer?: string | null;
+  level?: QcLevelCode;
+  closed_expiry_date?: string;
+  open_date?: string | null;
+  open_expiry_date?: string | null;
+  is_active?: boolean;
+}
+
+export interface CloneChainTrialInput {
+  source_chain_id: string;
+  values: number[];
+  filter_outliers_3sd?: boolean;
+  create_draft_limit?: boolean;
+}
+
+export interface CloneQcLotRequest {
+  new_lot_number: string;
+  new_name?: string | null;
+  closed_expiry_date: string;
+  open_date?: string | null;
+  open_expiry_date?: string | null;
+  manufacturer?: string | null;
+  inventory_lot_id?: string | null;
+  copy_chains?: boolean;
+  copy_westgard_configs?: boolean;
+  trial_runs?: CloneChainTrialInput[];
+}
+
+export interface CloneChainEp26aSummary {
+  source_chain_id: string;
+  new_chain_id: string;
+  test_code: string;
+  test_name: string;
+  old_mean: number | null;
+  new_mean: number | null;
+  new_sd: number | null;
+  new_cv_pct: number | null;
+  n_input: number;
+  n_used: number;
+  outliers_removed: number;
+  bias_abs: number | null;
+  bias_pct: number | null;
+  low_n_warning: boolean;
+  created_limit_id: string | null;
+}
+
+export interface CloneQcLotResponse {
+  new_lot: QcLotDto;
+  cloned_chains_count: number;
+  cloned_westgard_count: number;
+  ep26a_summaries: CloneChainEp26aSummary[];
+}
+
+export interface ActiveControlLimitSummary {
+  id: string;
+  effective_from: string;
+  effective_to: string | null;
+  target_mean: number;
+  target_sd: number;
+  cv_pct: number | null;
+  lower_2sd: number;
+  upper_2sd: number;
+  lower_3sd: number;
+  upper_3sd: number;
+  source_type: ControlLimitSource;
+  in_use_runs_count: number;
+  is_locked_by_runs: boolean;
+}
+
+export interface IqcChainDto {
+  id: string;
+  tenant_id: string;
+  equipment_id: string;
+  equipment_code: string;
+  equipment_name: string;
+  test_id: string;
+  test_code: string;
+  test_name: string;
+  data_type: TestDataType;
+  unit: string | null;
+  tea_percent: number | null;
+  decimal_places: number;
+  semi_quant_scale_json: SemiQuantScaleConfig | null;
+  qc_lot_id: string;
+  lot_number: string;
+  level_no: number;
+  method_name: string | null;
+  is_active: boolean;
+  active_limit: ActiveControlLimitSummary | null;
+  westgard_rules_count: number;
+  across_level_enabled: boolean;
+  auto_sigma_mode: boolean;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateIqcChainRequest {
+  equipment_id: string;
+  test_id: string;
+  qc_lot_id: string;
+  level_no?: number;
+  method_name?: string | null;
+  is_active?: boolean;
+}
+
+export interface UpdateIqcChainRequest {
+  level_no?: number;
+  method_name?: string | null;
+  is_active?: boolean;
+}
+
+export interface ControlLimitDto {
+  id: string;
+  tenant_id: string;
+  chain_id: string;
+  effective_from: string;
+  effective_to: string | null;
+  target_mean: number;
+  target_sd: number;
+  cv_pct: number | null;
+  lower_1sd: number;
+  upper_1sd: number;
+  lower_2sd: number;
+  upper_2sd: number;
+  lower_3sd: number;
+  upper_3sd: number;
+  source_type: ControlLimitSource;
+  superseded_by_id: string | null;
+  in_use_runs_count: number;
+  is_locked_by_runs: boolean;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ClsiC24SuggestionDto {
+  n_points: number;
+  min_recommended_n: number;
+  suggested_mean: number | null;
+  suggested_sd: number | null;
+  suggested_cv_pct: number | null;
+  low_n_warning: boolean;
+  ready: boolean;
+}
+
+export interface ControlLimitsListResponse {
+  chain_id: string;
+  items: ControlLimitDto[];
+  clsi_c24_suggestion: ClsiC24SuggestionDto;
+}
+
+export interface CreateControlLimitRequest {
+  effective_from: string;
+  effective_to?: string | null;
+  target_mean: number;
+  target_sd: number;
+  source_type?: ControlLimitSource;
+}
+
+export interface UpdateControlLimitRequest {
+  effective_from?: string;
+  effective_to?: string | null;
+  target_mean?: number;
+  target_sd?: number;
+  source_type?: ControlLimitSource;
+}
+
+export interface WestgardConfigDto {
+  id: string | null;
+  chain_id: string;
+  enabled_rules: WestgardRuleCode[];
+  across_level_enabled: boolean;
+  reset_on_lot_change: boolean;
+  auto_sigma_mode: boolean;
+  updated_at: string | null;
+}
+
+export interface UpsertWestgardConfigRequest {
+  enabled_rules: WestgardRuleCode[];
+  across_level_enabled: boolean;
+  reset_on_lot_change: boolean;
+  auto_sigma_mode: boolean;
+}
+
+export interface LisDeviceTestMapDto {
+  id: string;
+  tenant_id: string;
+  equipment_id: string;
+  equipment_code: string;
+  equipment_name: string;
+  lis_test_code: string;
+  test_id: string;
+  test_code: string;
+  test_name: string;
+  test_data_type: TestDataType;
+  test_unit: string | null;
+  decimal_places: number;
+  qc_sample_pattern: string | null;
+  conversion_factor: number;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreateLisMapRequest {
+  equipment_id: string;
+  lis_test_code: string;
+  test_id: string;
+  qc_sample_pattern?: string | null;
+  conversion_factor?: number;
+  is_active?: boolean;
+}
+
+export interface UpdateLisMapRequest {
+  lis_test_code?: string;
+  test_id?: string;
+  qc_sample_pattern?: string | null;
+  conversion_factor?: number;
+  is_active?: boolean;
+}
+
+export interface LisUnmappedMessageDto {
+  id: string;
+  tenant_id: string;
+  equipment_id: string;
+  equipment_code: string;
+  equipment_name: string;
+  unmapped_code: string | null;
+  raw_payload: string;
+  parse_status: string;
+  already_mapped: boolean;
+  ingested_at: string;
+  reprocessed_at: string | null;
+}
+
+export interface DryRunLisMapRequest {
+  equipment_id: string;
+  lis_test_code: string;
+  raw_value: string;
+  sample_id?: string | null;
+}
+
+export interface DryRunMatchedChainDto {
+  chain_id: string;
+  qc_lot_id: string;
+  qc_lot_number: string;
+  qc_lot_name: string;
+  level_no: number;
+  is_lot_expired: boolean;
+  target_mean: number | null;
+  target_sd: number | null;
+  preview_z_score: number | null;
+}
+
+export interface DryRunLisMapResponse {
+  matched: boolean;
+  message: string;
+  map_id: string | null;
+  equipment_id: string;
+  equipment_code: string;
+  equipment_name: string;
+  lis_test_code: string;
+  test_id: string | null;
+  test_code: string | null;
+  test_name: string | null;
+  test_data_type: TestDataType | null;
+  test_unit: string | null;
+  conversion_factor: number | null;
+  decimal_places: number | null;
+  raw_value: string;
+  numeric_raw_value: number | null;
+  converted_numeric: number | null;
+  converted_display: string | null;
+  scale_matched: boolean | null;
+  qc_sample_pattern: string | null;
+  sample_pattern_matched: boolean | null;
+  matched_chains: DryRunMatchedChainDto[];
+}

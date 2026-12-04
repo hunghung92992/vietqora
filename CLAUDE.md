@@ -45,6 +45,11 @@
 - **Tương tác Form (`Right Drawer`):** Toàn bộ thao tác `+ Thêm mới`, `Sửa`, `Chi tiết`, `Duyệt` mở **Right Drawer** (`480px` cho form gọn, `720px` cho form phức tạp); chỉ dùng `Confirm Dialog` nhỏ cho hành động không thể hoàn tác.
 - **Taste Skill & Modern Web Guidance:** Không gradient lòe loẹt/đổ bóng nặng; đạt Core Web Vitals (`INP < 200ms`, `CLS = 0`), hỗ trợ điều hướng bàn phím (`Tab`, `Enter`, `Esc`, `Ctrl+K`, `F9`), đáp ứng 3 breakpoint (`Desktop ≥ 1024px`, `Tablet 768–1023px`, `Mobile ≤ 767px`) và tiếng Việt có dấu chuẩn xác.
 
+### 2.5. Quy chuẩn Giao diện Tối giản theo Vai trò (`LAB_STAFF` & `VIEWER`) — Bắt buộc mọi phân hệ
+- **Loại bỏ nhiễu kỹ thuật IT:** Tuyệt đối không hiển thị mã/nhiễu nội bộ (`MOD-xxx`, `LAB-04`, `ACC-003`, chỉ báo `API · ms`, nút `Ctrl+K` trên Header, chân trang `Zero-PII · RLS 43 bảng`, các mục menu `GĐ 2/3/4/5` chưa có chức năng thật) đối với `LAB_STAFF` và `VIEWER`. Header của 2 vai trò này chỉ giữ đúng 4 cụm thiết yếu: **Logo + Tên cơ quan / Khoa XN**, **Chuông cảnh báo**, **Nút Khóa màn hình**, và **Tài khoản / Đăng xuất** (nhãn tiếng Việt gọn: `Kỹ thuật viên`, `Chỉ xem`). Tự ẩn tiêu đề nhóm Sidebar khi nhóm không còn mục khả dụng và đồng bộ bộ lọc vào `QuickSearchDialog`.
+- **Trang chủ `/dashboard` tách theo công việc:** `LAB_STAFF` hiển thị bảng việc trong ca (lối tắt thao tác hằng ngày) + cảnh báo thật (cận HSD, tồn tối thiểu, bảo trì/hiệu chuẩn); `VIEWER` chỉ hiển thị thẻ chỉ số đọc nhanh + lối tắt tra cứu (không tiền, không nút ghi, không bảng cờ quyền); `LAB_ADMIN` / `TRUONG_KHOA` / `QA` / `SUPER_ADMIN` giữ góc nhìn quản trị đầy đủ.
+- **Tinh gọn trong từng phân hệ:** Với `VIEWER`, ẩn hoàn toàn cột `Thao tác` trống và thanh nút ghi ở mọi bảng; ẩn các tab cấu hình/quản trị (như Mapping LIS với `VIEWER` hoặc `LAB_STAFF` thiếu cờ `MANAGE_LIS_BRIDGE_SANDBOX`) và tự co giãn `grid-cols-*` để các tab còn lại dàn đều 100% chiều ngang. Với `LAB_STAFF`, đối chiếu đúng quyền backend (như `can_approve_lot`) để ưu tiên thao tác ca hằng ngày và ẩn nút kiểm duyệt/quản trị khi không có quyền.
+
 ## 3. Phân tầng Xưởng AI 3 lớp (Claude Code + Antigravity `agy` + CI/CD)
 
 ### Tầng 3 — Claude Code (Kiến trúc sư & Kiểm định cuối) — BẮT BUỘC XỬ LÝ TRỰC TIẾP:

@@ -4,18 +4,29 @@ import type {
   AuditLogsFilter,
   AuditLogsListResponse,
   AuthenticatedLoginData,
+  CloneQcLotRequest,
+  CloneQcLotResponse,
   CommitUploadRequest,
   CommitUploadResponse,
+  ControlLimitDto,
+  ControlLimitsListResponse,
+  CreateControlLimitRequest,
   CreateEquipmentRequest,
   CreateInventoryItemRequest,
   CreateInventoryLotRequest,
+  CreateIqcChainRequest,
   CreateLabUserRequest,
+  CreateLisMapRequest,
   CreateMaintenanceLogRequest,
+  CreateQcLotRequest,
   CreateStockTransactionRequest,
   CreateStockTransactionResponse,
   CreateSuperLabRequest,
   CreateSuperLabResponse,
+  CreateTestCatalogRequest,
   DownloadUrlResponse,
+  DryRunLisMapRequest,
+  DryRunLisMapResponse,
   EquipmentDto,
   EquipmentListResponse,
   ErrorCode,
@@ -25,8 +36,11 @@ import type {
   InventoryItemDto,
   InventoryLotDto,
   InventorySummaryDto,
+  IqcChainDto,
   LabSettingsResponse,
   LabStatusSummary,
+  LisDeviceTestMapDto,
+  LisUnmappedMessageDto,
   LockStateResponse,
   LoginResponseData,
   MaintenanceLogDto,
@@ -36,6 +50,7 @@ import type {
   PresignUploadResponse,
   PushToQcLotRequest,
   PushToQcLotResponse,
+  QcLotDto,
   RegisterLabRequest,
   RegisterLabResponse,
   Setup2faResponse,
@@ -43,14 +58,22 @@ import type {
   SuperLabItem,
   SuperLabsListResponse,
   SwitchLabResponse,
+  TestCatalogDto,
+  UpdateControlLimitRequest,
   UpdateEquipmentRequest,
   UpdateInventoryItemRequest,
   UpdateInventoryLotRequest,
+  UpdateIqcChainRequest,
   UpdateLabSettingsRequest,
   UpdateLabStatusRequest,
   UpdateLabUserRequest,
+  UpdateLisMapRequest,
+  UpdateQcLotRequest,
+  UpdateTestCatalogRequest,
+  UpsertWestgardConfigRequest,
   UsersListResponse,
   VerifyAuditChainResponse,
+  WestgardConfigDto,
 } from "@/lib/types";
 
 export interface ProblemDetails {
@@ -741,6 +764,206 @@ export const apiClient = {
 
   createStockTransaction: (body: CreateStockTransactionRequest) =>
     apiRequest<CreateStockTransactionResponse>("/inventory/transactions", {
+      method: "POST",
+      body,
+    }),
+
+  // MOD-003-CAT — Danh mục Xét nghiệm, Lô QC, Chuỗi IQC, CLSI C24, Westgard & Mapping LIS
+  listTestCatalogs: (
+    params: {
+      department?: string;
+      data_type?: string;
+      is_active?: boolean;
+      q?: string;
+    } = {},
+  ) =>
+    apiRequest<TestCatalogDto[]>(
+      `/catalogs/tests${toQuery({
+        department: params.department,
+        data_type: params.data_type,
+        is_active: params.is_active,
+        q: params.q,
+      })}`,
+    ),
+
+  createTestCatalog: (body: CreateTestCatalogRequest) =>
+    apiRequest<TestCatalogDto>("/catalogs/tests", {
+      method: "POST",
+      body,
+    }),
+
+  updateTestCatalog: (testId: string, body: UpdateTestCatalogRequest) =>
+    apiRequest<TestCatalogDto>(`/catalogs/tests/${encodeURIComponent(testId)}`, {
+      method: "PATCH",
+      body,
+    }),
+
+  listQcLots: (
+    params: {
+      department?: string;
+      level?: string;
+      is_active?: boolean;
+      from_inventory?: boolean;
+      expiry_state?: string;
+      q?: string;
+    } = {},
+  ) =>
+    apiRequest<QcLotDto[]>(
+      `/catalogs/qc-lots${toQuery({
+        department: params.department,
+        level: params.level,
+        is_active: params.is_active,
+        from_inventory: params.from_inventory,
+        expiry_state: params.expiry_state,
+        q: params.q,
+      })}`,
+    ),
+
+  createQcLot: (body: CreateQcLotRequest) =>
+    apiRequest<QcLotDto>("/catalogs/qc-lots", {
+      method: "POST",
+      body,
+    }),
+
+  updateQcLot: (lotId: string, body: UpdateQcLotRequest) =>
+    apiRequest<QcLotDto>(`/catalogs/qc-lots/${encodeURIComponent(lotId)}`, {
+      method: "PATCH",
+      body,
+    }),
+
+  cloneQcLot: (lotId: string, body: CloneQcLotRequest) =>
+    apiRequest<CloneQcLotResponse>(
+      `/catalogs/qc-lots/${encodeURIComponent(lotId)}/clone`,
+      {
+        method: "POST",
+        body,
+      },
+    ),
+
+  listIqcChains: (
+    params: {
+      qc_lot_id?: string;
+      equipment_id?: string;
+      test_id?: string;
+      is_active?: boolean;
+      q?: string;
+    } = {},
+  ) =>
+    apiRequest<IqcChainDto[]>(
+      `/catalogs/chains${toQuery({
+        qc_lot_id: params.qc_lot_id,
+        equipment_id: params.equipment_id,
+        test_id: params.test_id,
+        is_active: params.is_active,
+        q: params.q,
+      })}`,
+    ),
+
+  createIqcChain: (body: CreateIqcChainRequest) =>
+    apiRequest<IqcChainDto>("/catalogs/chains", {
+      method: "POST",
+      body,
+    }),
+
+  updateIqcChain: (chainId: string, body: UpdateIqcChainRequest) =>
+    apiRequest<IqcChainDto>(`/catalogs/chains/${encodeURIComponent(chainId)}`, {
+      method: "PATCH",
+      body,
+    }),
+
+  listControlLimits: (chainId: string) =>
+    apiRequest<ControlLimitsListResponse>(
+      `/catalogs/chains/${encodeURIComponent(chainId)}/control-limits`,
+    ),
+
+  createControlLimit: (chainId: string, body: CreateControlLimitRequest) =>
+    apiRequest<ControlLimitDto>(
+      `/catalogs/chains/${encodeURIComponent(chainId)}/control-limits`,
+      {
+        method: "POST",
+        body,
+      },
+    ),
+
+  updateControlLimit: (
+    chainId: string,
+    limitId: string,
+    body: UpdateControlLimitRequest,
+  ) =>
+    apiRequest<ControlLimitDto>(
+      `/catalogs/chains/${encodeURIComponent(chainId)}/control-limits/${encodeURIComponent(limitId)}`,
+      {
+        method: "PATCH",
+        body,
+      },
+    ),
+
+  getWestgardConfig: (chainId: string) =>
+    apiRequest<WestgardConfigDto>(
+      `/catalogs/chains/${encodeURIComponent(chainId)}/westgard-config`,
+    ),
+
+  upsertWestgardConfig: (chainId: string, body: UpsertWestgardConfigRequest) =>
+    apiRequest<WestgardConfigDto>(
+      `/catalogs/chains/${encodeURIComponent(chainId)}/westgard-config`,
+      {
+        method: "PUT",
+        body,
+      },
+    ),
+
+  listLisMaps: (
+    params: {
+      equipment_id?: string;
+      test_id?: string;
+      is_active?: boolean;
+      q?: string;
+    } = {},
+  ) =>
+    apiRequest<LisDeviceTestMapDto[]>(
+      `/catalogs/lis-maps${toQuery({
+        equipment_id: params.equipment_id,
+        test_id: params.test_id,
+        is_active: params.is_active,
+        q: params.q,
+      })}`,
+    ),
+
+  createLisMap: (body: CreateLisMapRequest) =>
+    apiRequest<LisDeviceTestMapDto>("/catalogs/lis-maps", {
+      method: "POST",
+      body,
+    }),
+
+  updateLisMap: (mapId: string, body: UpdateLisMapRequest) =>
+    apiRequest<LisDeviceTestMapDto>(
+      `/catalogs/lis-maps/${encodeURIComponent(mapId)}`,
+      {
+        method: "PATCH",
+        body,
+      },
+    ),
+
+  deleteLisMap: (mapId: string) =>
+    apiRequest<{ deleted: boolean; id: string }>(
+      `/catalogs/lis-maps/${encodeURIComponent(mapId)}`,
+      {
+        method: "DELETE",
+      },
+    ),
+
+  listLisUnmapped: (
+    params: { equipment_id?: string; only_unresolved?: boolean } = {},
+  ) =>
+    apiRequest<LisUnmappedMessageDto[]>(
+      `/catalogs/lis-unmapped${toQuery({
+        equipment_id: params.equipment_id,
+        only_unresolved: params.only_unresolved,
+      })}`,
+    ),
+
+  dryRunLisMap: (body: DryRunLisMapRequest) =>
+    apiRequest<DryRunLisMapResponse>("/catalogs/lis-maps/dry-run", {
       method: "POST",
       body,
     }),

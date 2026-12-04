@@ -115,10 +115,11 @@ pub(crate) fn ensure_zero_pii_json(val: &serde_json::Value) -> Result<(), ApiErr
     }
 }
 
-/// Kiểm tra ngữ cảnh Lab hợp lệ + gói `MOD-014` đang được kích hoạt trên `tenants.enabled_modules`.
-pub(crate) async fn ensure_mod014_enabled(
+/// Kiểm tra ngữ cảnh Lab hợp lệ + gói `module_code` đang được kích hoạt trên `tenants.enabled_modules`.
+pub(crate) async fn ensure_module_enabled(
     tx: &mut TenantTx<'_>,
     ctx: &TenantContext,
+    module_code: &str,
 ) -> Result<(), ApiError> {
     if ctx.role == RoleCode::SuperAdmin && ctx.super_session_id.is_none() {
         return Err(ApiError::forbidden());
@@ -131,17 +132,24 @@ pub(crate) async fn ensure_mod014_enabled(
     .fetch_optional(tx.tx_mut().as_mut())
     .await
     .map_err(|err| {
-        tracing::error!(error = %err, %tenant_id, "ensure_mod014_enabled: lỗi đọc tenants");
+        tracing::error!(error = %err, %tenant_id, module_code, "ensure_module_enabled: lỗi đọc tenants");
         ApiError::database_unavailable()
     })?;
 
     let Some(mods) = enabled_modules else {
         return Err(ApiError::not_found("Không tìm thấy phòng xét nghiệm."));
     };
-    if !module_is_enabled_for_tenant(&mods, "MOD-014") {
+    if !module_is_enabled_for_tenant(&mods, module_code) {
         return Err(ApiError::forbidden());
     }
     Ok(())
+}
+
+pub(crate) async fn ensure_mod014_enabled(
+    tx: &mut TenantTx<'_>,
+    ctx: &TenantContext,
+) -> Result<(), ApiError> {
+    ensure_module_enabled(tx, ctx, "MOD-014").await
 }
 
 fn can_manage_equipment_lifecycle(ctx: &TenantContext) -> bool {

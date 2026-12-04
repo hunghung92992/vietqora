@@ -24,7 +24,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/auth-context";
 import { apiClient, subscribeAuthEvents } from "@/lib/api";
-import { filterNavGroups } from "@/lib/navigation";
+import { filterNavGroups, isSimplifiedRole } from "@/lib/navigation";
 import { ROLE_METADATA } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -174,12 +174,14 @@ export function AppShell() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [isLocked]);
 
+  const simplified = isSimplifiedRole(me?.role);
+
   const healthQuery = useQuery({
     queryKey: ["rust-api-health"],
     queryFn: () => apiClient.getHealth(),
     refetchInterval: 30_000,
     retry: 0,
-    enabled: isAuthenticated,
+    enabled: isAuthenticated && !simplified,
   });
 
   if (isLoading) {
@@ -201,6 +203,14 @@ export function AppShell() {
 
   const apiConnected = healthQuery.isSuccess && healthQuery.data.status === "ok";
   const roleMeta = ROLE_METADATA[me.role];
+  const accountRoleLabel = simplified
+    ? me.role === "LAB_STAFF"
+      ? "Kỹ thuật viên"
+      : "Chỉ xem"
+    : roleMeta.short;
+  const accountChipTitle = simplified
+    ? `${me.user.full_name} · ${accountRoleLabel}`
+    : `${me.user.full_name} · ${roleMeta.label} (${me.user.employee_code ?? me.user.email})`;
   const superCtx = me.super_context;
   const isSuperPlatform = isSuperAdmin && !superCtx;
 
@@ -335,10 +345,10 @@ export function AppShell() {
             </Button>
           </div>
 
-          {/* Chỉ giữ dải cảnh báo khóa ghi 2 lớp cho VIEWER (tên & mã Lab đã hiển thị nổi bật trên Header) */}
+          {/* Dải nhắc chế độ chỉ xem cho VIEWER */}
           {isViewer ? (
             <div className="border-b border-amber-200 bg-amber-50/80 px-3.5 py-1.5 text-[11px] font-medium text-amber-900">
-              Chế độ Chỉ xem (VIEWER — khóa ghi 2 lớp)
+              Chế độ Chỉ xem — Chỉ tra cứu dữ liệu
             </div>
           ) : null}
 
@@ -409,13 +419,15 @@ export function AppShell() {
             </div>
           </nav>
 
-          {/* Compact footer */}
-          <div className="border-t border-border bg-background px-3.5 py-2.5 text-[11px] text-muted-foreground">
-            <div className="flex items-center justify-between">
-              <span>Zero-PII · RLS 43 bảng</span>
-              <span className="font-mono text-primary">GĐ 1</span>
+          {/* Compact footer — chỉ hiển thị cho vai trò quản trị / kỹ thuật */}
+          {!simplified ? (
+            <div className="border-t border-border bg-background px-3.5 py-2.5 text-[11px] text-muted-foreground">
+              <div className="flex items-center justify-between">
+                <span>Zero-PII · RLS 43 bảng</span>
+                <span className="font-mono text-primary">GĐ 1</span>
+              </div>
             </div>
-          </div>
+          ) : null}
         </aside>
 
         {/* Main workspace column */}
@@ -501,17 +513,19 @@ export function AppShell() {
                   >
                     {headerLabSubtitle}
                   </span>
-                  <span
-                    className={cn(
-                      "shrink-0 rounded border px-1.5 py-px font-mono text-[10px] font-semibold",
-                      isSuperPlatform
-                        ? "border-super/30 bg-super/10 text-super"
-                        : "border-border bg-background text-foreground",
-                    )}
-                    data-testid="header-lab-code"
-                  >
-                    {me.tenant.code}
-                  </span>
+                  {!simplified ? (
+                    <span
+                      className={cn(
+                        "shrink-0 rounded border px-1.5 py-px font-mono text-[10px] font-semibold",
+                        isSuperPlatform
+                          ? "border-super/30 bg-super/10 text-super"
+                          : "border-border bg-background text-foreground",
+                      )}
+                      data-testid="header-lab-code"
+                    >
+                      {me.tenant.code}
+                    </span>
+                  ) : null}
                 </div>
               </div>
             </div>
@@ -535,41 +549,45 @@ export function AppShell() {
                 </Button>
               ) : null}
 
-              {/* Compact Ctrl+K Quick Search button */}
-              <button
-                type="button"
-                onClick={() => setSearchOpen(true)}
-                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-input bg-card px-2 text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
-                aria-label="Tìm kiếm điều hướng nhanh (Ctrl+K)"
-                title="Tìm nhanh phân hệ (Ctrl+K)"
-              >
-                <Search className="size-3.5 shrink-0" aria-hidden="true" />
-                <kbd className="hidden font-mono text-[10px] font-medium text-muted-foreground sm:inline">
-                  Ctrl K
-                </kbd>
-              </button>
+              {/* Compact Ctrl+K Quick Search button — ẩn với LAB_STAFF & VIEWER */}
+              {!simplified ? (
+                <button
+                  type="button"
+                  onClick={() => setSearchOpen(true)}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md border border-input bg-card px-2 text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground"
+                  aria-label="Tìm kiếm điều hướng nhanh (Ctrl+K)"
+                  title="Tìm nhanh phân hệ (Ctrl+K)"
+                >
+                  <Search className="size-3.5 shrink-0" aria-hidden="true" />
+                  <kbd className="hidden font-mono text-[10px] font-medium text-muted-foreground sm:inline">
+                    Ctrl K
+                  </kbd>
+                </button>
+              ) : null}
 
-              {/* Ultra-compact API status dot + tooltip */}
-              <button
-                type="button"
-                onClick={() => void healthQuery.refetch()}
-                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-card px-2 text-[11px] font-medium text-foreground transition-colors hover:bg-secondary"
-                title={apiStatusTitle}
-                aria-label={apiStatusTitle}
-              >
-                <span
-                  className={cn(
-                    "h-2 w-2 shrink-0 rounded-full",
-                    healthQuery.isPending
-                      ? "bg-warning"
-                      : apiConnected
-                        ? "bg-success"
-                        : "bg-destructive",
-                  )}
-                  aria-hidden="true"
-                />
-                <span>API</span>
-              </button>
+              {/* Ultra-compact API status dot + tooltip — ẩn với LAB_STAFF & VIEWER */}
+              {!simplified ? (
+                <button
+                  type="button"
+                  onClick={() => void healthQuery.refetch()}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-card px-2 text-[11px] font-medium text-foreground transition-colors hover:bg-secondary"
+                  title={apiStatusTitle}
+                  aria-label={apiStatusTitle}
+                >
+                  <span
+                    className={cn(
+                      "h-2 w-2 shrink-0 rounded-full",
+                      healthQuery.isPending
+                        ? "bg-warning"
+                        : apiConnected
+                          ? "bg-success"
+                          : "bg-destructive",
+                    )}
+                    aria-hidden="true"
+                  />
+                  <span>API</span>
+                </button>
+              ) : null}
 
               {/* Alert Bell */}
               <div className="relative" ref={alertsContainerRef}>
@@ -593,13 +611,14 @@ export function AppShell() {
                   >
                     <div className="flex items-center justify-between border-b border-border pb-2">
                       <span className="font-semibold text-foreground">
-                        Cảnh báo 6 nguồn (MOD-015)
+                        {simplified ? "Thông báo ca trực" : "Cảnh báo 6 nguồn (MOD-015)"}
                       </span>
-                      <Badge variant="success">0 đỏ</Badge>
+                      <Badge variant="success">{simplified ? "Ổn định" : "0 đỏ"}</Badge>
                     </div>
                     <p className="mt-2 text-muted-foreground">
-                      Chưa có cảnh báo khẩn cấp. Dòng sự kiện SSE thời gian thực sẽ
-                      được kết nối đầy đủ ở Giai đoạn 4.
+                      {simplified
+                        ? "Hiện chưa có cảnh báo khẩn cấp mới trong ca làm việc."
+                        : "Chưa có cảnh báo khẩn cấp. Dòng sự kiện SSE thời gian thực sẽ được kết nối đầy đủ ở Giai đoạn 4."}
                     </p>
                   </div>
                 ) : null}
@@ -622,7 +641,7 @@ export function AppShell() {
               {/* Compact Account Chip */}
               <div
                 className="flex h-8 min-w-0 items-center gap-1.5 rounded-md border border-border bg-card px-2"
-                title={`${me.user.full_name} · ${roleMeta.label} (${me.user.employee_code ?? me.user.email})`}
+                title={accountChipTitle}
               >
                 <UserCircle2
                   className="size-3.5 shrink-0 text-primary"
@@ -641,7 +660,7 @@ export function AppShell() {
                   }
                   className="hidden px-1.5 py-0 text-[10px] sm:inline-flex"
                 >
-                  {roleMeta.short}
+                  {accountRoleLabel}
                 </Badge>
               </div>
 
@@ -713,6 +732,7 @@ export function AppShell() {
         open={searchOpen && !isLocked}
         onClose={() => setSearchOpen(false)}
         groups={visibleGroups}
+        simplified={simplified}
       />
 
       {/* Native <dialog> Auto-Lock Overlay (nằm trên top layer phía trên mọi RightDrawer) */}

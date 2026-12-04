@@ -51,12 +51,16 @@ import type {
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-type InventorySubTab = "overview" | "items" | "lots" | "ledger" | "card";
+export type InventorySubTab = "overview" | "items" | "lots" | "ledger" | "card";
 
 interface InventoryTabProps {
   isViewer: boolean;
+  isLabStaff?: boolean;
   showFinancial: boolean;
   canApprove: boolean;
+  initialSubTab?: InventorySubTab;
+  initialExpiryFilter?: string;
+  onSubTabChange?: (next: InventorySubTab) => void;
 }
 
 const SUB_TABS: { id: InventorySubTab; label: string }[] = [
@@ -67,12 +71,47 @@ const SUB_TABS: { id: InventorySubTab; label: string }[] = [
   { id: "card", label: "5. Thẻ kho và Truy Xuất" },
 ];
 
+const KTV_SUB_TABS: { id: InventorySubTab; label: string }[] = [
+  { id: "lots", label: "Kho & Hạn sử dụng" },
+  { id: "ledger", label: "Sổ Xuất nhập" },
+  { id: "card", label: "Thẻ kho và Truy Xuất" },
+];
+
+const VALID_EXPIRY_FILTERS = ["OK", "EXPIRING_SOON", "EXPIRED"] as const;
+
 const EMPTY_ITEMS: InventoryItemDto[] = [];
 const EMPTY_LOTS: InventoryLotDto[] = [];
 
-export function InventoryTab({ isViewer, showFinancial, canApprove }: InventoryTabProps) {
+function resolveSubTab(
+  requested: InventorySubTab | undefined,
+  isShiftOpsKtv: boolean,
+): InventorySubTab {
+  if (isShiftOpsKtv) {
+    if (requested === "lots" || requested === "ledger" || requested === "card") {
+      return requested;
+    }
+    return "lots";
+  }
+  return requested ?? "overview";
+}
+
+export function InventoryTab({
+  isViewer,
+  isLabStaff = false,
+  showFinancial,
+  canApprove,
+  initialSubTab,
+  initialExpiryFilter,
+  onSubTabChange,
+}: InventoryTabProps) {
   const queryClient = useQueryClient();
-  const [subTab, setSubTab] = React.useState<InventorySubTab>("overview");
+  const isShiftOpsKtv = isLabStaff && !canApprove;
+  const visibleSubTabs = isShiftOpsKtv ? KTV_SUB_TABS : SUB_TABS;
+  const subTabRefs = React.useRef<Partial<Record<InventorySubTab, HTMLButtonElement | null>>>({});
+
+  const [subTab, setSubTab] = React.useState<InventorySubTab>(() =>
+    resolveSubTab(initialSubTab, isShiftOpsKtv),
+  );
   const [toastMsg, setToastMsg] = React.useState<string | null>(null);
 
   // Filters
@@ -80,11 +119,61 @@ export function InventoryTab({ isViewer, showFinancial, canApprove }: InventoryT
   const [itemCategory, setItemCategory] = React.useState("");
   const [lotSearch, setLotSearch] = React.useState("");
   const [lotStatusFilter, setLotStatusFilter] = React.useState("");
-  const [lotExpiryFilter, setLotExpiryFilter] = React.useState("");
+  const [lotExpiryFilter, setLotExpiryFilter] = React.useState<string>(() =>
+    initialExpiryFilter &&
+    (VALID_EXPIRY_FILTERS as readonly string[]).includes(initialExpiryFilter)
+      ? initialExpiryFilter
+      : "",
+  );
   const [txTypeFilter, setTxTypeFilter] = React.useState("");
   const [txItemFilter, setTxItemFilter] = React.useState("");
   const [txPage, setTxPage] = React.useState(1);
   const [stockCardLotId, setStockCardLotId] = React.useState("");
+
+  // Tách riêng sync theo URL param (không phụ thuộc subTab để tránh khóa ngược về ?sub=lots)
+  React.useEffect(() => {
+    if (initialSubTab) {
+      setSubTab(resolveSubTab(initialSubTab, isShiftOpsKtv));
+    }
+  }, [initialSubTab, isShiftOpsKtv]);
+
+  // Reset bộ lọc HSD khi URL query ?expiry= bị xóa hoặc thay đổi
+  React.useEffect(() => {
+    if (
+      initialExpiryFilter &&
+      (VALID_EXPIRY_FILTERS as readonly string[]).includes(initialExpiryFilter)
+    ) {
+      setLotExpiryFilter(initialExpiryFilter);
+    } else {
+      setLotExpiryFilter("");
+    }
+  }, [initialExpiryFilter]);
+
+  const effectiveSubTab: InventorySubTab =
+    isShiftOpsKtv && (subTab === "overview" || subTab === "items") ? "lots" : subTab;
+
+  const handleSelectSubTab = React.useCallback(
+    (next: InventorySubTab) => {
+      const resolved = resolveSubTab(next, isShiftOpsKtv);
+      setSubTab(resolved);
+      onSubTabChange?.(resolved);
+    },
+    [isShiftOpsKtv, onSubTabChange],
+  );
+
+  const handleSubTabKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    const idx = visibleSubTabs.findIndex((t) => t.id === effectiveSubTab);
+    const safeIdx = idx === -1 ? 0 : idx;
+    const nextIdx =
+      e.key === "ArrowRight"
+        ? (safeIdx + 1) % visibleSubTabs.length
+        : (safeIdx - 1 + visibleSubTabs.length) % visibleSubTabs.length;
+    const nextId = visibleSubTabs[nextIdx].id;
+    handleSelectSubTab(nextId);
+    subTabRefs.current[nextId]?.focus();
+  };
 
   // Drawers
   const [itemDrawerOpen, setItemDrawerOpen] = React.useState(false);
@@ -99,6 +188,7 @@ export function InventoryTab({ isViewer, showFinancial, canApprove }: InventoryT
   const summaryQuery = useQuery({
     queryKey: ["mod014", "inventory", "summary"],
     queryFn: () => apiClient.getInventorySummary(),
+    enabled: !isShiftOpsKtv,
   });
 
   const itemsQuery = useQuery({
@@ -120,7 +210,7 @@ export function InventoryTab({ isViewer, showFinancial, canApprove }: InventoryT
         page: txPage,
         per_page: 30,
       }),
-    enabled: subTab === "ledger",
+    enabled: effectiveSubTab === "ledger",
   });
 
   const allItems = itemsQuery.data ?? EMPTY_ITEMS;
@@ -141,7 +231,7 @@ export function InventoryTab({ isViewer, showFinancial, canApprove }: InventoryT
         page: 1,
         per_page: 200,
       }),
-    enabled: subTab === "card" && Boolean(stockCardLotId),
+    enabled: effectiveSubTab === "card" && Boolean(stockCardLotId),
   });
 
   const invalidateAll = () => {
@@ -217,7 +307,7 @@ export function InventoryTab({ isViewer, showFinancial, canApprove }: InventoryT
     <div className="space-y-4">
       {toastMsg && (
         <Alert variant="success">
-          <CheckCircle2 className="size-4" />
+          <CheckCircle2 className="size-4" aria-hidden="true" />
           <AlertDescription>{toastMsg}</AlertDescription>
         </Alert>
       )}
@@ -228,7 +318,7 @@ export function InventoryTab({ isViewer, showFinancial, canApprove }: InventoryT
         ledgerQuery.error ||
         stockCardQuery.error) && (
         <Alert variant="destructive">
-          <AlertCircle className="size-4" />
+          <AlertCircle className="size-4" aria-hidden="true" />
           <AlertDescription>
             {(() => {
               const err =
@@ -245,22 +335,33 @@ export function InventoryTab({ isViewer, showFinancial, canApprove }: InventoryT
         </Alert>
       )}
 
-      {/* Thanh 5 sub-tab + Hành động nhanh FEFO */}
+      {/* Thanh sub-tab + Hành động nhanh FEFO */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div
           className="flex flex-wrap items-center gap-1 rounded-lg border border-border bg-card p-1"
           role="tablist"
-          aria-label="5 phân mục Kho Vật tư Hóa chất FEFO"
+          aria-label={
+            isShiftOpsKtv
+              ? "Phân mục thao tác kho trong ca"
+              : "5 phân mục Kho Vật tư Hóa chất FEFO"
+          }
+          onKeyDown={handleSubTabKeyDown}
         >
-          {SUB_TABS.map((t) => {
-            const active = subTab === t.id;
+          {visibleSubTabs.map((t) => {
+            const active = effectiveSubTab === t.id;
             return (
               <button
                 key={t.id}
+                ref={(el) => {
+                  subTabRefs.current[t.id] = el;
+                }}
+                id={`tab-inv-${t.id}`}
                 type="button"
                 role="tab"
+                tabIndex={active ? 0 : -1}
                 aria-selected={active}
-                onClick={() => setSubTab(t.id)}
+                aria-controls={`panel-inv-${t.id}`}
+                onClick={() => handleSelectSubTab(t.id)}
                 className={cn(
                   "rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap",
                   active
@@ -274,62 +375,91 @@ export function InventoryTab({ isViewer, showFinancial, canApprove }: InventoryT
           })}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={invalidateAll}
-            disabled={lotsQuery.isFetching}
-          >
-            <RefreshCw
-              className={`size-3.5 ${lotsQuery.isFetching ? "animate-spin" : ""}`}
-              aria-hidden="true"
-            />
-            Làm mới
-          </Button>
-          {!isViewer && (
-            <>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => openTx("OPEN_VIAL")}
-              >
-                <PackageOpen className="size-3.5 text-super" aria-hidden="true" />
-                Mở nắp lọ
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => openTx("EXPORT")}
-              >
-                <ArrowUpFromLine className="size-3.5 text-primary" aria-hidden="true" />
-                Xuất kho FEFO
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => {
-                  setToastMsg(null);
-                  setReceiveDefaultItemId(undefined);
-                  setReceiveLotOpen(true);
-                }}
-              >
-                <ArrowDownToLine className="size-3.5" aria-hidden="true" />
-                Nhập lô mới
-              </Button>
-            </>
-          )}
-        </div>
+        {!isViewer && (
+          <div className="flex flex-wrap items-center gap-2">
+            {isShiftOpsKtv ? (
+              <>
+                <Button
+                  type="button"
+                  size="default"
+                  className="h-9 px-4 text-sm font-semibold"
+                  onClick={() => openTx("EXPORT")}
+                >
+                  <ArrowUpFromLine className="size-4" aria-hidden="true" />
+                  Xuất kho
+                </Button>
+                <Button
+                  type="button"
+                  size="default"
+                  variant="outline"
+                  className="h-9 border-primary/40 px-4 text-sm font-semibold text-foreground hover:border-primary hover:bg-accent"
+                  onClick={() => openTx("OPEN_VIAL")}
+                >
+                  <PackageOpen className="size-4 text-super" aria-hidden="true" />
+                  Mở nắp lọ
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={invalidateAll}
+                  disabled={lotsQuery.isFetching}
+                >
+                  <RefreshCw
+                    className={`size-3.5 ${lotsQuery.isFetching ? "animate-spin" : ""}`}
+                    aria-hidden="true"
+                  />
+                  Làm mới
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => openTx("OPEN_VIAL")}
+                >
+                  <PackageOpen className="size-3.5 text-super" aria-hidden="true" />
+                  Mở nắp lọ
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => openTx("EXPORT")}
+                >
+                  <ArrowUpFromLine className="size-3.5 text-primary" aria-hidden="true" />
+                  Xuất kho FEFO
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => {
+                    setToastMsg(null);
+                    setReceiveDefaultItemId(undefined);
+                    setReceiveLotOpen(true);
+                  }}
+                >
+                  <ArrowDownToLine className="size-3.5" aria-hidden="true" />
+                  Nhập lô mới
+                </Button>
+              </>
+            )}
+          </div>
+        )}
       </div>
 
       {/* ===================================================================== */}
       {/* SUB-TAB 1: TỔNG QUAN & CẢNH BÁO FEFO                                   */}
       {/* ===================================================================== */}
-      {subTab === "overview" && (
-        <div className="space-y-4">
+      {effectiveSubTab === "overview" && (
+        <div
+          id="panel-inv-overview"
+          role="tabpanel"
+          aria-labelledby="tab-inv-overview"
+          className="space-y-4"
+        >
           <div
             className={cn(
               "grid grid-cols-2 gap-3",
@@ -411,7 +541,7 @@ export function InventoryTab({ isViewer, showFinancial, canApprove }: InventoryT
                     className="h-7 text-xs"
                     onClick={() => {
                       setLotStatusFilter("PENDING_ACCEPTANCE");
-                      setSubTab("lots");
+                      handleSelectSubTab("lots");
                     }}
                   >
                     Xem tất cả
@@ -523,8 +653,13 @@ export function InventoryTab({ isViewer, showFinancial, canApprove }: InventoryT
       {/* ===================================================================== */}
       {/* SUB-TAB 2: DANH MỤC VẬT TƯ / HÓA CHẤT (PRODUCT MASTER)                 */}
       {/* ===================================================================== */}
-      {subTab === "items" && (
-        <div className="space-y-3">
+      {effectiveSubTab === "items" && (
+        <div
+          id="panel-inv-items"
+          role="tabpanel"
+          aria-labelledby="tab-inv-items"
+          className="space-y-3"
+        >
           <Card>
             <CardContent className="p-3">
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -584,26 +719,26 @@ export function InventoryTab({ isViewer, showFinancial, canApprove }: InventoryT
               <table className="w-full min-w-[860px] border-collapse text-[13px]">
                 <thead>
                   <tr className="border-b border-border bg-muted/50 text-left text-xs font-semibold text-muted-foreground">
-                    <th className="h-9 px-3">Mã SKU</th>
-                    <th className="h-9 px-3">Tên vật tư / Hóa chất</th>
-                    <th className="h-9 px-3">Phân loại</th>
-                    <th className="h-9 px-3 text-right">Khả dụng / Tồn</th>
-                    <th className="h-9 px-3 text-right">Ngưỡng min</th>
-                    <th className="h-9 px-3">Cảnh báo hạn & Mở nắp</th>
-                    <th className="h-9 px-3 text-right">Thao tác</th>
+                    <th scope="col" className="h-9 px-3">Mã SKU</th>
+                    <th scope="col" className="h-9 px-3">Tên vật tư / Hóa chất</th>
+                    <th scope="col" className="h-9 px-3">Phân loại</th>
+                    <th scope="col" className="h-9 px-3 text-right">Khả dụng / Tồn</th>
+                    <th scope="col" className="h-9 px-3 text-right">Ngưỡng min</th>
+                    <th scope="col" className="h-9 px-3">Cảnh báo hạn & Mở nắp</th>
+                    {!isViewer && <th scope="col" className="h-9 px-3 text-right">Thao tác</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
                   {itemsQuery.isLoading ? (
                     <tr>
-                      <td colSpan={7} className="py-10 text-center text-muted-foreground">
+                      <td colSpan={isViewer ? 6 : 7} className="py-10 text-center text-muted-foreground">
                         <Loader2 className="mr-2 inline size-4 animate-spin" aria-hidden="true" />
                         Đang tải danh mục vật tư…
                       </td>
                     </tr>
                   ) : filteredItems.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="py-10 text-center text-muted-foreground">
+                      <td colSpan={isViewer ? 6 : 7} className="py-10 text-center text-muted-foreground">
                         Chưa có vật tư / hóa chất nào.
                       </td>
                     </tr>
@@ -651,8 +786,8 @@ export function InventoryTab({ isViewer, showFinancial, canApprove }: InventoryT
                             ? ` · Mở nắp ${it.default_open_vial_days} ngày`
                             : ""}
                         </td>
-                        <td className="px-3 py-1.5 text-right">
-                          {!isViewer && (
+                        {!isViewer && (
+                          <td className="px-3 py-1.5 text-right">
                             <div className="inline-flex items-center gap-1">
                               <Button
                                 type="button"
@@ -683,8 +818,8 @@ export function InventoryTab({ isViewer, showFinancial, canApprove }: InventoryT
                                 Sửa
                               </Button>
                             </div>
-                          )}
-                        </td>
+                          </td>
+                        )}
                       </tr>
                     ))
                   )}
@@ -698,8 +833,13 @@ export function InventoryTab({ isViewer, showFinancial, canApprove }: InventoryT
       {/* ===================================================================== */}
       {/* SUB-TAB 3: QUẢN LÝ LÔ & NGHIỆM THU 2429-BYT                            */}
       {/* ===================================================================== */}
-      {subTab === "lots" && (
-        <div className="space-y-3">
+      {effectiveSubTab === "lots" && (
+        <div
+          id="panel-inv-lots"
+          role="tabpanel"
+          aria-labelledby="tab-inv-lots"
+          className="space-y-3"
+        >
           <Card>
             <CardContent className="p-3">
               <div className="flex flex-wrap items-center gap-2">
@@ -754,21 +894,21 @@ export function InventoryTab({ isViewer, showFinancial, canApprove }: InventoryT
               <table className="w-full min-w-[960px] border-collapse text-[13px]">
                 <thead>
                   <tr className="border-b border-border bg-muted/50 text-left text-xs font-semibold text-muted-foreground">
-                    <th className="h-9 px-3">Lô & FEFO</th>
-                    <th className="h-9 px-3">Vật tư / Hóa chất</th>
-                    <th className="h-9 px-3">HSD đóng / Mở nắp</th>
-                    <th className="h-9 px-3 text-right">Tồn kho</th>
-                    {showFinancial && <th className="h-9 px-3 text-right">Đơn giá</th>}
-                    {showFinancial && <th className="h-9 px-3 text-right">Thành tiền</th>}
-                    <th className="h-9 px-3">Kiểm nhập 2429</th>
-                    <th className="h-9 px-3 text-right">Thao tác</th>
+                    <th scope="col" className="h-9 px-3">Lô & FEFO</th>
+                    <th scope="col" className="h-9 px-3">Vật tư / Hóa chất</th>
+                    <th scope="col" className="h-9 px-3">HSD đóng / Mở nắp</th>
+                    <th scope="col" className="h-9 px-3 text-right">Tồn kho</th>
+                    {showFinancial && <th scope="col" className="h-9 px-3 text-right">Đơn giá</th>}
+                    {showFinancial && <th scope="col" className="h-9 px-3 text-right">Thành tiền</th>}
+                    <th scope="col" className="h-9 px-3">Kiểm nhập 2429</th>
+                    {!isViewer && <th scope="col" className="h-9 px-3 text-right">Thao tác</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
                   {lotsQuery.isLoading ? (
                     <tr>
                       <td
-                        colSpan={showFinancial ? 8 : 6}
+                        colSpan={(showFinancial ? 7 : 5) + (isViewer ? 0 : 1)}
                         className="py-10 text-center text-muted-foreground"
                       >
                         <Loader2 className="mr-2 inline size-4 animate-spin" aria-hidden="true" />
@@ -778,7 +918,7 @@ export function InventoryTab({ isViewer, showFinancial, canApprove }: InventoryT
                   ) : filteredLots.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={showFinancial ? 8 : 6}
+                        colSpan={(showFinancial ? 7 : 5) + (isViewer ? 0 : 1)}
                         className="py-10 text-center text-muted-foreground"
                       >
                         Không tìm thấy lô hàng nào phù hợp.
@@ -844,24 +984,24 @@ export function InventoryTab({ isViewer, showFinancial, canApprove }: InventoryT
                             {LOT_QC_STATUS_META[lot.qc_status].label}
                           </Badge>
                         </td>
-                        <td className="px-3 py-1.5 text-right align-middle">
-                          <div className="inline-flex items-center justify-end gap-1">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              className="h-7 px-2 text-xs"
-                              onClick={() => {
-                                setStockCardLotId(lot.id);
-                                setSubTab("card");
-                              }}
-                              title="Xem Thẻ kho của lô"
-                              aria-label={`Xem Thẻ kho của lô ${lot.lot_number}`}
-                            >
-                              <History className="size-3.5" aria-hidden="true" />
-                            </Button>
-                            {!isViewer && (
-                              <>
+                        {!isViewer && (
+                          <td className="px-3 py-1.5 text-right align-middle">
+                            <div className="inline-flex items-center justify-end gap-1">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 px-2 text-xs"
+                                onClick={() => {
+                                  setStockCardLotId(lot.id);
+                                  handleSelectSubTab("card");
+                                }}
+                                title="Xem Thẻ kho của lô"
+                                aria-label={`Xem Thẻ kho của lô ${lot.lot_number}`}
+                              >
+                                <History className="size-3.5" aria-hidden="true" />
+                              </Button>
+                              {!isShiftOpsKtv && (
                                 <Button
                                   type="button"
                                   variant="outline"
@@ -871,21 +1011,32 @@ export function InventoryTab({ isViewer, showFinancial, canApprove }: InventoryT
                                 >
                                   {canApprove ? "Nghiệm thu" : "COA"}
                                 </Button>
-                                {lot.can_export && (
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    className="h-7 px-2 text-xs"
-                                    onClick={() => openTx("EXPORT", lot.id)}
-                                  >
-                                    Xuất FEFO
-                                  </Button>
-                                )}
-                              </>
-                            )}
-                          </div>
-                        </td>
+                              )}
+                              {lot.can_export && isShiftOpsKtv && (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-7 px-2 text-xs"
+                                  onClick={() => openTx("OPEN_VIAL", lot.id)}
+                                >
+                                  Mở nắp
+                                </Button>
+                              )}
+                              {lot.can_export && (
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-7 px-2 text-xs"
+                                  onClick={() => openTx("EXPORT", lot.id)}
+                                >
+                                  {isShiftOpsKtv ? "Xuất kho" : "Xuất FEFO"}
+                                </Button>
+                              )}
+                            </div>
+                          </td>
+                        )}
                       </tr>
                     ))
                   )}
@@ -899,8 +1050,13 @@ export function InventoryTab({ isViewer, showFinancial, canApprove }: InventoryT
       {/* ===================================================================== */}
       {/* SUB-TAB 4: SỔ GIAO DỊCH BẤT BIẾN (INSERT-ONLY)                         */}
       {/* ===================================================================== */}
-      {subTab === "ledger" && (
-        <div className="space-y-3">
+      {effectiveSubTab === "ledger" && (
+        <div
+          id="panel-inv-ledger"
+          role="tabpanel"
+          aria-labelledby="tab-inv-ledger"
+          className="space-y-3"
+        >
           <Card>
             <CardContent className="p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -938,10 +1094,12 @@ export function InventoryTab({ isViewer, showFinancial, canApprove }: InventoryT
                     ))}
                   </Select>
                 </div>
-                <Badge variant="super">
-                  <Lock className="size-3" aria-hidden="true" />
-                  Sổ bất biến 3 lớp (chỉ ghi thêm — cấm sửa/xóa)
-                </Badge>
+                {!isViewer && !isShiftOpsKtv && (
+                  <Badge variant="super">
+                    <Lock className="size-3" aria-hidden="true" />
+                    Sổ bất biến 3 lớp (chỉ ghi thêm — cấm sửa/xóa)
+                  </Badge>
+                )}
               </div>
             </CardContent>
           </Card>
@@ -956,14 +1114,14 @@ export function InventoryTab({ isViewer, showFinancial, canApprove }: InventoryT
               <table className="w-full min-w-[940px] border-collapse text-[13px]">
                 <thead>
                   <tr className="border-b border-border bg-muted/50 text-left text-xs font-semibold text-muted-foreground">
-                    <th className="h-9 px-3">Thời gian</th>
-                    <th className="h-9 px-3">Loại phiếu</th>
-                    <th className="h-9 px-3">Vật tư & Số lô</th>
-                    <th className="h-9 px-3 text-right">Biến động</th>
-                    <th className="h-9 px-3 text-right">Tồn sau GD</th>
-                    {showFinancial && <th className="h-9 px-3 text-right">Đơn giá chốt</th>}
-                    {showFinancial && <th className="h-9 px-3 text-right">Giá trị GD</th>}
-                    <th className="h-9 px-3">Người thực hiện & Lý do</th>
+                    <th scope="col" className="h-9 px-3">Thời gian</th>
+                    <th scope="col" className="h-9 px-3">Loại phiếu</th>
+                    <th scope="col" className="h-9 px-3">Vật tư & Số lô</th>
+                    <th scope="col" className="h-9 px-3 text-right">Biến động</th>
+                    <th scope="col" className="h-9 px-3 text-right">Tồn sau GD</th>
+                    {showFinancial && <th scope="col" className="h-9 px-3 text-right">Đơn giá chốt</th>}
+                    {showFinancial && <th scope="col" className="h-9 px-3 text-right">Giá trị GD</th>}
+                    <th scope="col" className="h-9 px-3">Người thực hiện & Lý do</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -1086,12 +1244,17 @@ export function InventoryTab({ isViewer, showFinancial, canApprove }: InventoryT
       {/* ===================================================================== */}
       {/* SUB-TAB 5: THẺ KHO & TRUY XUẤT THEO LÔ                                 */}
       {/* ===================================================================== */}
-      {subTab === "card" && (
-        <div className="space-y-3">
+      {effectiveSubTab === "card" && (
+        <div
+          id="panel-inv-card"
+          role="tabpanel"
+          aria-labelledby="tab-inv-card"
+          className="space-y-3"
+        >
           <Card>
             <CardContent className="p-3.5 space-y-3">
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-2 flex-1 max-w-xl">
+                <div className="flex min-w-0 items-center gap-2 flex-1 max-w-xl">
                   <BookOpenCheck className="size-4 text-primary shrink-0" aria-hidden="true" />
                   <Select
                     value={stockCardLotId}
@@ -1185,13 +1348,13 @@ export function InventoryTab({ isViewer, showFinancial, canApprove }: InventoryT
               <table className="w-full min-w-[780px] border-collapse text-[13px]">
                 <thead>
                   <tr className="border-b border-border bg-muted/50 text-left text-xs font-semibold text-muted-foreground">
-                    <th className="h-9 px-3">STT</th>
-                    <th className="h-9 px-3">Thời điểm</th>
-                    <th className="h-9 px-3">Chứng từ</th>
-                    <th className="h-9 px-3">Nghiệp vụ</th>
-                    <th className="h-9 px-3 text-right">Nhập / Xuất</th>
-                    <th className="h-9 px-3 text-right">Tồn lũy kế</th>
-                    <th className="h-9 px-3">Người ghi & Diễn giải</th>
+                    <th scope="col" className="h-9 px-3">STT</th>
+                    <th scope="col" className="h-9 px-3">Thời điểm</th>
+                    <th scope="col" className="h-9 px-3">Chứng từ</th>
+                    <th scope="col" className="h-9 px-3">Nghiệp vụ</th>
+                    <th scope="col" className="h-9 px-3 text-right">Nhập / Xuất</th>
+                    <th scope="col" className="h-9 px-3 text-right">Tồn lũy kế</th>
+                    <th scope="col" className="h-9 px-3">Người ghi & Diễn giải</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -1255,54 +1418,60 @@ export function InventoryTab({ isViewer, showFinancial, canApprove }: InventoryT
       )}
 
       {/* Drawers */}
-      <InventoryItemDrawer
-        open={itemDrawerOpen}
-        editing={editingItem}
-        onClose={() => setItemDrawerOpen(false)}
-        onSaved={(msg) => {
-          setToastMsg(msg);
-          invalidateAll();
-        }}
-      />
+      {!isViewer && !isShiftOpsKtv && (
+        <>
+          <InventoryItemDrawer
+            open={itemDrawerOpen}
+            editing={editingItem}
+            onClose={() => setItemDrawerOpen(false)}
+            onSaved={(msg) => {
+              setToastMsg(msg);
+              invalidateAll();
+            }}
+          />
 
-      <ReceiveLotDrawer
-        open={receiveLotOpen}
-        items={allItems}
-        defaultItemId={receiveDefaultItemId}
-        showFinancial={showFinancial}
-        canApprove={canApprove}
-        onClose={() => setReceiveLotOpen(false)}
-        onSaved={(msg) => {
-          setToastMsg(msg);
-          invalidateAll();
-        }}
-      />
+          <ReceiveLotDrawer
+            open={receiveLotOpen}
+            items={allItems}
+            defaultItemId={receiveDefaultItemId}
+            showFinancial={showFinancial}
+            canApprove={canApprove}
+            onClose={() => setReceiveLotOpen(false)}
+            onSaved={(msg) => {
+              setToastMsg(msg);
+              invalidateAll();
+            }}
+          />
 
-      <LotAcceptanceDrawer
-        lot={activeInspectLot}
-        isViewer={isViewer}
-        canApprove={canApprove}
-        showFinancial={showFinancial}
-        onClose={() => setInspectLot(null)}
-        onUpdated={(msg) => {
-          setToastMsg(msg);
-          invalidateAll();
-        }}
-      />
+          <LotAcceptanceDrawer
+            lot={activeInspectLot}
+            isViewer={isViewer}
+            canApprove={canApprove}
+            showFinancial={showFinancial}
+            onClose={() => setInspectLot(null)}
+            onUpdated={(msg) => {
+              setToastMsg(msg);
+              invalidateAll();
+            }}
+          />
+        </>
+      )}
 
-      <StockTransactionDrawer
-        open={txDrawerOpen}
-        initialTxType={txDrawerType}
-        initialLotId={txDrawerLotId}
-        lots={allLots}
-        showFinancial={showFinancial}
-        canApprove={canApprove}
-        onClose={() => setTxDrawerOpen(false)}
-        onSaved={(msg) => {
-          setToastMsg(msg);
-          invalidateAll();
-        }}
-      />
+      {!isViewer && (
+        <StockTransactionDrawer
+          open={txDrawerOpen}
+          initialTxType={txDrawerType}
+          initialLotId={txDrawerLotId}
+          lots={allLots}
+          showFinancial={showFinancial}
+          canApprove={canApprove}
+          onClose={() => setTxDrawerOpen(false)}
+          onSaved={(msg) => {
+            setToastMsg(msg);
+            invalidateAll();
+          }}
+        />
+      )}
     </div>
   );
 }

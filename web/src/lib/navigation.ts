@@ -23,7 +23,11 @@ import {
   ShieldCheck,
 } from "lucide-react";
 
-import type { MeResponse } from "@/lib/types";
+import type { MeResponse, RoleCode } from "@/lib/types";
+
+export function isSimplifiedRole(role: RoleCode | null | undefined): boolean {
+  return role === "LAB_STAFF" || role === "VIEWER";
+}
 
 export interface NavItemDef {
   to: string;
@@ -89,7 +93,6 @@ export const NAV_GROUPS: NavGroupDef[] = [
         label: "Danh mục XN & Lô QC",
         moduleCode: "MOD-003-CAT",
         icon: ListChecks,
-        phase: "GĐ 2",
       },
       {
         to: "/iqc",
@@ -253,11 +256,13 @@ export const NAV_GROUPS: NavGroupDef[] = [
 
 export function filterNavGroups(me: MeResponse | null): NavGroupDef[] {
   if (!me) return [];
+  const simplified = isSimplifiedRole(me.role);
   return NAV_GROUPS.map((group) => ({
     ...group,
-    items: group.items.filter((item) =>
-      item.isVisible ? item.isVisible(me) : true,
-    ),
+    items: group.items.filter((item) => {
+      if (simplified && item.phase) return false;
+      return item.isVisible ? item.isVisible(me) : true;
+    }),
   })).filter((g) => g.items.length > 0);
 }
 

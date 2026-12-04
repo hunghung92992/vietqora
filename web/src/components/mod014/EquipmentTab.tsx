@@ -4,7 +4,6 @@ import {
   AlertCircle,
   Cable,
   CheckCircle2,
-  ClipboardList,
   Loader2,
   Pencil,
   Plus,
@@ -35,13 +34,46 @@ import type { DeviceStatus, EquipmentDto, EquipmentGroupType } from "@/lib/types
 
 interface EquipmentTabProps {
   isViewer: boolean;
+  isLabStaff?: boolean;
+  canApprove?: boolean;
   showFinancial: boolean;
+  initialStatusFilter?: string;
 }
 
-export function EquipmentTab({ isViewer, showFinancial }: EquipmentTabProps) {
+const VALID_DEVICE_STATUSES: readonly DeviceStatus[] = [
+  "ACTIVE",
+  "MAINTENANCE",
+  "BROKEN",
+  "RETIRED",
+];
+
+export function EquipmentTab({
+  isViewer,
+  isLabStaff = false,
+  canApprove = false,
+  showFinancial,
+  initialStatusFilter,
+}: EquipmentTabProps) {
   const queryClient = useQueryClient();
+  const canManageEquipment = !isViewer && !(isLabStaff && !canApprove);
   const [groupFilter, setGroupFilter] = React.useState<string>("");
-  const [statusFilter, setStatusFilter] = React.useState<string>("");
+  const [statusFilter, setStatusFilter] = React.useState<string>(() =>
+    initialStatusFilter &&
+    (VALID_DEVICE_STATUSES as readonly string[]).includes(initialStatusFilter)
+      ? initialStatusFilter
+      : "",
+  );
+
+  React.useEffect(() => {
+    if (
+      initialStatusFilter &&
+      (VALID_DEVICE_STATUSES as readonly string[]).includes(initialStatusFilter)
+    ) {
+      setStatusFilter(initialStatusFilter);
+    } else {
+      setStatusFilter("");
+    }
+  }, [initialStatusFilter]);
   const [searchText, setSearchText] = React.useState("");
   const deferredSearch = React.useDeferredValue(searchText);
   const [formOpen, setFormOpen] = React.useState(false);
@@ -75,14 +107,14 @@ export function EquipmentTab({ isViewer, showFinancial }: EquipmentTabProps) {
     <div className="space-y-4">
       {toastMsg && (
         <Alert variant="success">
-          <CheckCircle2 className="size-4" />
+          <CheckCircle2 className="size-4" aria-hidden="true" />
           <AlertDescription>{toastMsg}</AlertDescription>
         </Alert>
       )}
 
       {equipmentQuery.error && (
         <Alert variant="destructive">
-          <AlertCircle className="size-4" />
+          <AlertCircle className="size-4" aria-hidden="true" />
           <AlertDescription>
             {equipmentQuery.error instanceof ApiError
               ? equipmentQuery.error.detail
@@ -185,35 +217,37 @@ export function EquipmentTab({ isViewer, showFinancial }: EquipmentTabProps) {
               </Select>
             </div>
 
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={handleRefresh}
-                disabled={equipmentQuery.isFetching}
-              >
-                <RefreshCw
-                  className={`size-3.5 ${equipmentQuery.isFetching ? "animate-spin" : ""}`}
-                  aria-hidden="true"
-                />
-                Làm mới
-              </Button>
-              {!isViewer && (
+            {!isViewer && (
+              <div className="flex items-center gap-2">
                 <Button
                   type="button"
+                  variant="outline"
                   size="sm"
-                  onClick={() => {
-                    setToastMsg(null);
-                    setEditingEquipment(null);
-                    setFormOpen(true);
-                  }}
+                  onClick={handleRefresh}
+                  disabled={equipmentQuery.isFetching}
                 >
-                  <Plus className="size-3.5" aria-hidden="true" />
-                  Thêm thiết bị
+                  <RefreshCw
+                    className={`size-3.5 ${equipmentQuery.isFetching ? "animate-spin" : ""}`}
+                    aria-hidden="true"
+                  />
+                  Làm mới
                 </Button>
-              )}
-            </div>
+                {canManageEquipment && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => {
+                      setToastMsg(null);
+                      setEditingEquipment(null);
+                      setFormOpen(true);
+                    }}
+                  >
+                    <Plus className="size-3.5" aria-hidden="true" />
+                    Thêm thiết bị
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
         </CardContent>
       </Card>
@@ -236,20 +270,22 @@ export function EquipmentTab({ isViewer, showFinancial }: EquipmentTabProps) {
                 <th scope="col" className="h-9 px-3">Hạn hiệu chuẩn</th>
                 <th scope="col" className="h-9 px-3 text-right">Chu kỳ BT</th>
                 <th scope="col" className="h-9 px-3">Trạng thái</th>
-                <th scope="col" className="h-9 px-3 text-right">Thao tác</th>
+                {!isViewer && (
+                  <th scope="col" className="h-9 px-3 text-right">Thao tác</th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
               {equipmentQuery.isLoading ? (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center text-muted-foreground">
+                  <td colSpan={isViewer ? 7 : 8} className="py-10 text-center text-muted-foreground">
                     <Loader2 className="mr-2 inline size-4 animate-spin" aria-hidden="true" />
                     Đang tải danh sách thiết bị…
                   </td>
                 </tr>
               ) : items.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-10 text-center text-muted-foreground">
+                  <td colSpan={isViewer ? 7 : 8} className="py-10 text-center text-muted-foreground">
                     Không tìm thấy thiết bị nào phù hợp bộ lọc hiện tại.
                   </td>
                 </tr>
@@ -305,40 +341,38 @@ export function EquipmentTab({ isViewer, showFinancial }: EquipmentTabProps) {
                         {DEVICE_STATUS_META[eq.status].label}
                       </Badge>
                     </td>
-                    <td className="px-3 py-1.5 text-right align-middle">
-                      <div className="inline-flex items-center justify-end gap-1">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          className="h-7 px-2 text-xs"
-                          onClick={() => setMaintenanceEquipment(eq)}
-                        >
-                          {isViewer ? (
-                            <ClipboardList className="size-3.5" aria-hidden="true" />
-                          ) : (
-                            <Wrench className="size-3.5" aria-hidden="true" />
-                          )}
-                          Nhật ký
-                        </Button>
-                        {!isViewer && (
+                    {!isViewer && (
+                      <td className="px-3 py-1.5 text-right align-middle">
+                        <div className="inline-flex items-center justify-end gap-1">
                           <Button
                             type="button"
-                            variant="ghost"
+                            variant="outline"
                             size="sm"
                             className="h-7 px-2 text-xs"
-                            onClick={() => {
-                              setToastMsg(null);
-                              setEditingEquipment(eq);
-                              setFormOpen(true);
-                            }}
+                            onClick={() => setMaintenanceEquipment(eq)}
                           >
-                            <Pencil className="size-3.5" aria-hidden="true" />
-                            Sửa
+                            <Wrench className="size-3.5" aria-hidden="true" />
+                            Nhật ký
                           </Button>
-                        )}
-                      </div>
-                    </td>
+                          {canManageEquipment && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 px-2 text-xs"
+                              onClick={() => {
+                                setToastMsg(null);
+                                setEditingEquipment(eq);
+                                setFormOpen(true);
+                              }}
+                            >
+                              <Pencil className="size-3.5" aria-hidden="true" />
+                              Sửa
+                            </Button>
+                          )}
+                        </div>
+                      </td>
+                    )}
                   </tr>
                 ))
               )}
@@ -347,23 +381,27 @@ export function EquipmentTab({ isViewer, showFinancial }: EquipmentTabProps) {
         </div>
       </Card>
 
-      <EquipmentFormDrawer
-        open={formOpen}
-        editing={editingEquipment}
-        onClose={() => setFormOpen(false)}
-        onSaved={(msg) => {
-          setToastMsg(msg);
-          handleRefresh();
-        }}
-      />
+      {canManageEquipment && (
+        <EquipmentFormDrawer
+          open={formOpen}
+          editing={editingEquipment}
+          onClose={() => setFormOpen(false)}
+          onSaved={(msg) => {
+            setToastMsg(msg);
+            handleRefresh();
+          }}
+        />
+      )}
 
-      <EquipmentMaintenanceDrawer
-        equipment={activeMaintenanceEquipment}
-        onClose={() => setMaintenanceEquipment(null)}
-        isViewer={isViewer}
-        showFinancial={showFinancial}
-        onEquipmentMutated={handleRefresh}
-      />
+      {!isViewer && (
+        <EquipmentMaintenanceDrawer
+          equipment={activeMaintenanceEquipment}
+          onClose={() => setMaintenanceEquipment(null)}
+          isViewer={isViewer}
+          showFinancial={showFinancial}
+          onEquipmentMutated={handleRefresh}
+        />
+      )}
     </div>
   );
 }
