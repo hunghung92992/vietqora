@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RightDrawer } from "@/components/ui/right-drawer";
 import { Select } from "@/components/ui/select";
+import { useAuth } from "@/contexts/auth-context";
 import { ApiError, apiClient } from "@/lib/api";
 import type {
   CreateEquipmentRequest,
@@ -41,12 +42,23 @@ export function EquipmentFormDrawer({
   onClose,
   onSaved,
 }: EquipmentFormDrawerProps) {
+  const { hasFlag } = useAuth();
+  const canManageLis = hasFlag("MANAGE_LIS_BRIDGE_SANDBOX");
   const [code, setCode] = React.useState("");
   const [name, setName] = React.useState("");
   const [department, setDepartment] = React.useState("BIOCHEMISTRY");
   const [groupType, setGroupType] = React.useState<EquipmentGroupType>("MAIN_ANALYZER");
   const [model, setModel] = React.useState("");
   const [serialNumber, setSerialNumber] = React.useState("");
+  const [manufacturer, setManufacturer] = React.useState("");
+  const [countryOfOrigin, setCountryOfOrigin] = React.useState("");
+  const [commissionedDate, setCommissionedDate] = React.useState("");
+  const [operatingRange, setOperatingRange] = React.useState("");
+  const [managerName, setManagerName] = React.useState("");
+  const [managerPhone, setManagerPhone] = React.useState("");
+  const [managingUnit, setManagingUnit] = React.useState("");
+  const [requiresCalibration, setRequiresCalibration] = React.useState(false);
+  const [calIntervalMonths, setCalIntervalMonths] = React.useState("12");
   const [protocol, setProtocol] = React.useState<LisProtocol>("NONE");
   const [connMode, setConnMode] = React.useState<ConnMode>("NONE");
   const [tcpIp, setTcpIp] = React.useState("");
@@ -72,6 +84,20 @@ export function EquipmentFormDrawer({
       setGroupType(editing.group_type);
       setModel(editing.model);
       setSerialNumber(editing.serial_number ?? "");
+      setManufacturer(editing.manufacturer ?? "");
+      setCountryOfOrigin(editing.country_of_origin ?? "");
+      setCommissionedDate(editing.commissioned_date ?? "");
+      setOperatingRange(editing.operating_range ?? "");
+      setManagerName(editing.manager_name ?? "");
+      setManagerPhone(editing.manager_phone ?? "");
+      setManagingUnit(editing.qtql014_meta?.managing_unit ?? "");
+      setRequiresCalibration(Boolean(editing.requires_calibration));
+      setCalIntervalMonths(
+        editing.calibration_interval_months !== null &&
+          editing.calibration_interval_months !== undefined
+          ? String(editing.calibration_interval_months)
+          : "12",
+      );
       setProtocol(editing.protocol);
       setConnMode(editing.connection_config.type);
       if (editing.connection_config.type === "TCP_IP") {
@@ -109,6 +135,15 @@ export function EquipmentFormDrawer({
       setGroupType("MAIN_ANALYZER");
       setModel("");
       setSerialNumber("");
+      setManufacturer("");
+      setCountryOfOrigin("");
+      setCommissionedDate("");
+      setOperatingRange("");
+      setManagerName("");
+      setManagerPhone("");
+      setManagingUnit("");
+      setRequiresCalibration(false);
+      setCalIntervalMonths("12");
       setProtocol("NONE");
       setConnMode("NONE");
       setTcpIp("");
@@ -174,6 +209,21 @@ export function EquipmentFormDrawer({
         connectionConfig = { type: "FILE", path: filePath.trim() };
       }
 
+      const calMonthsParsed =
+        requiresCalibration && calIntervalMonths.trim() !== ""
+          ? Number.parseInt(calIntervalMonths, 10)
+          : null;
+      if (
+        calMonthsParsed !== null &&
+        (Number.isNaN(calMonthsParsed) || calMonthsParsed < 0 || calMonthsParsed > 120)
+      ) {
+        throw new Error("Chu kỳ hiệu chuẩn phải từ 0 đến 120 tháng.");
+      }
+
+      const qtql014Meta = managingUnit.trim()
+        ? { managing_unit: managingUnit.trim() }
+        : undefined;
+
       if (editing) {
         const payload: UpdateEquipmentRequest = {
           name: name.trim(),
@@ -181,8 +231,18 @@ export function EquipmentFormDrawer({
           group_type: groupType,
           model: model.trim(),
           serial_number: serialNumber.trim() ? serialNumber.trim() : null,
-          protocol,
-          connection_config: connectionConfig,
+          manufacturer: manufacturer.trim() ? manufacturer.trim() : null,
+          country_of_origin: countryOfOrigin.trim() ? countryOfOrigin.trim() : null,
+          commissioned_date: commissionedDate || null,
+          operating_range: operatingRange.trim() ? operatingRange.trim() : null,
+          manager_name: managerName.trim() ? managerName.trim() : null,
+          manager_phone: managerPhone.trim() ? managerPhone.trim() : null,
+          requires_calibration: requiresCalibration,
+          calibration_interval_months: calMonthsParsed,
+          ...(qtql014Meta ? { qtql014_meta: qtql014Meta } : {}),
+          ...(canManageLis
+            ? { protocol, connection_config: connectionConfig }
+            : {}),
           maintenance_interval_days: interval,
           last_maintenance_date: lastMaintDate || null,
           next_calibration_date: nextCalDate || null,
@@ -198,8 +258,17 @@ export function EquipmentFormDrawer({
         group_type: groupType,
         model: model.trim(),
         serial_number: serialNumber.trim() ? serialNumber.trim() : null,
-        protocol,
-        connection_config: connectionConfig,
+        manufacturer: manufacturer.trim() ? manufacturer.trim() : null,
+        country_of_origin: countryOfOrigin.trim() ? countryOfOrigin.trim() : null,
+        commissioned_date: commissionedDate || null,
+        operating_range: operatingRange.trim() ? operatingRange.trim() : null,
+        manager_name: managerName.trim() ? managerName.trim() : null,
+        manager_phone: managerPhone.trim() ? managerPhone.trim() : null,
+        requires_calibration: requiresCalibration,
+        calibration_interval_months: calMonthsParsed,
+        ...(qtql014Meta ? { qtql014_meta: qtql014Meta } : {}),
+        protocol: canManageLis ? protocol : "NONE",
+        connection_config: canManageLis ? connectionConfig : { type: "NONE" },
         maintenance_interval_days: interval,
         last_maintenance_date: lastMaintDate || null,
         next_calibration_date: nextCalDate || null,
@@ -285,11 +354,28 @@ export function EquipmentFormDrawer({
                 id="eq-code"
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
-                placeholder="VD: AU680-01 hoặc PIP-100-01"
+                placeholder="VD: HH-01, SH-01, LT-01 hoặc PIP-100-01"
                 required
                 disabled={Boolean(editing)}
                 maxLength={64}
               />
+              {!editing && (
+                <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                  <span className="text-[10px] text-muted-foreground">Gợi ý mã (Mục 5.2.3):</span>
+                  {["HH-01", "SH-01", "LT-01", "NT-01", "TL-01", "MT-01", "IO-01", "A1C-01"].map(
+                    (prefix) => (
+                      <button
+                        key={prefix}
+                        type="button"
+                        onClick={() => setCode(prefix)}
+                        className="rounded border border-border bg-muted/40 px-1.5 py-0.5 font-mono text-[10px] text-foreground hover:bg-muted"
+                      >
+                        {prefix}
+                      </button>
+                    ),
+                  )}
+                </div>
+              )}
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="eq-group">
@@ -385,7 +471,91 @@ export function EquipmentFormDrawer({
           </div>
         </section>
 
-        {/* Nhóm 2: Cấu hình kết nối LIS */}
+        {/* Nhóm 1b: Hồ sơ quản lý theo quy trình XN.QTQL.014 v2.0 (Nhãn 1, BM.04, BM.07, BM.09, BM.10) */}
+        <section className="space-y-3 rounded-md border border-border bg-card p-3.5">
+          <div>
+            <h3 className="text-xs font-semibold text-foreground">
+              Hồ sơ quản lý thiết bị (XN.QTQL.014 v2.0)
+            </h3>
+            <p className="text-xs text-muted-foreground">
+              Thông tin nguồn gốc, người quản lý và dải sử dụng phục vụ in 3 Nhãn thiết bị và xuất BM.04, BM.07, BM.09, BM.10.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="eq-manufacturer">Hãng sản xuất</Label>
+              <Input
+                id="eq-manufacturer"
+                value={manufacturer}
+                onChange={(e) => setManufacturer(e.target.value)}
+                placeholder="VD: Roche / Sysmex / Eppendorf"
+                maxLength={150}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="eq-country">Nước sản xuất</Label>
+              <Input
+                id="eq-country"
+                value={countryOfOrigin}
+                onChange={(e) => setCountryOfOrigin(e.target.value)}
+                placeholder="VD: Nhật Bản / Đức / Mỹ"
+                maxLength={100}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="eq-commissioned">Ngày đưa vào sử dụng</Label>
+              <Input
+                id="eq-commissioned"
+                type="date"
+                value={commissionedDate}
+                onChange={(e) => setCommissionedDate(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="eq-operating-range">Giới hạn thường dùng</Label>
+              <Input
+                id="eq-operating-range"
+                value={operatingRange}
+                onChange={(e) => setOperatingRange(e.target.value)}
+                placeholder="VD: 2–8°C hoặc 10–100 µL"
+                maxLength={200}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="eq-manager-name">Người quản lý TTB (in trên Nhãn 1)</Label>
+              <Input
+                id="eq-manager-name"
+                value={managerName}
+                onChange={(e) => setManagerName(e.target.value)}
+                placeholder="VD: KS. Nguyễn Văn A"
+                maxLength={120}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="eq-manager-phone">ĐT liên lạc người QL-TTB</Label>
+              <Input
+                id="eq-manager-phone"
+                value={managerPhone}
+                onChange={(e) => setManagerPhone(e.target.value)}
+                placeholder="VD: 0909-123-456"
+                maxLength={32}
+              />
+            </div>
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label htmlFor="eq-managing-unit">Đơn vị quản lý (BM.10)</Label>
+              <Input
+                id="eq-managing-unit"
+                value={managingUnit}
+                onChange={(e) => setManagingUnit(e.target.value)}
+                placeholder="Mặc định: Khoa Xét nghiệm"
+                maxLength={120}
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* Nhóm 2: Cấu hình kết nối LIS (chỉ hiện khi có cờ MANAGE_LIS_BRIDGE_SANDBOX) */}
+        {canManageLis && (
         <section className="space-y-3 rounded-md border border-border bg-muted/30 p-3.5">
           <div>
             <h3 className="text-xs font-semibold text-foreground">
@@ -536,12 +706,40 @@ export function EquipmentFormDrawer({
             </div>
           )}
         </section>
+        )}
 
         {/* Nhóm 3: Lịch bảo trì & hiệu chuẩn */}
         <section className="space-y-3">
           <h3 className="text-xs font-semibold text-muted-foreground">
-            Chu kỳ bảo trì & hạn hiệu chuẩn / kiểm định
+            Chu kỳ bảo trì & hạn hiệu chuẩn / kiểm định (BM.06 & BM.07)
           </h3>
+          <div className="flex flex-wrap items-center gap-4">
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-foreground">
+              <input
+                type="checkbox"
+                checked={requiresCalibration}
+                onChange={(e) => setRequiresCalibration(e.target.checked)}
+                className="size-4 accent-primary"
+              />
+              <span>Thuộc danh mục cần hiệu chuẩn định kỳ (BM.07)</span>
+            </label>
+            {requiresCalibration && (
+              <div className="flex items-center gap-2">
+                <Label htmlFor="eq-cal-months" className="text-xs whitespace-nowrap">
+                  Chu kỳ HC (tháng):
+                </Label>
+                <Input
+                  id="eq-cal-months"
+                  type="number"
+                  min={0}
+                  max={120}
+                  value={calIntervalMonths}
+                  onChange={(e) => setCalIntervalMonths(e.target.value)}
+                  className="h-8 w-20 text-xs tabular-nums"
+                />
+              </div>
+            )}
+          </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="space-y-1.5">
               <Label htmlFor="eq-maint-interval">Chu kỳ bảo trì (ngày)</Label>

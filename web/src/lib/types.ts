@@ -627,6 +627,38 @@ export type EquipmentConnectionConfig =
     }
   | { type: "FILE"; path: string };
 
+export type DecontaminationReason = "CALIBRATION" | "MAINTENANCE" | "REPAIR" | "LIQUIDATION";
+
+export type DecontaminationPostStatus =
+  | "NORMAL"
+  | "SENT_CALIBRATION"
+  | "SENT_REPAIR"
+  | "LIQUIDATION";
+
+export type CalibrationReviewResult = "PASS" | "FAIL" | "PASS_WITH_CORRECTION";
+
+export type DirectorDecision = "PENDING" | "APPROVED_TRANSFER";
+
+export type DirectorTransferTarget = "APPRAISAL" | "REPAIR" | "MAINTENANCE";
+
+export interface EquipmentQtql014Meta {
+  managing_unit?: string;
+  status_changed_date?: string;
+  last_decontamination_at?: string;
+  last_decontamination_reason?: DecontaminationReason;
+  last_decontamination_agent?: string;
+  last_decontamination_post_status?: DecontaminationPostStatus;
+  decommission_log_id?: string;
+  decommission_date?: string;
+  decommission_reason?: string;
+  decommission_request?: string;
+  director_decision?: DirectorDecision;
+  director_transfer_targets?: DirectorTransferTarget[];
+  director_notes?: string[];
+  notes?: string;
+  [key: string]: unknown;
+}
+
 export interface EquipmentDto {
   id: string;
   tenant_id: string;
@@ -636,6 +668,15 @@ export interface EquipmentDto {
   group_type: EquipmentGroupType;
   model: string;
   serial_number: string | null;
+  manufacturer: string | null;
+  country_of_origin: string | null;
+  commissioned_date: string | null;
+  operating_range: string | null;
+  manager_name: string | null;
+  manager_phone: string | null;
+  calibration_interval_months: number | null;
+  requires_calibration: boolean;
+  qtql014_meta: EquipmentQtql014Meta;
   protocol: LisProtocol;
   connection_config: EquipmentConnectionConfig;
   lis_driver_profile: Record<string, unknown> | null;
@@ -671,6 +712,15 @@ export interface CreateEquipmentRequest {
   group_type: EquipmentGroupType;
   model: string;
   serial_number?: string | null;
+  manufacturer?: string | null;
+  country_of_origin?: string | null;
+  commissioned_date?: string | null;
+  operating_range?: string | null;
+  manager_name?: string | null;
+  manager_phone?: string | null;
+  calibration_interval_months?: number | null;
+  requires_calibration?: boolean;
+  qtql014_meta?: EquipmentQtql014Meta;
   protocol: LisProtocol;
   connection_config: EquipmentConnectionConfig;
   maintenance_interval_days?: number;
@@ -685,6 +735,15 @@ export interface UpdateEquipmentRequest {
   group_type?: EquipmentGroupType;
   model?: string;
   serial_number?: string | null;
+  manufacturer?: string | null;
+  country_of_origin?: string | null;
+  commissioned_date?: string | null;
+  operating_range?: string | null;
+  manager_name?: string | null;
+  manager_phone?: string | null;
+  calibration_interval_months?: number | null;
+  requires_calibration?: boolean;
+  qtql014_meta?: EquipmentQtql014Meta;
   protocol?: LisProtocol;
   connection_config?: EquipmentConnectionConfig;
   maintenance_interval_days?: number;
@@ -693,7 +752,97 @@ export interface UpdateEquipmentRequest {
   status?: DeviceStatus;
 }
 
-export type MaintenanceLogType = "MAINTENANCE" | "CALIBRATION" | "REPAIR";
+export type MaintenanceLogType =
+  | "MAINTENANCE"
+  | "CALIBRATION"
+  | "REPAIR"
+  | "USAGE_LOG"
+  | "DECONTAMINATION"
+  | "DECOMMISSION";
+
+export interface CalibrationPointDto {
+  standard_value: string;
+  indicated_value: string;
+  error_value: string;
+  passed?: boolean;
+  note?: string;
+}
+
+export interface CalibrationDetailsJson {
+  certificate_no?: string;
+  manufacturer_spec?: string;
+  correction_factor?: string;
+  overall_result?: CalibrationReviewResult;
+  reviewer_name?: string;
+  reviewed_at?: string;
+  points?: CalibrationPointDto[];
+  [key: string]: unknown;
+}
+
+export interface DecontaminationDetailsJson {
+  decon_reason: DecontaminationReason;
+  decon_agent: string;
+  post_status: DecontaminationPostStatus;
+  [key: string]: unknown;
+}
+
+export interface DecommissionDetailsJson {
+  damage_status: string;
+  other_requests?: string;
+  director_decision?: DirectorDecision;
+  director_transfer_targets?: DirectorTransferTarget[];
+  director_notes?: string[];
+  [key: string]: unknown;
+}
+
+export interface UsageDailyEntry {
+  check_reagent?: boolean;
+  clean_alcohol70?: boolean;
+  run_blank?: boolean;
+  run_qc?: boolean;
+  empty_waste?: boolean;
+  staff?: string;
+}
+
+export interface UsageWeeklyEntry {
+  wash_chamber?: boolean;
+  staff?: string;
+  note?: string;
+}
+
+export interface UsageMonthlyEntry {
+  wash_aperture_date?: string;
+  staff?: string;
+  note?: string;
+}
+
+export interface UsageLogData {
+  month?: string;
+  daily: Record<string, UsageDailyEntry>;
+  weekly: Record<string, UsageWeeklyEntry>;
+  monthly: UsageMonthlyEntry;
+  custom_labels?: Record<string, string>;
+}
+
+export interface EquipmentUsageLogResponse {
+  equipment_id: string;
+  equipment_code: string;
+  equipment_name: string;
+  month: string;
+  exists: boolean;
+  log_id: string | null;
+  data: UsageLogData;
+  updated_at: string | null;
+}
+
+export interface UpsertUsageLogRequest {
+  expected_updated_at?: string | null;
+  daily: Record<string, UsageDailyEntry>;
+  weekly: Record<string, UsageWeeklyEntry>;
+  monthly: UsageMonthlyEntry;
+  custom_labels?: Record<string, string>;
+  notes?: string | null;
+}
 
 export interface EquipmentEvidenceFileDto {
   id: string;
@@ -718,9 +867,39 @@ export interface MaintenanceLogDto {
   cost_amount?: number;
   performed_by: string | null;
   notes: string | null;
+  details_json: Record<string, unknown>;
   created_by: string | null;
   created_at: string;
   evidence_files: EquipmentEvidenceFileDto[];
+}
+
+export interface EquipmentLogWithDeviceDto {
+  id: string;
+  tenant_id: string;
+  equipment_id: string;
+  equipment_code: string;
+  equipment_name: string;
+  equipment_model: string;
+  equipment_serial_number: string | null;
+  equipment_department: string;
+  equipment_status: DeviceStatus;
+  log_type: MaintenanceLogType;
+  reported_at: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+  downtime_minutes: number | null;
+  cost_amount?: number;
+  performed_by: string | null;
+  notes: string | null;
+  details_json: Record<string, unknown>;
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface EquipmentLogsListResponse {
+  tenant_id: string;
+  items: EquipmentLogWithDeviceDto[];
+  total: number;
 }
 
 export interface MaintenanceLogsListResponse {
@@ -731,7 +910,7 @@ export interface MaintenanceLogsListResponse {
 }
 
 export interface CreateMaintenanceLogRequest {
-  log_type: MaintenanceLogType;
+  log_type: Exclude<MaintenanceLogType, "USAGE_LOG">;
   reported_at?: string | null;
   started_at?: string | null;
   completed_at?: string | null;
@@ -739,6 +918,7 @@ export interface CreateMaintenanceLogRequest {
   cost_amount?: number;
   performed_by?: string | null;
   notes?: string | null;
+  details_json?: Record<string, unknown>;
   update_equipment_status?: DeviceStatus | null;
   next_calibration_date?: string | null;
 }

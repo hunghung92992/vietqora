@@ -1,3 +1,4 @@
+import { EquipmentUsageSubTab } from "./EquipmentUsageSubTab";
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -5,14 +6,17 @@ import {
   CheckCircle2,
   Clock,
   Download,
+  FileDown,
   FileText,
   Loader2,
   Paperclip,
   Plus,
+  Trash2,
   Upload,
 } from "lucide-react";
 
 import {
+  CALIBRATION_REVIEW_RESULT_META,
   DEVICE_STATUS_META,
   MAINTENANCE_LOG_TYPE_META,
   formatDateTimeVn,
@@ -22,6 +26,7 @@ import {
   isSafeHttpUrl,
   parseOptionalNonNegativeNumber,
 } from "@/components/mod014/constants";
+import type { EquipmentDocxTemplateConfig } from "@/components/mod014/equipmentDocxConfig";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -29,11 +34,16 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RightDrawer } from "@/components/ui/right-drawer";
 import { Select } from "@/components/ui/select";
+import { useAuth } from "@/contexts/auth-context";
 import { ApiError, apiClient } from "@/lib/api";
 import { uploadEvidenceFileTwoStep, validateEvidenceFile } from "@/lib/file-upload";
 import type {
+  CalibrationDetailsJson,
+  CalibrationPointDto,
+  CalibrationReviewResult,
   DeviceStatus,
   EquipmentDto,
+  MaintenanceLogDto,
   MaintenanceLogType,
 } from "@/lib/types";
 
@@ -41,7 +51,10 @@ interface EquipmentMaintenanceDrawerProps {
   equipment: EquipmentDto | null;
   onClose: () => void;
   isViewer: boolean;
+  canApprove: boolean;
+  onOpenLabels: (id: string) => void;
   showFinancial: boolean;
+  docxConfig: EquipmentDocxTemplateConfig;
   onEquipmentMutated: () => void;
 }
 
@@ -54,11 +67,16 @@ export function EquipmentMaintenanceDrawer({
   equipment,
   onClose,
   isViewer,
+  canApprove,
+  onOpenLabels,
   showFinancial,
+  docxConfig,
   onEquipmentMutated,
 }: EquipmentMaintenanceDrawerProps) {
+  const { me } = useAuth();
+  const [showUsage, setShowUsage] = React.useState(false);
   const queryClient = useQueryClient();
-  const [logType, setLogType] = React.useState<MaintenanceLogType>("CALIBRATION");
+  const [logType, setLogType] = React.useState<Exclude<MaintenanceLogType, "USAGE_LOG">>("CALIBRATION");
   const [reportedAt, setReportedAt] = React.useState("");
   const [startedAt, setStartedAt] = React.useState("");
   const [completedAt, setCompletedAt] = React.useState("");
@@ -67,6 +85,16 @@ export function EquipmentMaintenanceDrawer({
   const [notes, setNotes] = React.useState("");
   const [updateStatus, setUpdateStatus] = React.useState<string>("");
   const [nextCalDate, setNextCalDate] = React.useState("");
+  // BM.08 — Xem xét kết quả hiệu chuẩn
+  const [calCertNo, setCalCertNo] = React.useState("");
+  const [calSpec, setCalSpec] = React.useState("");
+  const [calCorrection, setCalCorrection] = React.useState("");
+  const [calOverallResult, setCalOverallResult] = React.useState<CalibrationReviewResult | "">("");
+  const [calReviewer, setCalReviewer] = React.useState("");
+  const [calPoints, setCalPoints] = React.useState<CalibrationPointDto[]>([
+    { standard_value: "", indicated_value: "", error_value: "", note: "" },
+  ]);
+  const [exportingLogId, setExportingLogId] = React.useState<string | null>(null);
   const [pendingFile, setPendingFile] = React.useState<File | null>(null);
   const fileInputRef = React.useRef<HTMLInputElement | null>(null);
   const lastEquipIdRef = React.useRef<string | null>(null);
@@ -94,9 +122,17 @@ export function EquipmentMaintenanceDrawer({
     setNotes("");
     setUpdateStatus("");
     setNextCalDate(equipment.next_calibration_date ?? "");
+    setCalCertNo("");
+    setCalSpec("");
+    setCalCorrection("");
+    setCalOverallResult("");
+    setCalReviewer(me?.user.full_name ?? "");
+    setCalPoints([
+      { standard_value: "", indicated_value: "", error_value: "", note: "" },
+    ]);
     setPendingFile(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
-  }, [equipment]);
+  }, [equipment, me?.user.full_name]);
 
   const logsQuery = useQuery({
     queryKey: ["mod014", "maintenance-logs", equipment?.id],
@@ -124,6 +160,29 @@ export function EquipmentMaintenanceDrawer({
         ? parseOptionalNonNegativeNumber(costAmount, "Chi phí thực hiện")
         : undefined;
 
+      let detailsJson: Record<string, unknown> | undefined;
+      if (logType === "CALIBRATION") {
+        const cleanPoints = calPoints
+          .map((pt) => ({
+            standard_value: pt.standard_value.trim(),
+            indicated_value: pt.indicated_value.trim(),
+            error_value: pt.error_value.trim(),
+            passed: pt.passed,
+            note: pt.note?.trim() ?? "",
+          }))
+          .filter((pt) => pt.standard_value || pt.indicated_value || pt.error_value);
+
+        detailsJson = {
+          ...(calCertNo.trim() ? { certificate_no: calCertNo.trim() } : {}),
+          ...(calSpec.trim() ? { manufacturer_spec: calSpec.trim() } : {}),
+          ...(calCorrection.trim() ? { correction_factor: calCorrection.trim() } : {}),
+          ...(calOverallResult ? { overall_result: calOverallResult } : {}),
+          ...(calReviewer.trim() ? { reviewer_name: calReviewer.trim() } : {}),
+          reviewed_at: new Date().toISOString().slice(0, 10),
+          ...(cleanPoints.length > 0 ? { points: cleanPoints } : {}),
+        };
+      }
+
       const payload = {
         log_type: logType,
         reported_at: reportedAt ? new Date(reportedAt).toISOString() : null,
@@ -132,6 +191,7 @@ export function EquipmentMaintenanceDrawer({
         ...(parsedCost !== undefined ? { cost_amount: parsedCost } : {}),
         performed_by: performedBy.trim() || null,
         notes: notes.trim() || null,
+        ...(detailsJson ? { details_json: detailsJson } : {}),
         update_equipment_status: (updateStatus || null) as DeviceStatus | null,
         next_calibration_date: nextCalDate || null,
       };
@@ -173,6 +233,11 @@ export function EquipmentMaintenanceDrawer({
       }
       setCostAmount("");
       setNotes("");
+      setCalCertNo("");
+      setCalCorrection("");
+      setCalPoints([
+        { standard_value: "", indicated_value: "", error_value: "", note: "" },
+      ]);
       setPendingFile(null);
       if (fileInputRef.current) fileInputRef.current.value = "";
       await queryClient.invalidateQueries({
@@ -235,6 +300,41 @@ export function EquipmentMaintenanceDrawer({
     }
   };
 
+  const handleExportLogDocx = async (log: MaintenanceLogDto) => {
+    if (!equipment || exportingLogId) return;
+    setBannerError(null);
+    setExportingLogId(log.id);
+    try {
+      let fileName = "";
+      if (log.log_type === "CALIBRATION") {
+        fileName = await (await import("./equipmentDocxExport")).exportEquipmentBm08Docx({
+          equipment,
+          log,
+          tenant: me?.tenant,
+          config: docxConfig,
+        });
+      } else {
+        fileName = await (await import("./equipmentDocxExport")).exportEquipmentBm04Docx({
+          items: [
+            {
+              equipment,
+              quantity: 1,
+              conditionText: log.notes ?? DEVICE_STATUS_META[equipment.status].label,
+              note: log.performed_by ? `Đơn vị/KTV: ${log.performed_by}` : undefined,
+            },
+          ],
+          tenant: me?.tenant,
+          config: docxConfig,
+        });
+      }
+      setBannerSuccess(`Đã xuất ${fileName}.`);
+    } catch (err) {
+      setBannerError(err instanceof Error ? err.message : "Không thể xuất biểu mẫu Word.");
+    } finally {
+      setExportingLogId(null);
+    }
+  };
+
   return (
     <RightDrawer
       open={Boolean(equipment)}
@@ -274,6 +374,43 @@ export function EquipmentMaintenanceDrawer({
           </Alert>
         )}
 
+        {equipment && (
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" size="sm" variant="outline" onClick={() => onOpenLabels(equipment.id)}>
+              In nhãn thiết bị
+            </Button>
+            <Button type="button" size="sm" variant="outline" aria-expanded={showUsage}
+              onClick={() => setShowUsage((open) => !open)}>
+              Nhật ký sử dụng (BM.03)
+            </Button>
+            {canApprove && (
+              <Button type="button" size="sm" variant="outline" disabled={Boolean(exportingLogId)}
+                onClick={async () => {
+                  setExportingLogId("BM10");
+                  setBannerError(null);
+                  try {
+                    await (await import("./equipmentDocxExport")).exportEquipmentBm10Docx({ equipment, tenant: me?.tenant, config: docxConfig });
+                  } catch (err) {
+                    setBannerError(err instanceof Error ? err.message : "Không thể xuất BM.10.");
+                  } finally {
+                    setExportingLogId(null);
+                  }
+                }}>
+                Xuất đề nghị thanh lý (BM.10)
+              </Button>
+            )}
+          </div>
+        )}
+        {equipment && showUsage && (
+          <EquipmentUsageSubTab
+            equipmentList={[equipment]}
+            initialEquipmentId={equipment.id}
+            isViewer={isViewer}
+            me={me}
+            docxConfig={docxConfig}
+          />
+        )}
+
         {/* Form ghi nhật ký mới (ẩn hoàn toàn với VIEWER) */}
         {!isViewer && (
           <form
@@ -303,11 +440,13 @@ export function EquipmentMaintenanceDrawer({
                 <Select
                   id="ml-type"
                   value={logType}
-                  onChange={(e) => setLogType(e.target.value as MaintenanceLogType)}
+                  onChange={(e) =>
+                    setLogType(e.target.value as Exclude<MaintenanceLogType, "USAGE_LOG">)
+                  }
                 >
-                  <option value="CALIBRATION">Hiệu chuẩn / Kiểm định</option>
-                  <option value="MAINTENANCE">Bảo trì định kỳ</option>
-                  <option value="REPAIR">Sự cố / Sửa chữa (Downtime)</option>
+                  <option value="CALIBRATION">Hiệu chuẩn / Xem xét kết quả (BM.08)</option>
+                  <option value="MAINTENANCE">Bảo trì định kỳ (BM.04 / BM.07)</option>
+                  <option value="REPAIR">Sự cố / Sửa chữa — Downtime (BM.04)</option>
                 </Select>
               </div>
               <div className="space-y-1">
@@ -396,6 +535,209 @@ export function EquipmentMaintenanceDrawer({
                   placeholder="Mô tả chi tiết bảo trì, thay thế linh kiện hoặc sai số hiệu chuẩn…"
                 />
               </div>
+
+              {logType === "CALIBRATION" && (
+                <div className="space-y-2.5 rounded-md border border-border bg-card p-3 sm:col-span-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-xs font-semibold text-foreground">
+                      Xem xét kết quả hiệu chuẩn (XN.QTQL.014-BM.08 · Mục 5.3.2)
+                    </h4>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-7 px-2 text-[11px]"
+                      onClick={() =>
+                        setCalPoints((prev) =>
+                          prev.length >= 20
+                            ? prev
+                            : [
+                                ...prev,
+                                {
+                                  standard_value: "",
+                                  indicated_value: "",
+                                  error_value: "",
+
+                                  note: "",
+                                },
+                              ],
+                        )
+                      }
+                    >
+                      <Plus className="size-3" aria-hidden="true" />
+                      Thêm điểm đo
+                    </Button>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <div className="space-y-1">
+                      <Label htmlFor="bm08-cert" className="text-[11px]">
+                        Số hiệu chứng nhận HC
+                      </Label>
+                      <Input
+                        id="bm08-cert"
+                        value={calCertNo}
+                        onChange={(e) => setCalCertNo(e.target.value)}
+                        placeholder="VD: HC-2026-0045"
+                        className="h-8 text-xs"
+                        maxLength={80}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="bm08-result" className="text-[11px]">
+                        Kết luận xem xét
+                      </Label>
+                      <Select
+                        id="bm08-result"
+                        value={calOverallResult}
+                        onChange={(e) =>
+                          setCalOverallResult(e.target.value as CalibrationReviewResult | "")
+                        }
+                        className="h-8 text-xs"
+                      >
+                        <option value="">Chưa đánh giá</option>
+                        <option value="PASS">Đạt (không cần hệ số hiệu chính)</option>
+                        <option value="PASS_WITH_CORRECTION">Đạt (có áp dụng hệ số hiệu chính)</option>
+                        <option value="FAIL">Không đạt (báo Lãnh đạo Khoa)</option>
+                      </Select>
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="bm08-spec" className="text-[11px]">
+                        Độ chính xác công bố NSX
+                      </Label>
+                      <Input
+                        id="bm08-spec"
+                        value={calSpec}
+                        onChange={(e) => setCalSpec(e.target.value)}
+                        placeholder="VD: ±1.0% hoặc ±0.5°C"
+                        className="h-8 text-xs"
+                        maxLength={100}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="bm08-corr" className="text-[11px]">
+                        Hệ số hiệu chính (nếu áp dụng)
+                      </Label>
+                      <Input
+                        id="bm08-corr"
+                        value={calCorrection}
+                        onChange={(e) => setCalCorrection(e.target.value)}
+                        placeholder="VD: Không áp dụng hoặc +0.2°C"
+                        className="h-8 text-xs"
+                        maxLength={120}
+                      />
+                    </div>
+                    <div className="space-y-1 sm:col-span-2">
+                      <Label htmlFor="bm08-reviewer" className="text-[11px]">
+                        Người xem xét hiệu chuẩn
+                      </Label>
+                      <Input
+                        id="bm08-reviewer"
+                        value={calReviewer}
+                        onChange={(e) => setCalReviewer(e.target.value)}
+                        placeholder="Họ tên người xem xét"
+                        className="h-8 text-xs"
+                        maxLength={120}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Bảng điểm đo BM.08 */}
+                  <div className="space-y-1.5">
+                    <div className="grid grid-cols-12 gap-1 text-[10px] font-semibold text-muted-foreground">
+                      <span className="col-span-3">Giá trị chuẩn</span>
+                      <span className="col-span-3">Giá trị chỉ thị</span>
+                      <span className="col-span-2">Sai số</span>
+                      <span className="col-span-2 text-center">Kết quả</span>
+                      <span className="col-span-2">Ghi chú</span>
+                    </div>
+                    {calPoints.map((pt, idx) => (
+                      <div key={idx} className="grid grid-cols-12 items-center gap-1">
+                        <Input
+                          value={pt.standard_value}
+                          onChange={(e) =>
+                            setCalPoints((prev) =>
+                              prev.map((item, i) =>
+                                i === idx ? { ...item, standard_value: e.target.value } : item,
+                              ),
+                            )
+                          }
+                          placeholder="10.00"
+                          className="col-span-3 h-7 px-1.5 text-xs tabular-nums"
+                        />
+                        <Input
+                          value={pt.indicated_value}
+                          onChange={(e) =>
+                            setCalPoints((prev) =>
+                              prev.map((item, i) =>
+                                i === idx ? { ...item, indicated_value: e.target.value } : item,
+                              ),
+                            )
+                          }
+                          placeholder="10.04"
+                          className="col-span-3 h-7 px-1.5 text-xs tabular-nums"
+                        />
+                        <Input
+                          value={pt.error_value}
+                          onChange={(e) =>
+                            setCalPoints((prev) =>
+                              prev.map((item, i) =>
+                                i === idx ? { ...item, error_value: e.target.value } : item,
+                              ),
+                            )
+                          }
+                          placeholder="+0.04"
+                          className="col-span-2 h-7 px-1.5 text-xs tabular-nums"
+                        />
+                        <div className="col-span-2 flex justify-center">
+                          <Select
+                            value={pt.passed === true ? "PASS" : pt.passed === false ? "FAIL" : ""}
+                            onChange={(e) =>
+                              setCalPoints((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx ? { ...item, passed: e.target.value ? e.target.value === "PASS" : undefined } : item,
+                                ),
+                              )
+                            }
+                            className="h-7 px-1 text-[11px]"
+                            aria-label={`Kết quả điểm đo ${idx + 1}`}
+                          >
+                            <option value="">Chưa đánh giá</option>
+                            <option value="PASS">Đạt</option>
+                            <option value="FAIL">Không đạt</option>
+                          </Select>
+                        </div>
+                        <div className="col-span-2 flex items-center gap-1">
+                          <Input
+                            value={pt.note ?? ""}
+                            onChange={(e) =>
+                              setCalPoints((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx ? { ...item, note: e.target.value } : item,
+                                ),
+                              )
+                            }
+                            placeholder="…"
+                            className="h-7 px-1.5 text-xs"
+                          />
+                          {calPoints.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setCalPoints((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              aria-label="Xóa điểm đo"
+                              className="text-muted-foreground hover:text-destructive"
+                            >
+                              <Trash2 className="size-3.5" aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <div className="space-y-1 sm:col-span-2">
                 <Label htmlFor="ml-cert-file">
@@ -496,7 +838,37 @@ export function EquipmentMaintenanceDrawer({
                     </div>
                   )}
 
-                  {/* Tệp bằng chứng đã COMMITTED */}
+                  {log.log_type === "CALIBRATION" &&
+                    (() => {
+                      const cal = (log.details_json ?? {}) as CalibrationDetailsJson;
+                      const ptCount = Array.isArray(cal.points) ? cal.points.length : 0;
+                      const resMeta = cal.overall_result
+                        ? CALIBRATION_REVIEW_RESULT_META[cal.overall_result]
+                        : null;
+                      const certificate = typeof cal.certificate_no === "string" ? cal.certificate_no : "";
+                      if (!certificate && !resMeta && ptCount === 0) return null;
+                      return (
+                        <div className="flex flex-wrap items-center gap-1.5 rounded bg-muted/35 px-2 py-1 text-[11px]">
+                          {certificate && (
+                            <span className="font-mono text-foreground">
+                              Số hiệu: {certificate}
+                            </span>
+                          )}
+                          {resMeta && (
+                            <Badge variant={resMeta.variant} className="text-[10px]">
+                              {resMeta.label}
+                            </Badge>
+                          )}
+                          {ptCount > 0 && (
+                            <span className="text-muted-foreground tabular-nums">
+                              · {ptCount} điểm đo BM.08
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })()}
+
+                  {/* Tệp bằng chứng đã COMMITTED + nút xuất Word BM.08 / BM.04 */}
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2">
                     <div className="flex flex-wrap items-center gap-1.5">
                       {log.evidence_files.length === 0 ? (
@@ -521,27 +893,50 @@ export function EquipmentMaintenanceDrawer({
                       )}
                     </div>
 
-                    {!isViewer && (
-                      <label className="inline-flex cursor-pointer items-center gap-1 rounded border border-border bg-card px-2 py-0.5 text-[11px] font-medium text-foreground hover:bg-muted focus-within:ring-2 focus-within:ring-ring">
-                        {uploadingLogId === log.id ? (
-                          <Loader2 className="size-3 animate-spin" aria-hidden="true" />
-                        ) : (
-                          <Upload className="size-3" aria-hidden="true" />
-                        )}
-                        Đính kèm tệp
-                        <input
-                          type="file"
-                          className="sr-only"
-                          accept=".pdf,.png,.jpg,.jpeg,.webp,.docx,.xlsx"
-                          disabled={uploadingLogId === log.id}
-                          onChange={(e) => {
-                            const f = e.target.files?.[0];
-                            if (f) void handleAttachToExistingLog(log.id, f);
-                            e.target.value = "";
-                          }}
-                        />
-                      </label>
-                    )}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(log.log_type === "CALIBRATION" ||
+                        log.log_type === "REPAIR" ||
+                        log.log_type === "MAINTENANCE") && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-6 gap-1 px-2 text-[11px]"
+                          disabled={exportingLogId === log.id}
+                          onClick={() => void handleExportLogDocx(log)}
+                          data-testid={`export-log-${log.log_type.toLowerCase()}-btn`}
+                        >
+                          {exportingLogId === log.id ? (
+                            <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <FileDown className="size-3 text-primary" aria-hidden="true" />
+                          )}
+                          {log.log_type === "CALIBRATION" ? "Xuất BM.08" : "Xuất BM.04"}
+                        </Button>
+                      )}
+
+                      {!isViewer && (
+                        <label className="inline-flex cursor-pointer items-center gap-1 rounded border border-border bg-card px-2 py-0.5 text-[11px] font-medium text-foreground hover:bg-muted focus-within:ring-2 focus-within:ring-ring">
+                          {uploadingLogId === log.id ? (
+                            <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <Upload className="size-3" aria-hidden="true" />
+                          )}
+                          Đính kèm tệp
+                          <input
+                            type="file"
+                            className="sr-only"
+                            accept=".pdf,.png,.jpg,.jpeg,.webp,.docx,.xlsx"
+                            disabled={uploadingLogId === log.id}
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              if (f) void handleAttachToExistingLog(log.id, f);
+                              e.target.value = "";
+                            }}
+                          />
+                        </label>
+                      )}
+                    </div>
                   </div>
                 </article>
               ))}

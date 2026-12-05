@@ -1015,3 +1015,401 @@ async fn mod014_security_hardening_regression_tests() {
     assert!(files_res["data"]["items"].is_array());
     assert_eq!(files_res["data"]["total"], 0);
 }
+
+// =============================================================================
+// 4. Đợt 1 — Quy trình Quản lý Trang Thiết Bị XN.QTQL.014 v2.0
+//    (Hồ sơ mở rộng, BM.03 Usage Log, BM.08 Calibration Review, BM.11 Khử nhiễm,
+//     BM.10 Đề nghị thanh lý, Lab-wide logs, RBAC 3 lớp, Zero-PII & Cách ly đa Lab)
+// =============================================================================
+
+#[tokio::test]
+async fn qtql014_equipment_lifecycle_usage_decon_calibration_decommission_and_rbac() {
+    let (app, _state) = test_env();
+    let adm_a = login_token(&app, "LABA-ADM").await;
+    let ktv_a = login_token(&app, "LABA-KTV").await;
+    let vwr_a = login_token(&app, "LABA-VWR").await;
+    let adm_b = login_token(&app, "LABB-ADM").await;
+    let tag = rand_tag();
+
+    // 4.1 Tạo thiết bị đầy đủ hồ sơ XN.QTQL.014 v2.0
+    let eq_code = format!("HH-QT14-{tag}");
+    let (st, created) = send_req(
+        &app,
+        Method::POST,
+        "/api/v1/equipment",
+        Some(&adm_a),
+        Some(json!({
+            "code": eq_code,
+            "name": "Máy huyết học Sysmex XN-1000",
+            "department": "HEMATOLOGY",
+            "group_type": "MAIN_ANALYZER",
+            "model": "XN-1000",
+            "serial_number": format!("SYX-{tag}"),
+            "manufacturer": "Sysmex Corporation",
+            "country_of_origin": "Nhật Bản",
+            "commissioned_date": "2023-05-10",
+            "operating_range": "18-30°C · 100 mẫu/giờ",
+            "manager_name": "KS. Trần Minh Tâm",
+            "manager_phone": "0909-123-456",
+            "maintenance_interval_days": 90,
+            "calibration_interval_months": 12,
+            "requires_calibration": true,
+            "qtql014_meta": {
+                "managing_unit": "Khoa Xét nghiệm"
+            }
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED, "tạo thiết bị QTQL.014 lỗi: {created}");
+    let eq_id = created["data"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(created["data"]["manufacturer"], "Sysmex Corporation");
+    assert_eq!(created["data"]["country_of_origin"], "Nhật Bản");
+    assert_eq!(created["data"]["commissioned_date"], "2023-05-10");
+    assert_eq!(created["data"]["operating_range"], "18-30°C · 100 mẫu/giờ");
+    assert_eq!(created["data"]["manager_name"], "KS. Trần Minh Tâm");
+    assert_eq!(created["data"]["manager_phone"], "0909-123-456");
+    assert_eq!(created["data"]["calibration_interval_months"], 12);
+    assert_eq!(created["data"]["requires_calibration"], true);
+
+    // 4.2 Chặn số điện thoại / chu kỳ hiệu chuẩn bất hợp lệ (422)
+    let (st, _) = send_req(
+        &app,
+        Method::PATCH,
+        &format!("/api/v1/equipment/{eq_id}"),
+        Some(&adm_a),
+        Some(json!({ "calibration_interval_months": 200 })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let (st, _) = send_req(
+        &app,
+        Method::PATCH,
+        &format!("/api/v1/equipment/{eq_id}"),
+        Some(&adm_a),
+        Some(json!({ "manager_phone": "invalid<script>" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // 4.3 BM.03 — Phiếu theo dõi sử dụng máy theo tháng (YYYY-MM)
+    // VIEWER đọc được trạng thái trống (200) nhưng bị chặn ghi (403)
+    let (st, empty_usage) = send_req(
+        &app,
+        Method::GET,
+        &format!("/api/v1/equipment/{eq_id}/usage-logs/2026-12"),
+        Some(&vwr_a),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "VIEWER GET usage-logs lỗi: {empty_usage}");
+    assert_eq!(empty_usage["data"]["exists"], false);
+
+    let (st, _) = send_req(
+        &app,
+        Method::PUT,
+        &format!("/api/v1/equipment/{eq_id}/usage-logs/2026-12"),
+        Some(&vwr_a),
+        Some(json!({ "daily": {}, "weekly": {}, "monthly": {} })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+
+    // Tháng không hợp lệ hoặc ngày 30/02 -> 422
+    let (st, _) = send_req(
+        &app,
+        Method::PUT,
+        &format!("/api/v1/equipment/{eq_id}/usage-logs/2026-13"),
+        Some(&ktv_a),
+        Some(json!({ "daily": {}, "weekly": {}, "monthly": {} })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let (st, _) = send_req(
+        &app,
+        Method::PUT,
+        &format!("/api/v1/equipment/{eq_id}/usage-logs/2026-02"),
+        Some(&ktv_a),
+        Some(json!({
+            "daily": {
+                "30": { "check_reagent": true, "clean_alcohol70": true, "run_blank": true, "run_qc": true, "empty_waste": true, "staff": "KTV" }
+            },
+            "weekly": {},
+            "monthly": {}
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // LAB_STAFF (KTV) được phép lưu & cập nhật (upsert) BM.03 hằng ngày
+    let (st, saved_usage) = send_req(
+        &app,
+        Method::PUT,
+        &format!("/api/v1/equipment/{eq_id}/usage-logs/2026-12"),
+        Some(&ktv_a),
+        Some(json!({
+            "daily": {
+                "5": {
+                    "check_reagent": true,
+                    "clean_alcohol70": true,
+                    "run_blank": true,
+                    "run_qc": true,
+                    "empty_waste": true,
+                    "staff": "LABA-KTV"
+                }
+            },
+            "weekly": {
+                "1": { "wash_chamber": true, "staff": "LABA-KTV", "note": "Máy vận hành ổn định" }
+            },
+            "monthly": {
+                "wash_aperture_date": "2026-12-05",
+                "staff": "LABA-KTV"
+            }
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "KTV PUT usage-logs lỗi: {saved_usage}");
+    assert_eq!(saved_usage["data"]["exists"], true);
+    assert_eq!(saved_usage["data"]["data"]["daily"]["5"]["run_qc"], true);
+    let first_usage_log_id = saved_usage["data"]["log_id"].as_str().unwrap().to_owned();
+
+    let (st, _) = send_req(
+        &app,
+        Method::PUT,
+        &format!("/api/v1/equipment/{eq_id}/usage-logs/2026-12"),
+        Some(&ktv_a),
+        Some(json!({"daily": {}, "weekly": {}, "monthly": {}})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT);
+
+    // Upsert lần 2 giữ nguyên log_id (không trùng bản ghi tháng)
+    let (st, updated_usage) = send_req(
+        &app,
+        Method::PUT,
+        &format!("/api/v1/equipment/{eq_id}/usage-logs/2026-12"),
+        Some(&ktv_a),
+        Some(json!({
+            "expected_updated_at": saved_usage["data"]["updated_at"],
+            "daily": {
+                "5": { "check_reagent": true, "clean_alcohol70": true, "run_blank": true, "run_qc": true, "empty_waste": true, "staff": "LABA-KTV" },
+                "6": { "check_reagent": true, "clean_alcohol70": true, "run_blank": false, "run_qc": true, "empty_waste": false, "staff": "LABA-KTV" }
+            },
+            "weekly": {
+                "1": { "wash_chamber": true, "staff": "LABA-KTV", "note": "Ổn định" }
+            },
+            "monthly": { "wash_aperture_date": "2026-12-05", "staff": "LABA-KTV" }
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(updated_usage["data"]["log_id"], first_usage_log_id);
+    assert_eq!(updated_usage["data"]["data"]["daily"]["6"]["check_reagent"], true);
+
+    // Lab B không đọc/ghi được BM.03 thiết bị Lab A -> 404
+    let (st, _) = send_req(
+        &app,
+        Method::GET,
+        &format!("/api/v1/equipment/{eq_id}/usage-logs/2026-12"),
+        Some(&adm_b),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    // 4.4 BM.08 — Hiệu chuẩn kèm bảng Xem xét kết quả hiệu chuẩn trong details_json
+    let (st, cal_res) = send_req(
+        &app,
+        Method::POST,
+        &format!("/api/v1/equipment/{eq_id}/maintenance-logs"),
+        Some(&adm_a),
+        Some(json!({
+            "log_type": "CALIBRATION",
+            "completed_at": Utc::now().to_rfc3339(),
+            "cost_amount": 2500000.0,
+            "performed_by": "Trung tâm Kỹ thuật Tiêu chuẩn Đo lường 3",
+            "notes": "Hiệu chuẩn định kỳ đạt yêu cầu NSX",
+            "next_calibration_date": (Utc::now().date_naive() + Duration::days(365)).to_string(),
+            "details_json": {
+                "certificate_no": format!("HC-2026-{tag}"),
+                "manufacturer_spec": "±2.0%",
+                "correction_factor": "Không cần áp dụng",
+                "overall_result": "PASS",
+                "reviewer_name": "Trưởng khoa XN Lab A",
+                "reviewed_at": "2026-12-05",
+                "points": [
+                    { "standard_value": "10.00", "indicated_value": "10.05", "error_value": "+0.05", "passed": true, "note": "Đạt" },
+                    { "standard_value": "50.00", "indicated_value": "49.90", "error_value": "-0.10", "passed": true, "note": "Đạt" }
+                ]
+            }
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED, "BM.08 calibration lỗi: {cal_res}");
+    assert_eq!(cal_res["data"]["details_json"]["overall_result"], "PASS");
+    assert_eq!(cal_res["data"]["details_json"]["points"].as_array().unwrap().len(), 2);
+
+    // 4.5 BM.11 — Phiếu theo dõi khử nhiễm TTB (KTV được ghi, VIEWER bị 403)
+    let (st, _) = send_req(
+        &app,
+        Method::POST,
+        &format!("/api/v1/equipment/{eq_id}/maintenance-logs"),
+        Some(&vwr_a),
+        Some(json!({
+            "log_type": "DECONTAMINATION",
+            "details_json": {
+                "decon_reason": "REPAIR",
+                "decon_agent": "Cồn 70 độ",
+                "post_status": "SENT_REPAIR"
+            }
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+
+    let (st, _) = send_req(
+        &app,
+        Method::POST,
+        &format!("/api/v1/equipment/{eq_id}/maintenance-logs"),
+        Some(&ktv_a),
+        Some(json!({
+            "log_type": "DECONTAMINATION",
+            "details_json": {
+                "decon_reason": "INVALID_REASON",
+                "decon_agent": "Cồn 70 độ",
+                "post_status": "NORMAL"
+            }
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let (st, decon_res) = send_req(
+        &app,
+        Method::POST,
+        &format!("/api/v1/equipment/{eq_id}/maintenance-logs"),
+        Some(&ktv_a),
+        Some(json!({
+            "log_type": "DECONTAMINATION",
+            "completed_at": Utc::now().to_rfc3339(),
+            "performed_by": "Kỹ thuật viên Lab A",
+            "notes": "Khử nhiễm toàn bộ bề mặt & khoang hút trước thanh lý",
+            "details_json": {
+                "decon_reason": "LIQUIDATION",
+                "decon_agent": "Javel 0.5% + Cồn 70°",
+                "post_status": "LIQUIDATION"
+            }
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED, "BM.11 decontamination lỗi: {decon_res}");
+    assert_eq!(decon_res["data"]["log_type"], "DECONTAMINATION");
+
+    // Lab-wide GET /api/v1/equipment/logs?log_type=DECONTAMINATION trả về đúng thiết bị, ẩn tài chính với KTV và cách ly Lab B
+    let (st, lab_logs) = send_req(
+        &app,
+        Method::GET,
+        &format!("/api/v1/equipment/logs?log_type=DECONTAMINATION&equipment_id={eq_id}"),
+        Some(&ktv_a),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "GET /equipment/logs lỗi: {lab_logs}");
+    assert_eq!(lab_logs["data"]["items"].as_array().unwrap().len(), 1);
+    assert_eq!(lab_logs["data"]["items"][0]["equipment_code"], eq_code);
+    assert_no_financial_keys(&lab_logs, "GET /equipment/logs by KTV");
+
+    let (st, cal_logs_ktv) = send_req(
+        &app,
+        Method::GET,
+        &format!("/api/v1/equipment/logs?log_type=CALIBRATION&equipment_id={eq_id}"),
+        Some(&ktv_a),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_no_financial_keys(&cal_logs_ktv, "GET /equipment/logs CALIBRATION by KTV");
+
+    let (st, lab_b_logs) = send_req(
+        &app,
+        Method::GET,
+        &format!("/api/v1/equipment/logs?log_type=DECONTAMINATION&equipment_id={eq_id}"),
+        Some(&adm_b),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(lab_b_logs["data"]["items"].as_array().unwrap().is_empty());
+
+    // 4.6 BM.10 — Đề nghị thanh lý: KTV bị chặn 403, LAB_ADMIN tạo thành công & tự đồng bộ qtql014_meta + status RETIRED
+    let (st, _) = send_req(
+        &app,
+        Method::POST,
+        &format!("/api/v1/equipment/{eq_id}/maintenance-logs"),
+        Some(&ktv_a),
+        Some(json!({
+            "log_type": "DECOMMISSION",
+            "update_equipment_status": "RETIRED",
+            "details_json": {
+                "damage_status": "Hỏng bo mạch chính không có linh kiện thay thế"
+            }
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+
+    let (st, decom_res) = send_req(
+        &app,
+        Method::POST,
+        &format!("/api/v1/equipment/{eq_id}/maintenance-logs"),
+        Some(&adm_a),
+        Some(json!({
+            "log_type": "DECOMMISSION",
+            "completed_at": Utc::now().to_rfc3339(),
+            "performed_by": "Trưởng khoa XN Lab A",
+            "notes": "Đề nghị chuyển hội đồng thẩm định thanh lý",
+            "update_equipment_status": "RETIRED",
+            "details_json": {
+                "damage_status": "Hỏng đầu đọc quang & bo mạch nguồn, chi phí sửa > 70% giá trị máy mới",
+                "other_requests": "Đã hoàn tất khử nhiễm BM.11, chờ hội đồng kiểm kê",
+                "director_decision": "APPROVED_TRANSFER",
+                "director_transfer_targets": ["APPRAISAL"],
+                "director_notes": ["Chuyển phòng VTTB thẩm định hồ sơ thanh lý"]
+            }
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED, "BM.10 decommission lỗi: {decom_res}");
+
+    // Xác minh thiết bị đã chuyển RETIRED, lưu đủ last_decontamination_at, decommission_reason và status_changed_date
+    let (st, eq_after) = send_req(
+        &app,
+        Method::GET,
+        &format!("/api/v1/equipment?q={eq_code}"),
+        Some(&adm_a),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let eq_item = &eq_after["data"]["items"][0];
+    assert_eq!(eq_item["status"], "RETIRED");
+    assert!(eq_item["qtql014_meta"]["last_decontamination_at"].is_string());
+    assert!(eq_item["qtql014_meta"]["status_changed_date"].is_string());
+    assert_eq!(
+        eq_item["qtql014_meta"]["director_decision"],
+        "APPROVED_TRANSFER"
+    );
+
+    // 4.7 Xác minh chuỗi băm Audit Hash Chain vẫn toàn vẹn VALID
+    let (st, verify_res) = send_req(
+        &app,
+        Method::POST,
+        "/api/v1/audit-logs/verify-chain",
+        Some(&adm_a),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(verify_res["data"]["status"], "VALID");
+}

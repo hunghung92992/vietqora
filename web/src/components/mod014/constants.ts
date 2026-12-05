@@ -1,6 +1,11 @@
 import type {
+  CalibrationReviewResult,
   CalibrationStatus,
+  DecontaminationPostStatus,
+  DecontaminationReason,
   DeviceStatus,
+  DirectorDecision,
+  DirectorTransferTarget,
   EquipmentConnectionConfig,
   EquipmentGroupType,
   ExpiryStatus,
@@ -73,12 +78,81 @@ export const LIS_PROTOCOL_LABELS: Record<LisProtocol, string> = {
 
 export const MAINTENANCE_LOG_TYPE_META: Record<
   MaintenanceLogType,
-  { label: string; variant: "default" | "success" | "destructive" | "warning" }
+  { label: string; variant: "default" | "success" | "destructive" | "warning" | "secondary" | "super" }
 > = {
   MAINTENANCE: { label: "Bảo trì định kỳ", variant: "default" },
   CALIBRATION: { label: "Hiệu chuẩn / Kiểm định", variant: "success" },
   REPAIR: { label: "Sự cố / Sửa chữa", variant: "destructive" },
+  USAGE_LOG: { label: "Theo dõi sử dụng (BM.03)", variant: "secondary" },
+  DECONTAMINATION: { label: "Khử nhiễm TTB (BM.11)", variant: "super" },
+  DECOMMISSION: { label: "Đề nghị thanh lý (BM.10)", variant: "warning" },
 };
+
+export const DECONTAMINATION_REASON_LABELS: Record<DecontaminationReason, string> = {
+  CALIBRATION: "Hiệu chuẩn",
+  MAINTENANCE: "Bảo trì",
+  REPAIR: "Sửa chữa",
+  LIQUIDATION: "Thanh lý",
+};
+
+export const DECONTAMINATION_POST_STATUS_LABELS: Record<DecontaminationPostStatus, string> = {
+  NORMAL: "Hoạt động bình thường",
+  SENT_CALIBRATION: "Gửi hiệu chuẩn",
+  SENT_REPAIR: "Gửi sửa chữa",
+  LIQUIDATION: "Thanh lý",
+};
+
+export const DECONTAMINATION_AGENT_PRESETS: readonly string[] = [
+  "Cồn 70°",
+  "Javel 0.5%",
+  "Cloramin B 0.5%",
+  "Javel 0.5% + Cồn 70°",
+];
+
+export const CALIBRATION_REVIEW_RESULT_META: Record<
+  CalibrationReviewResult,
+  { label: string; variant: "success" | "warning" | "destructive" }
+> = {
+  PASS: { label: "Đạt (không cần hiệu chính)", variant: "success" },
+  PASS_WITH_CORRECTION: { label: "Đạt (áp dụng hệ số hiệu chính)", variant: "warning" },
+  FAIL: { label: "Không đạt yêu cầu", variant: "destructive" },
+};
+
+export const DIRECTOR_DECISION_LABELS: Record<DirectorDecision, string> = {
+  PENDING: "Chờ giải quyết",
+  APPROVED_TRANSFER: "Đồng ý chuyển xử lý",
+};
+
+export const DIRECTOR_TRANSFER_TARGET_LABELS: Record<DirectorTransferTarget, string> = {
+  APPRAISAL: "Thẩm định",
+  REPAIR: "Sửa chữa",
+  MAINTENANCE: "Bảo trì",
+};
+
+export const BM03_DAILY_ROWS = [
+  { key: "check_reagent", label: "KTra: thuốc thử" },
+  { key: "clean_alcohol70", label: "VSinh: cồn 70°" },
+  { key: "run_blank", label: "Chạy mẫu trắng" },
+  { key: "run_qc", label: "Chạy QC" },
+  { key: "empty_waste", label: "Đổ nước thải" },
+] as const;
+
+export function formatCalibrationFrequency(months: number | null | undefined): string {
+  if (!months || months <= 0) return "Theo khuyến cáo NSX";
+  if (months === 12) return "1 năm / lần";
+  if (months % 12 === 0) return `${months / 12} năm / lần`;
+  return `${months} tháng / lần`;
+}
+
+export function formatMaintenanceFrequency(days: number | null | undefined): string {
+  if (!days || days <= 0) return "Theo tình trạng";
+  if (days === 7) return "1 tuần / lần";
+  if (days === 30) return "1 tháng / lần";
+  if (days === 90) return "3 tháng / lần";
+  if (days === 180) return "6 tháng / lần";
+  if (days === 365) return "1 năm / lần";
+  return `${days} ngày / lần`;
+}
 
 export const INVENTORY_CATEGORY_LABELS: Record<InventoryCategory, string> = {
   REAGENT: "Hóa chất / Thuốc thử",

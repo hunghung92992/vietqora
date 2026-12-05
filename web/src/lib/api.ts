@@ -36,6 +36,8 @@ import type {
   DryRunLisMapResponse,
   EquipmentDto,
   EquipmentListResponse,
+  EquipmentLogsListResponse,
+  EquipmentUsageLogResponse,
   ErrorCode,
   EvidenceFilesListResponse,
   ExitLabResponse,
@@ -78,6 +80,7 @@ import type {
   UpdateLabStatusRequest,
   UpdateLabUserRequest,
   UpdateLisMapRequest,
+  UpsertUsageLogRequest,
   UpdateQcLotRequest,
   UpdateTestCatalogRequest,
   UpsertWestgardConfigRequest,
@@ -657,9 +660,11 @@ export const apiClient = {
       body,
     }),
 
-  listMaintenanceLogs: (equipmentId: string) =>
+  listMaintenanceLogs: (equipmentId: string, params: { log_type?: string } = {}) =>
     apiRequest<MaintenanceLogsListResponse>(
-      `/equipment/${encodeURIComponent(equipmentId)}/maintenance-logs`,
+      `/equipment/${encodeURIComponent(equipmentId)}/maintenance-logs${toQuery({
+        log_type: params.log_type,
+      })}`,
     ),
 
   createMaintenanceLog: (equipmentId: string, body: CreateMaintenanceLogRequest) =>
@@ -667,6 +672,36 @@ export const apiClient = {
       `/equipment/${encodeURIComponent(equipmentId)}/maintenance-logs`,
       {
         method: "POST",
+        body,
+      },
+    ),
+
+  listLabEquipmentLogs: (
+    params: { log_type?: string; equipment_id?: string; limit?: number; offset?: number } = {},
+  ) =>
+    apiRequest<EquipmentLogsListResponse>(
+      `/equipment/logs${toQuery({
+        log_type: params.log_type,
+        equipment_id: params.equipment_id,
+        limit: params.limit,
+        offset: params.offset,
+      })}`,
+    ),
+
+  getEquipmentUsageLog: (equipmentId: string, month: string) =>
+    apiRequest<EquipmentUsageLogResponse>(
+      `/equipment/${encodeURIComponent(equipmentId)}/usage-logs/${encodeURIComponent(month)}`,
+    ),
+
+  upsertEquipmentUsageLog: (
+    equipmentId: string,
+    month: string,
+    body: UpsertUsageLogRequest,
+  ) =>
+    apiRequest<EquipmentUsageLogResponse>(
+      `/equipment/${encodeURIComponent(equipmentId)}/usage-logs/${encodeURIComponent(month)}`,
+      {
+        method: "PUT",
         body,
       },
     ),
