@@ -1364,3 +1364,222 @@ export interface DryRunLisMapResponse {
   sample_pattern_matched: boolean | null;
   matched_chains: DryRunMatchedChainDto[];
 }
+
+
+// =============================================================================
+// MOD-011 — Sự cố, Sự không phù hợp (SKPH) & CAPA (XN.QTQL.025-BM.01)
+// =============================================================================
+
+export type CapaSourceType =
+  | "IQC"
+  | "EQA"
+  | "EQUIPMENT"
+  | "INVENTORY"
+  | "ANALYTICAL"
+  | "CLINICAL_2429"
+  | "BIOSAFETY_OTHER";
+
+export type CapaSubSource = "PRE_ANALYTICAL" | "ANALYTICAL" | "POST_ANALYTICAL";
+
+export type CapaRiskLevel = "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
+
+export type CapaStatus =
+  | "NEW"
+  | "ANALYZING"
+  | "IN_PROGRESS"
+  | "VERIFYING"
+  | "CLOSED";
+
+export type CapaEffectivenessStatus = "PENDING" | "EFFECTIVE" | "INEFFECTIVE";
+
+export type CapaActionType = "CORRECTION" | "CORRECTIVE" | "PREVENTIVE";
+
+export interface CapaStatusCounts {
+  new: number;
+  analyzing: number;
+  in_progress: number;
+  verifying: number;
+  closed: number;
+}
+
+export interface CapaRiskCounts {
+  low: number;
+  medium: number;
+  high: number;
+  critical: number;
+}
+
+export interface CapaSummaryDto {
+  total_open: number;
+  overdue_count: number;
+  waiting_verification: number;
+  closed_this_month: number;
+  by_status: CapaStatusCounts;
+  by_risk: CapaRiskCounts;
+}
+
+export interface CapaAssigneeOptionDto {
+  id: string;
+  full_name: string;
+  employee_code: string | null;
+  role: RoleCode;
+}
+
+export interface CapaEvidenceDto {
+  id: string;
+  slot_code: string | null;
+  file_name: string;
+  mime_type: string;
+  file_size_bytes: number;
+  sha256: string;
+  is_locked: boolean;
+  uploaded_at: string;
+}
+
+export interface CapaActionDto {
+  id: string;
+  capa_id: string;
+  action_type: CapaActionType;
+  description: string;
+  assignee_id: string | null;
+  assignee_name: string | null;
+  due_date: string | null;
+  completed_at: string | null;
+  is_overdue: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CapaFishbone5M {
+  man?: string;
+  machine?: string;
+  material?: string;
+  method?: string;
+  environment?: string;
+}
+
+export interface CapaReopenEntry {
+  reopened_at: string;
+  reopened_by: string;
+  reopened_role: string;
+  target_status: string;
+  reason: string;
+}
+
+export interface CapaRootCauseJson {
+  five_why?: string[];
+  fishbone_5m?: CapaFishbone5M;
+  root_cause_summary?: string;
+  effectiveness_note?: string;
+  recurrence_check?: string;
+  approved_by?: string;
+  approved_at?: string;
+  reopen_history?: CapaReopenEntry[];
+}
+
+export interface CapaIncidentDto {
+  id: string;
+  tenant_id: string;
+  ticket_code: string;
+  title: string;
+  department: string | null;
+  source_type: CapaSourceType;
+  sub_source: CapaSubSource | null;
+  source_ref_id: string | null;
+  equipment_id: string | null;
+  equipment_code: string | null;
+  equipment_name: string | null;
+  inventory_lot_id: string | null;
+  inventory_lot_number: string | null;
+  qc_lot_id: string | null;
+  risk_level: CapaRiskLevel;
+  status: CapaStatus;
+  description: string;
+  immediate_action: string | null;
+  occurred_at: string | null;
+  assignee_id: string | null;
+  assignee_name: string | null;
+  due_date: string | null;
+  is_overdue: boolean;
+  part_a_json: Record<string, unknown>;
+  part_b_root_cause_json: CapaRootCauseJson | null;
+  effectiveness_status: CapaEffectivenessStatus | null;
+  followup_ticket_id: string | null;
+  closed_at: string | null;
+  integrity_hash: string | null;
+  created_by: string | null;
+  created_by_name: string | null;
+  actions_count: number;
+  completed_actions_count: number;
+  evidence_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CapaIncidentDetailDto extends CapaIncidentDto {
+  actions: CapaActionDto[];
+  evidence_files: CapaEvidenceDto[];
+}
+
+export interface CapaIncidentsListResponse {
+  items: CapaIncidentDto[];
+  total: number;
+  summary: CapaSummaryDto;
+}
+
+export interface CreateCapaIncidentRequest {
+  title: string;
+  source_type: CapaSourceType;
+  sub_source?: CapaSubSource | null;
+  department?: string | null;
+  risk_level?: CapaRiskLevel;
+  description: string;
+  immediate_action?: string | null;
+  occurred_at?: string | null;
+  equipment_id?: string | null;
+  inventory_lot_id?: string | null;
+  qc_lot_id?: string | null;
+  assignee_id?: string | null;
+  due_date?: string | null;
+}
+
+export interface UpdateCapaIncidentRequest {
+  title?: string;
+  source_type?: CapaSourceType;
+  sub_source?: CapaSubSource | null;
+  department?: string | null;
+  risk_level?: CapaRiskLevel;
+  description?: string;
+  immediate_action?: string | null;
+  equipment_id?: string | null;
+  inventory_lot_id?: string | null;
+  qc_lot_id?: string | null;
+  assignee_id?: string | null;
+  due_date?: string | null;
+  part_b_root_cause_json?: CapaRootCauseJson;
+  effectiveness_status?: CapaEffectivenessStatus | null;
+  followup_ticket_id?: string | null;
+}
+
+export interface TransitionCapaRequest {
+  target_status: CapaStatus;
+  effectiveness_status?: "EFFECTIVE" | "INEFFECTIVE";
+  effectiveness_note?: string;
+  recurrence_check?: string;
+  reopen_reason?: string;
+}
+
+export interface CreateCapaActionRequest {
+  action_type: CapaActionType;
+  description: string;
+  assignee_id?: string | null;
+  due_date?: string | null;
+}
+
+export interface UpdateCapaActionRequest {
+  action_type?: CapaActionType;
+  description?: string;
+  assignee_id?: string | null;
+  due_date?: string | null;
+  completed?: boolean;
+}

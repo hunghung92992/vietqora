@@ -18,6 +18,7 @@ import {
   Package,
   PackageOpen,
   Settings2,
+  ShieldAlert,
   ShieldCheck,
   Wrench,
 } from "lucide-react";
@@ -76,6 +77,8 @@ function getQueryErrorDetail(err: unknown, fallback: string): string {
 interface LabReadSummaryData {
   invSummary: ReturnType<typeof useLabOperationalQueries>["invSummary"];
   equipmentSummary: ReturnType<typeof useLabOperationalQueries>["equipmentSummary"];
+  capaSummary: ReturnType<typeof useLabOperationalQueries>["capaSummary"];
+  hasMod011: boolean;
   activeTestsCount: number;
   qcLotsCount: number;
   qcLotsAlertCount: number;
@@ -91,6 +94,9 @@ function useLabOperationalQueries(me: MeResponse | null, enabled: boolean) {
     (mods.length === 0 ||
       mods.includes("MOD-003") ||
       mods.includes("MOD-003-CAT"));
+  const hasMod011 =
+    enabled &&
+    (mods.length === 0 || mods.includes("MOD-011") || mods.includes("MOD-012"));
 
   const invSummaryQuery = useQuery({
     queryKey: ["dashboard", "inventory-summary"],
@@ -116,11 +122,18 @@ function useLabOperationalQueries(me: MeResponse | null, enabled: boolean) {
     enabled: hasMod003,
   });
 
+  const capaSummaryQuery = useQuery({
+    queryKey: ["dashboard", "capa-summary"],
+    queryFn: () => apiClient.getCapaSummary(),
+    enabled: hasMod011,
+  });
+
   const firstError =
     invSummaryQuery.error ||
     equipmentQuery.error ||
     testsQuery.error ||
-    qcLotsQuery.error;
+    qcLotsQuery.error ||
+    capaSummaryQuery.error;
 
   const qcLots = qcLotsQuery.data ?? [];
   const qcLotsAlertCount = qcLots.filter(
@@ -130,6 +143,8 @@ function useLabOperationalQueries(me: MeResponse | null, enabled: boolean) {
   return {
     invSummary: invSummaryQuery.data,
     equipmentSummary: equipmentQuery.data?.summary,
+    capaSummary: capaSummaryQuery.data,
+    hasMod011,
     activeTestsCount: testsQuery.data?.length ?? 0,
     qcLotsCount: qcLots.length,
     qcLotsAlertCount,
@@ -137,7 +152,8 @@ function useLabOperationalQueries(me: MeResponse | null, enabled: boolean) {
       invSummaryQuery.isLoading ||
       equipmentQuery.isLoading ||
       testsQuery.isLoading ||
-      qcLotsQuery.isLoading,
+      qcLotsQuery.isLoading ||
+      capaSummaryQuery.isLoading,
     errorMessage: firstError
       ? getQueryErrorDetail(firstError, "Không thể tải đầy đủ dữ liệu tổng quan.")
       : null,
@@ -161,8 +177,11 @@ function LabStaffDashboard({
   const calibCount =
     (data.equipmentSummary?.calibration_due_soon ?? 0) +
     (data.equipmentSummary?.calibration_overdue ?? 0);
+  const capaOpenCount = data.capaSummary?.total_open ?? 0;
+  const capaOverdueCount = data.capaSummary?.overdue_count ?? 0;
 
-  const totalAlerts = expiryCount + lowStockCount + equipIssueCount + calibCount;
+  const totalAlerts =
+    expiryCount + lowStockCount + equipIssueCount + calibCount + capaOpenCount;
 
   const expiryTarget =
     (data.invSummary?.expired_lots ?? 0) > 0
@@ -179,6 +198,19 @@ function LabStaffDashboard({
         : "/equipment-inventory?tab=equipment";
 
   const quickActions = [
+    ...(data.hasMod011
+      ? [
+          {
+            to: "/capa?action=new",
+            title: "Báo sự cố / SKPH",
+            description:
+              "Ghi nhận nhanh sự cố trong ca trực để QA điều tra nguyên nhân và khắc phục kịp thời.",
+            cta: "Mở phiếu báo sự cố",
+            icon: ShieldAlert,
+            accentClass: "bg-destructive/10 text-destructive border-destructive/20",
+          },
+        ]
+      : []),
     {
       to: "/equipment-inventory?tab=inventory&sub=lots",
       title: "Xuất kho / Mở nắp hóa chất",
@@ -209,6 +241,24 @@ function LabStaffDashboard({
   ];
 
   const shiftAlerts = [
+    ...(data.hasMod011
+      ? [
+          {
+            id: "capa-open",
+            to: capaOverdueCount > 0 ? "/capa?overdue=true" : "/capa",
+            label: "Phiếu Sự cố / SKPH (CAPA) đang mở",
+            detail: `${capaOpenCount} đang mở · ${capaOverdueCount} quá hạn · ${data.capaSummary?.waiting_verification ?? 0} chờ đánh giá`,
+            count: capaOpenCount,
+            variant:
+              capaOverdueCount > 0
+                ? ("destructive" as const)
+                : capaOpenCount > 0
+                  ? ("warning" as const)
+                  : ("success" as const),
+            icon: ShieldAlert,
+          },
+        ]
+      : []),
     {
       id: "expiry",
       to: expiryTarget,
@@ -305,12 +355,12 @@ function LabStaffDashboard({
         </Alert>
       ) : null}
 
-      {/* 3 Nút tác vụ lớn hằng ngày của KTV */}
+      {/* 4 Nút tác vụ lớn hằng ngày của KTV */}
       <section aria-label="Thao tác nhanh trong ca trực" className="space-y-2.5">
         <h2 className="text-sm font-semibold text-foreground">
           Thao tác nhanh hằng ngày
         </h2>
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {quickActions.map((action) => {
             const Icon = action.icon;
             return (
@@ -358,7 +408,7 @@ function LabStaffDashboard({
               <div className="space-y-0.5">
                 <CardTitle className="text-sm">Cảnh báo cần lưu ý trong ca</CardTitle>
                 <CardDescription className="text-xs">
-                  Tổng hợp trực tiếp từ tình trạng kho hóa chất và thiết bị của phòng xét nghiệm.
+                  Tổng hợp trực tiếp từ tình trạng sự cố / SKPH, kho hóa chất và thiết bị của phòng xét nghiệm.
                 </CardDescription>
               </div>
               {data.isLoading ? (
@@ -487,6 +537,19 @@ function ViewerDashboard({
       cta: "Tra cứu Lô QC & Mốc kiểm soát",
       icon: Layers,
     },
+    ...(data.hasMod011
+      ? [
+          {
+            to: "/capa",
+            label: "Sự cố & SKPH (CAPA)",
+            value: String(data.capaSummary?.total_open ?? 0),
+            unit: "đang mở",
+            sub: `${data.capaSummary?.overdue_count ?? 0} quá hạn · ${data.capaSummary?.waiting_verification ?? 0} chờ đánh giá · ${data.capaSummary?.closed_this_month ?? 0} đóng trong tháng`,
+            cta: "Tra cứu hồ sơ SKPH",
+            icon: ShieldAlert,
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -522,10 +585,10 @@ function ViewerDashboard({
         </Alert>
       ) : null}
 
-      {/* 4 Thẻ chỉ số đọc nhanh kèm lối tắt tra cứu */}
+      {/* 5 Thẻ chỉ số đọc nhanh kèm lối tắt tra cứu */}
       <section
         aria-label="Chỉ số tổng quan phòng xét nghiệm"
-        className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4"
+        className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
       >
         {cards.map((card) => {
           const Icon = card.icon;

@@ -124,9 +124,8 @@ export const NAV_GROUPS: NavGroupDef[] = [
       {
         to: "/capa",
         label: "Sự cố & SKPH / CAPA",
-        moduleCode: "MOD-012",
+        moduleCode: "MOD-011",
         icon: ShieldAlert,
-        phase: "GĐ 3",
       },
       {
         to: "/iso-2429",

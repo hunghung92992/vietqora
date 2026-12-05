@@ -38,6 +38,11 @@ const CatalogsPage = lazy(() =>
     default: m.CatalogsPage,
   })),
 );
+const CapaPage = lazy(() =>
+  import("@/pages/CapaPage").then((m) => ({
+    default: m.CapaPage,
+  })),
+);
 const ModulePlaceholderPage = lazy(() =>
   import("@/pages/ModulePlaceholderPage").then((m) => ({
     default: m.ModulePlaceholderPage,
@@ -130,18 +135,7 @@ export function App() {
                     />
                   }
                 />
-                <Route
-                  path="/capa"
-                  element={
-                    <ModulePlaceholderPage
-                      moduleCode="MOD-012"
-                      phase="Giai đoạn 3 · Bước 3.2"
-                      title="Quản lý Sự cố & SKPH / CAPA (XN.QTQL.025-BM.01)"
-                      description="Bảng tổng hợp & Kanban 5 cột, 7 nguồn tiếp nhận, phân tích 5-Why/5M, bằng chứng 5 vị trí tùy chọn và khóa bất biến SHA-256."
-                      plannedEndpoint="/api/v1/capa, /api/v1/capa/{id}/export-zip"
-                    />
-                  }
-                />
+                <Route path="/capa" element={<CapaPage />} />
                 <Route
                   path="/validation"
                   element={

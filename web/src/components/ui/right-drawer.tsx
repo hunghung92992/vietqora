@@ -13,6 +13,8 @@ export interface RightDrawerProps {
   description?: string;
   /** `sm` = 480px (form gọn), `lg` = 720px (form phức tạp / chi tiết / JSON Diff). */
   size?: RightDrawerSize;
+  /** Khi `true`, chặn đóng bằng Esc, click nền mờ và nút `X` (tránh lệch trạng thái khi đang submit). */
+  preventClose?: boolean;
   badge?: React.ReactNode;
   footer?: React.ReactNode;
   children: React.ReactNode;
@@ -36,6 +38,7 @@ export function RightDrawer({
   title,
   description,
   size = "sm",
+  preventClose = false,
   badge,
   footer,
   children,
@@ -46,8 +49,10 @@ export function RightDrawer({
   const descriptionId = React.useId();
   const onCloseRef = React.useRef(onClose);
   const openRef = React.useRef(open);
+  const preventCloseRef = React.useRef(preventClose);
   onCloseRef.current = onClose;
   openRef.current = open;
+  preventCloseRef.current = preventClose;
 
   React.useEffect(() => {
     const dialog = dialogRef.current;
@@ -64,6 +69,12 @@ export function RightDrawer({
     const dialog = dialogRef.current;
     if (!dialog) return;
 
+    const handleCancel = (e: Event) => {
+      if (preventCloseRef.current) {
+        e.preventDefault();
+      }
+    };
+
     const handleClose = () => {
       dialog.returnValue = "";
       if (!dialog.open && openRef.current) {
@@ -71,6 +82,7 @@ export function RightDrawer({
       }
     };
 
+    dialog.addEventListener("cancel", handleCancel);
     dialog.addEventListener("close", handleClose);
 
     const supportsClosedBy = "closedBy" in HTMLDialogElement.prototype;
@@ -87,11 +99,21 @@ export function RightDrawer({
     };
 
     const handlePointerDown = (e: PointerEvent) => {
+      if (preventCloseRef.current) {
+        pressedOutside = false;
+        return;
+      }
       pressedOutside = e.target === dialog && isOutside(e);
     };
 
     const handlePointerUp = (e: PointerEvent) => {
-      if (pressedOutside && e.target === dialog && isOutside(e) && dialog.open) {
+      if (
+        !preventCloseRef.current &&
+        pressedOutside &&
+        e.target === dialog &&
+        isOutside(e) &&
+        dialog.open
+      ) {
         dialog.close();
       }
       pressedOutside = false;
@@ -103,6 +125,7 @@ export function RightDrawer({
     }
 
     return () => {
+      dialog.removeEventListener("cancel", handleCancel);
       dialog.removeEventListener("close", handleClose);
       if (!supportsClosedBy) {
         dialog.removeEventListener("pointerdown", handlePointerDown);
@@ -116,7 +139,7 @@ export function RightDrawer({
       ref={dialogRef}
       aria-labelledby={titleId}
       aria-describedby={description ? descriptionId : undefined}
-      {...({ closedby: "any" } as Record<string, string>)}
+      {...({ closedby: preventClose ? "none" : "any" } as Record<string, string>)}
       className={cn(
         "right-drawer fixed inset-y-0 right-0 left-auto m-0 ml-auto h-dvh max-h-dvh max-w-full border-l border-border bg-card p-0 text-card-foreground open:flex open:flex-col",
         SIZE_CLASSES[size],
@@ -144,7 +167,10 @@ export function RightDrawer({
           type="button"
           variant="ghost"
           size="icon"
-          onClick={() => dialogRef.current?.close()}
+          disabled={preventClose}
+          onClick={() => {
+            if (!preventClose) dialogRef.current?.close();
+          }}
           aria-label="Đóng ngăn trượt"
         >
           <X className="size-4" aria-hidden="true" />

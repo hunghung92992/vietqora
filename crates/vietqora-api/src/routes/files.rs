@@ -38,6 +38,7 @@ use crate::auth::{
     require_lab_admin, require_write,
 };
 use crate::routes::auth::extract_client_ip;
+use crate::routes::mod011_capa::ensure_capa_zero_pii_text;
 use crate::state::AppState;
 
 const BYTES_PER_GIB: u128 = 1024 * 1024 * 1024;
@@ -235,8 +236,10 @@ async fn ensure_document_read_access(
 async fn ensure_owner_exists_for_upload(
     tx: &mut TenantTx<'_>,
     tenant_id: Uuid,
+    ctx: &TenantContext,
     owner_module: &str,
     owner_id: Uuid,
+    slot_code: Option<&str>,
 ) -> Result<(), ApiError> {
     if owner_module == "MOD-014" {
         let exists: bool = sqlx::query_scalar(
@@ -260,6 +263,76 @@ async fn ensure_owner_exists_for_upload(
             return Err(ApiError::not_found(
                 "Không tìm thấy thiết bị, nhật ký bảo trì hoặc lô kho tương ứng trong phòng xét nghiệm.",
             ));
+        }
+    } else if owner_module == "MOD-011" {
+        type CapaOwnerRow = (String, Option<DateTime<Utc>>, Option<Uuid>, Option<Uuid>);
+        let row: Option<CapaOwnerRow> =
+            sqlx::query_as(
+                r#"
+                SELECT status, closed_at, created_by, NULLIF(part_a_json->>'assignee_id', '')::uuid
+                FROM public.capa_tickets
+                WHERE tenant_id = $1 AND id = $2
+                FOR SHARE
+                "#,
+            )
+            .bind(tenant_id)
+            .bind(owner_id)
+            .fetch_optional(tx.tx_mut().as_mut())
+            .await
+            .map_err(|e| {
+                tracing::error!(error = %e, %tenant_id, %owner_id, "ensure_owner_exists_for_upload: lỗi kiểm MOD-011 owner");
+                ApiError::database_unavailable()
+            })?;
+        let Some((status, closed_at, created_by, assignee_id)) = row else {
+            return Err(ApiError::not_found(
+                "Không tìm thấy phiếu Sự cố / SKPH tương ứng trong phòng xét nghiệm.",
+            ));
+        };
+        if closed_at.is_some() || status == "CLOSED" {
+            return Err(ApiError::record_locked(
+                "Phiếu Sự cố / SKPH đã đóng bất biến, không thể tải thêm minh chứng.",
+            ));
+        }
+
+        let is_capa_approver = matches!(
+            ctx.role,
+            RoleCode::SuperAdmin | RoleCode::LabAdmin | RoleCode::TruongKhoa | RoleCode::Qa
+        );
+        if !is_capa_approver {
+            // KTV chỉ được tải minh chứng vào khe sự cố ban đầu / hành động thực hiện (cấm khe QA/phê duyệt)
+            if let Some(slot) = slot_code
+                && !matches!(slot, "PART_A_INCIDENT" | "ACTION_EVIDENCE")
+            {
+                return Err(ApiError::forbidden());
+            }
+            // KTV không được tự gắn thêm tệp khi phiếu đã ở bước Chờ đánh giá (VERIFYING)
+            if status == "VERIFYING" {
+                return Err(ApiError::forbidden());
+            }
+            let is_creator_or_assignee =
+                created_by == Some(ctx.user_id) || assignee_id == Some(ctx.user_id);
+            if !is_creator_or_assignee {
+                let is_action_assignee: bool = sqlx::query_scalar(
+                    r#"
+                    SELECT EXISTS (
+                        SELECT 1 FROM public.capa_actions
+                        WHERE tenant_id = $1 AND capa_id = $2 AND assignee_id = $3
+                    )
+                    "#,
+                )
+                .bind(tenant_id)
+                .bind(owner_id)
+                .bind(ctx.user_id)
+                .fetch_one(tx.tx_mut().as_mut())
+                .await
+                .map_err(|e| {
+                    tracing::error!(error = %e, %tenant_id, %owner_id, "ensure_owner_exists_for_upload: lỗi kiểm action assignee MOD-011");
+                    ApiError::database_unavailable()
+                })?;
+                if !is_action_assignee {
+                    return Err(ApiError::forbidden());
+                }
+            }
         }
     }
     Ok(())
@@ -352,6 +425,9 @@ pub(crate) fn module_is_enabled_for_tenant(enabled_modules: &[String], owner_mod
         "MOD-003-CAT" => enabled_modules
             .iter()
             .any(|m| m.eq_ignore_ascii_case("MOD-003")),
+        "MOD-011" | "MOD-012" => enabled_modules
+            .iter()
+            .any(|m| m.eq_ignore_ascii_case("MOD-011") || m.eq_ignore_ascii_case("MOD-012")),
         "DOCUMENTS" => enabled_modules
             .iter()
             .any(|m| m.eq_ignore_ascii_case("MOD-004") || m.eq_ignore_ascii_case("DOCUMENTS")),
@@ -359,7 +435,9 @@ pub(crate) fn module_is_enabled_for_tenant(enabled_modules: &[String], owner_mod
     }
 }
 
-/// Khóa `tenants FOR UPDATE` kiểm tra hạn mức lưu trữ S3 (`storage_quota_gb`) và tùy chọn kiểm `enabled_modules`.
+/// Khóa giao dịch nguyên tử theo `tenant_id` (`pg_advisory_xact_lock`) để kiểm tra hạn mức
+/// lưu trữ S3 (`storage_quota_gb`) và `enabled_modules` cho mọi vai trò được phép tải tệp
+/// (`LAB_STAFF`, `QA`, `TRUONG_KHOA`, `LAB_ADMIN`, `SUPER_ADMIN`) mà không đòi quyền `UPDATE` RLS trên `tenants`.
 async fn ensure_tenant_quota_and_module(
     tx: &mut TenantTx<'_>,
     tenant_id: Uuid,
@@ -367,12 +445,21 @@ async fn ensure_tenant_quota_and_module(
     include_recent_pending: bool,
     check_module: Option<&str>,
 ) -> Result<(), ApiError> {
+    let lock_key = format!("tenant_storage_quota:{tenant_id}");
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(&lock_key)
+        .execute(tx.tx_mut().as_mut())
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, %tenant_id, "ensure_tenant_quota_and_module: lỗi khóa advisory quota");
+            ApiError::database_unavailable()
+        })?;
+
     let (quota_gb, enabled_modules): (i32, Vec<String>) = sqlx::query_as(
         r#"
         SELECT storage_quota_gb, enabled_modules
         FROM public.tenants
         WHERE id = $1 AND deleted_at IS NULL
-        FOR UPDATE
         "#,
     )
     .bind(tenant_id)
@@ -467,6 +554,10 @@ async fn presign_upload(
     let file_size_i64 = i64::try_from(req.file_size_bytes)
         .map_err(|_| ApiError::validation("Kích thước tệp vượt quá giới hạn hỗ trợ."))?;
     let clean_file_name = req.file_name.trim().to_owned();
+    ensure_capa_zero_pii_text(&clean_file_name)?;
+    if let Some(ref sc) = slot_code {
+        ensure_capa_zero_pii_text(sc)?;
+    }
 
     let mut tx = TenantTx::begin(&state.db, &ctx).await?;
     let tenant_id = tx.tenant_id();
@@ -481,7 +572,15 @@ async fn presign_upload(
         Some(&owner_module),
     )
     .await?;
-    ensure_owner_exists_for_upload(&mut tx, tenant_id, &owner_module, req.owner_id).await?;
+    ensure_owner_exists_for_upload(
+        &mut tx,
+        tenant_id,
+        &ctx,
+        &owner_module,
+        req.owner_id,
+        slot_code.as_deref(),
+    )
+    .await?;
 
     sqlx::query(
         r#"
@@ -570,6 +669,42 @@ async fn load_pending_file(
         ApiError::not_found("Không tìm thấy phiên tải tệp bằng chứng trong phòng xét nghiệm.")
     })?;
 
+    // Pre-check nhanh trạng thái thực thể cha cho PENDING_UPLOAD trước khi tiến hành tải/hash S3 (lên tới 50 MiB)
+    if row.9 == "PENDING_UPLOAD"
+        && let Err(owner_err) =
+            ensure_owner_exists_for_upload(&mut tx, tenant_id, ctx, &row.1, row.2, row.3.as_deref())
+                .await
+    {
+        if matches!(
+            owner_err.code,
+            ErrorCode::RecordLocked | ErrorCode::NotFound
+        ) {
+            let deleted: Option<(Uuid,)> = sqlx::query_as(
+                r#"
+                DELETE FROM public.evidence_files
+                WHERE id = $1 AND tenant_id = $2 AND status = 'PENDING_UPLOAD'
+                RETURNING id
+                "#,
+            )
+            .bind(row.0)
+            .bind(tenant_id)
+            .fetch_optional(tx.tx_mut().as_mut())
+            .await
+            .ok()
+            .flatten();
+            if deleted.is_some()
+                && tx.commit().await.is_ok()
+                && let Ok(staging_key) = build_staging_s3_key(tenant_id, row.0, &row.4)
+                && let Some(ref storage) = state.storage
+            {
+                let _ = storage.delete_object(&staging_key).await;
+            }
+            return Err(owner_err);
+        }
+        let _ = tx.rollback().await;
+        return Err(owner_err);
+    }
+
     tx.commit().await?;
 
     let file_size_bytes = u64::try_from(row.6)
@@ -622,15 +757,13 @@ async fn claim_and_delete_pending_row(
     }
 }
 
-/// Bước 3 nguyên tử: khóa `evidence_files FOR UPDATE` kiểm `PENDING_UPLOAD` trước,
-/// sau đó khóa `tenants FOR UPDATE` kiểm quota, thăng hạng từ `verifying_key` nội bộ sang key đích
-/// bất biến (chống race double-commit ghi đè tệp đã COMMITTED), chốt `COMMITTED` và ghi `audit_logs`.
+/// Bước 3 nguyên tử (thuần SQL, KHÔNG giữ khóa DB khi gọi S3 I/O):
+/// khóa `evidence_files FOR UPDATE` kiểm `PENDING_UPLOAD`, kiểm lại thực thể cha (`FOR SHARE`),
+/// kiểm hạn mức nguyên tử + `enabled_modules`, chốt `COMMITTED` và ghi `audit_logs`.
 async fn finalize_commit_tx(
     state: &AppState,
-    storage: &StorageClient,
     ctx: &TenantContext,
     pending: &PendingFileRecord,
-    verifying_key: &str,
     verified_sha256: &str,
     ip_addr: Option<String>,
 ) -> Result<(), (ApiError, bool, bool)> {
@@ -639,7 +772,7 @@ async fn finalize_commit_tx(
         .map_err(|e| (e, false, false))?;
     let tenant_id = tx.tenant_id();
 
-    // 1. Khóa dòng `evidence_files` TRƯỚC khi kiểm quota & CopyObject để chặn tuyệt đối race double-commit
+    // 1. Khóa dòng `evidence_files` TRƯỚC khi kiểm thực thể cha & quota để chặn race double-commit
     let current_status: Option<(String,)> = sqlx::query_as(
         r#"
         SELECT status
@@ -666,6 +799,7 @@ async fn finalize_commit_tx(
             ));
         }
         Some("COMMITTED") => {
+            // Đã commit bởi request song song khác -> TUYỆT ĐỐI không xóa final key
             return Err((
                 ApiError::conflict("Tệp bằng chứng này đã được xác nhận trước đó."),
                 false,
@@ -682,10 +816,50 @@ async fn finalize_commit_tx(
         }
     }
 
-    // 2. Kiểm tra hạn mức nguyên tử trên `tenants FOR UPDATE`
-    if let Err(quota_err) =
-        ensure_tenant_quota_and_module(&mut tx, tenant_id, pending.file_size_bytes, false, None)
+    // 1b. Kiểm tra lại thực thể cha ngay trong giao dịch khóa để chặn race presign → đóng phiếu → commit
+    if let Err(owner_err) = ensure_owner_exists_for_upload(
+        &mut tx,
+        tenant_id,
+        ctx,
+        &pending.owner_module,
+        pending.owner_id,
+        pending.slot_code.as_deref(),
+    )
+    .await
+    {
+        if matches!(
+            owner_err.code,
+            ErrorCode::RecordLocked | ErrorCode::NotFound
+        ) {
+            let deleted: Option<(Uuid,)> = sqlx::query_as(
+                r#"
+                DELETE FROM public.evidence_files
+                WHERE id = $1 AND tenant_id = $2 AND status = 'PENDING_UPLOAD'
+                RETURNING id
+                "#,
+            )
+            .bind(pending.file_id)
+            .bind(tenant_id)
+            .fetch_optional(tx.tx_mut().as_mut())
             .await
+            .ok()
+            .flatten();
+            let claimed = deleted.is_some() && tx.commit().await.is_ok();
+            return Err((owner_err, claimed, claimed));
+        }
+        let _ = tx.rollback().await;
+        return Err((owner_err, false, true));
+    }
+
+    // 2. Kiểm tra hạn mức nguyên tử (`pg_advisory_xact_lock`) + kiểm lại `enabled_modules`
+    if let Err(quota_err) = ensure_tenant_quota_and_module(
+        &mut tx,
+        tenant_id,
+        pending.file_size_bytes,
+        false,
+        Some(&pending.owner_module),
+    )
+    .await
     {
         if quota_err.code == ErrorCode::ValidationFailed {
             let deleted: Option<(Uuid,)> = sqlx::query_as(
@@ -702,19 +876,12 @@ async fn finalize_commit_tx(
             .ok()
             .flatten();
             let claimed = deleted.is_some() && tx.commit().await.is_ok();
-            return Err((quota_err, claimed, false));
+            return Err((quota_err, claimed, claimed));
         }
-        return Err((quota_err, false, false));
+        return Err((quota_err, false, true));
     }
 
-    // 3. Thăng hạng từ `verifying_key` nội bộ (server-only, đã xác minh SHA-256 + magic bytes)
-    //    sang key đích bất biến TRONG khi đang giữ khóa `FOR UPDATE` trên `PENDING_UPLOAD`.
-    storage
-        .copy_object(verifying_key, &pending.s3_key, &pending.mime_type)
-        .await
-        .map_err(|e| (e, false, false))?;
-
-    // 4. Chốt `COMMITTED` + ghi `audit_logs` trong cùng transaction
+    // 3. Chốt `COMMITTED` + ghi `audit_logs` trong cùng transaction (không chứa S3 I/O)
     sqlx::query(
         r#"
         UPDATE public.evidence_files
@@ -906,14 +1073,22 @@ async fn commit_upload(
         }
     };
 
-    // 4. Khóa nguyên tử `evidence_files FOR UPDATE` -> kiểm quota -> CopyObject(_verifying -> final) -> chốt COMMITTED
+    // 4. Thăng hạng bản chụp `_verifying/` sang key đích bất biến TRƯỚC khi mở khóa DB
+    //    để không bao giờ giữ `pg_advisory_xact_lock` / `FOR SHARE` qua mạng S3 I/O.
+    if let Err(copy_err) = storage
+        .copy_object(&verifying_key, &pending.s3_key, &pending.mime_type)
+        .await
+    {
+        let _ = storage.delete_object(&verifying_key).await;
+        return Err(copy_err);
+    }
+
+    // 5. Giao dịch ngắn thuần SQL: khóa `evidence_files FOR UPDATE` -> kiểm thực thể cha & quota -> chốt COMMITTED
     let ip_addr = extract_client_ip(&headers);
     let finalize_res = finalize_commit_tx(
         &state,
-        storage,
         &ctx,
         &pending,
-        &verifying_key,
         &verified_sha256,
         ip_addr,
     )

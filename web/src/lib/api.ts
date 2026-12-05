@@ -4,12 +4,19 @@ import type {
   AuditLogsFilter,
   AuditLogsListResponse,
   AuthenticatedLoginData,
+  CapaActionDto,
+  CapaAssigneeOptionDto,
+  CapaIncidentDetailDto,
+  CapaIncidentsListResponse,
+  CapaSummaryDto,
   CloneQcLotRequest,
   CloneQcLotResponse,
   CommitUploadRequest,
   CommitUploadResponse,
   ControlLimitDto,
   ControlLimitsListResponse,
+  CreateCapaActionRequest,
+  CreateCapaIncidentRequest,
   CreateControlLimitRequest,
   CreateEquipmentRequest,
   CreateInventoryItemRequest,
@@ -59,6 +66,9 @@ import type {
   SuperLabsListResponse,
   SwitchLabResponse,
   TestCatalogDto,
+  TransitionCapaRequest,
+  UpdateCapaActionRequest,
+  UpdateCapaIncidentRequest,
   UpdateControlLimitRequest,
   UpdateEquipmentRequest,
   UpdateInventoryItemRequest,
@@ -967,6 +977,86 @@ export const apiClient = {
       method: "POST",
       body,
     }),
+
+  // MOD-011 — Sự cố, SKPH & CAPA
+  getCapaSummary: () => apiRequest<CapaSummaryDto>("/capa/summary"),
+
+  listCapaAssignees: () => apiRequest<CapaAssigneeOptionDto[]>("/capa/assignees"),
+
+  listCapaIncidents: (
+    params: {
+      status?: string;
+      risk_level?: string;
+      source_type?: string;
+      assignee_id?: string;
+      overdue_only?: boolean;
+      q?: string;
+    } = {},
+  ) =>
+    apiRequest<CapaIncidentsListResponse>(
+      `/capa/incidents${toQuery({
+        status: params.status,
+        risk_level: params.risk_level,
+        source_type: params.source_type,
+        assignee_id: params.assignee_id,
+        overdue_only: params.overdue_only,
+        q: params.q,
+      })}`,
+    ),
+
+  getCapaIncident: (id: string) =>
+    apiRequest<CapaIncidentDetailDto>(`/capa/incidents/${encodeURIComponent(id)}`),
+
+  createCapaIncident: (body: CreateCapaIncidentRequest) =>
+    apiRequest<CapaIncidentDetailDto>("/capa/incidents", {
+      method: "POST",
+      body,
+    }),
+
+  updateCapaIncident: (id: string, body: UpdateCapaIncidentRequest) =>
+    apiRequest<CapaIncidentDetailDto>(`/capa/incidents/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body,
+    }),
+
+  transitionCapaIncident: (id: string, body: TransitionCapaRequest) =>
+    apiRequest<CapaIncidentDetailDto>(
+      `/capa/incidents/${encodeURIComponent(id)}/transition`,
+      {
+        method: "POST",
+        body,
+      },
+    ),
+
+  createCapaAction: (ticketId: string, body: CreateCapaActionRequest) =>
+    apiRequest<CapaActionDto>(
+      `/capa/incidents/${encodeURIComponent(ticketId)}/actions`,
+      {
+        method: "POST",
+        body,
+      },
+    ),
+
+  updateCapaAction: (
+    ticketId: string,
+    actionId: string,
+    body: UpdateCapaActionRequest,
+  ) =>
+    apiRequest<CapaActionDto>(
+      `/capa/incidents/${encodeURIComponent(ticketId)}/actions/${encodeURIComponent(actionId)}`,
+      {
+        method: "PATCH",
+        body,
+      },
+    ),
+
+  deleteCapaAction: (ticketId: string, actionId: string) =>
+    apiRequest<{ deleted: boolean; id: string }>(
+      `/capa/incidents/${encodeURIComponent(ticketId)}/actions/${encodeURIComponent(actionId)}`,
+      {
+        method: "DELETE",
+      },
+    ),
 
   // MOD-018 — Immutable Audit Logs & SHA-256 Hash Chain
   listAuditLogs: (filter: AuditLogsFilter = {}) =>
