@@ -24,6 +24,7 @@ const MAIN_TABS: readonly MainTab[] = ["equipment", "inventory"];
 const VALID_SUB_TABS: readonly InventorySubTab[] = [
   "acceptance",
   "preparation",
+  "procurement",
   "overview",
   "items",
   "lots",

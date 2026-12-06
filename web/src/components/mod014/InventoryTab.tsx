@@ -56,7 +56,10 @@ import {
 } from "./InventoryWarehouseWorkflow";
 import { warehouseGroups } from "./inventoryWorkflow";
 
-export type InventorySubTab = "overview" | "items" | "lots" | "ledger" | "card" | "acceptance" | "preparation";
+const ProcurementPanel = React.lazy(() => import("./ProcurementPanel").then((m) => ({ default: m.ProcurementPanel })));
+const CatalogDownload = React.lazy(() => import("./ProcurementPanel").then((m) => ({ default: m.CatalogDownload })));
+
+export type InventorySubTab = "overview" | "items" | "lots" | "ledger" | "card" | "acceptance" | "preparation" | "procurement";
 
 interface InventoryTabProps {
   isViewer: boolean;
@@ -87,6 +90,7 @@ const KTV_SUB_TABS: { id: InventorySubTab; label: string }[] = [
 ];
 
 const VALID_EXPIRY_FILTERS = ["OK", "EXPIRING_SOON", "EXPIRED"] as const;
+const PROCUREMENT_SUB_TAB = { id: "procurement", label: "Mua sắm & Nhà cung cấp" } as const;
 
 const EMPTY_ITEMS: InventoryItemDto[] = [];
 const EMPTY_LOTS: InventoryLotDto[] = [];
@@ -116,7 +120,9 @@ export function InventoryTab({
   const queryClient = useQueryClient();
   const [warehousePanel, setWarehousePanel] = React.useState<WarehousePanel | null>(null);
   const isShiftOpsKtv = isLabStaff && !canApprove;
-  const visibleSubTabs = isShiftOpsKtv ? KTV_SUB_TABS : SUB_TABS;
+  const canSeeProcurement = isViewer || canApprove;
+  const visibleSubTabs = isShiftOpsKtv ? KTV_SUB_TABS
+    : canSeeProcurement ? [...SUB_TABS, PROCUREMENT_SUB_TAB] : SUB_TABS;
   const subTabRefs = React.useRef<Partial<Record<InventorySubTab, HTMLButtonElement | null>>>({});
 
   const [subTab, setSubTab] = React.useState<InventorySubTab>(() =>
@@ -159,8 +165,19 @@ export function InventoryTab({
     }
   }, [initialExpiryFilter]);
 
-  const effectiveSubTab: InventorySubTab =
-    isShiftOpsKtv && (subTab === "overview" || subTab === "items") ? "lots" : subTab;
+  const effectiveSubTab: InventorySubTab = resolveSubTab(
+    subTab === "procurement" && !canSeeProcurement ? undefined : subTab,
+    isShiftOpsKtv,
+  );
+  React.useEffect(() => {
+    const active = subTabRefs.current[effectiveSubTab];
+    const tabList = active?.parentElement;
+    if (!active || !tabList) return;
+    const tab = active.getBoundingClientRect();
+    const viewport = tabList.getBoundingClientRect();
+    if (tab.left < viewport.left) tabList.scrollLeft += tab.left - viewport.left;
+    else if (tab.right > viewport.right) tabList.scrollLeft += tab.right - viewport.right;
+  }, [effectiveSubTab]);
 
   const handleSelectSubTab = React.useCallback(
     (next: InventorySubTab) => {
@@ -346,48 +363,49 @@ export function InventoryTab({
         </Alert>
       )}
 
-      {/* Thanh sub-tab + Hành động nhanh FEFO */}
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div
-          className="flex flex-wrap items-center gap-1 rounded-lg border border-border bg-card p-1"
-          role="tablist"
-          aria-label={
-            isShiftOpsKtv
-              ? "Phân mục thao tác kho trong ca"
-              : "Phân mục Kho Vật tư Hóa chất"
-          }
-          onKeyDown={handleSubTabKeyDown}
-        >
-          {visibleSubTabs.map((t) => {
-            const active = effectiveSubTab === t.id;
-            return (
-              <button
-                key={t.id}
-                ref={(el) => {
-                  subTabRefs.current[t.id] = el;
-                }}
-                id={`tab-inv-${t.id}`}
-                type="button"
-                role="tab"
-                tabIndex={active ? 0 : -1}
-                aria-selected={active}
-                aria-controls={`panel-inv-${t.id}`}
-                onClick={() => handleSelectSubTab(t.id)}
-                className={cn(
-                  "rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors whitespace-nowrap",
-                  active
-                    ? "bg-primary text-primary-foreground shadow-xs"
-                    : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                )}
-              >
-                {t.label}
-              </button>
-            );
-          })}
-        </div>
+      <div
+        className="flex w-full min-w-0 items-center gap-1 overflow-x-auto rounded-lg border border-border bg-card p-1"
+        role="tablist"
+        aria-label={
+          isShiftOpsKtv
+            ? "Phân mục thao tác kho trong ca"
+            : "Phân mục Kho Vật tư Hóa chất"
+        }
+        onKeyDown={handleSubTabKeyDown}
+      >
+        {visibleSubTabs.map((t) => {
+          const active = effectiveSubTab === t.id;
+          return (
+            <button
+              key={t.id}
+              ref={(el) => {
+                subTabRefs.current[t.id] = el;
+              }}
+              id={`tab-inv-${t.id}`}
+              type="button"
+              role="tab"
+              tabIndex={active ? 0 : -1}
+              aria-selected={active}
+              aria-controls={`panel-inv-${t.id}`}
+              onClick={() => handleSelectSubTab(t.id)}
+              className={cn(
+                "shrink-0 grow whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors",
+                canSeeProcurement && "aria-selected:underline aria-selected:underline-offset-4",
+                active
+                  ? "bg-primary text-primary-foreground shadow-xs"
+                  : "text-muted-foreground hover:bg-muted hover:text-foreground",
+              )}
+            >
+              {t.label}
+            </button>
+          );
+        })}
+      </div>
 
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <InventoryWarehouseToolbar canApprove={canApprove && !isViewer} onOpen={setWarehousePanel} />
         {!isViewer && (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             {isShiftOpsKtv ? (
               <>
                 <Button
@@ -461,7 +479,13 @@ export function InventoryTab({
         )}
       </div>
 
-      <InventoryWarehouseToolbar canApprove={canApprove && !isViewer} onOpen={setWarehousePanel} />
+      {effectiveSubTab === "procurement" && canSeeProcurement && (
+        <div id="panel-inv-procurement" role="tabpanel" aria-labelledby="tab-inv-procurement" className="min-w-0">
+          <React.Suspense fallback={<p role="status" className="text-sm">Đang tải mua sắm…</p>}>
+            <ProcurementPanel canApprove={canApprove} showFinancial={showFinancial} />
+          </React.Suspense>
+        </div>
+      )}
 
       {effectiveSubTab === "acceptance" && (
         <div id="panel-inv-acceptance" role="tabpanel" aria-labelledby="tab-inv-acceptance" className="flex flex-wrap gap-2">
@@ -687,6 +711,7 @@ export function InventoryTab({
           aria-labelledby="tab-inv-items"
           className="space-y-3"
         >
+          {canSeeProcurement && <React.Suspense fallback={null}><CatalogDownload /></React.Suspense>}
           <Card>
             <CardContent className="p-3">
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">

@@ -36,6 +36,8 @@ use crate::routes::mod014_equipment::{
 };
 use crate::state::AppState;
 
+#[path = "mod014_inventory_procurement.rs"]
+mod procurement;
 #[path = "mod014_inventory_workflow.rs"]
 mod workflow;
 
@@ -79,6 +81,7 @@ pub fn router() -> Router<AppState> {
             get(list_stock_transactions).post(create_stock_transaction),
         )
         .merge(workflow::router())
+        .merge(procurement::router())
 }
 
 /// Kiểm tra quyền duyệt nghiệm thu lô / cách ly / sửa thông tin lô / điều chỉnh kiểm kê / đẩy LOT QC.

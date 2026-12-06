@@ -75,6 +75,135 @@ fn rand_tag() -> String {
     Uuid::new_v4().simple().to_string()[..8].to_ascii_uppercase()
 }
 
+#[tokio::test]
+async fn qtql017_procurement_tenant_roles_and_financial_guard() {
+    let (app, _) = test_env();
+    let admin = login_token(&app, "LABA-ADM").await;
+    let staff = login_token(&app, "LABA-KTV").await;
+    let viewer = login_token(&app, "LABA-VWR").await;
+    let other_lab = login_token(&app, "LABB-ADM").await;
+    let tag = rand_tag();
+    let suppliers = "/api/v1/inventory/procurement/suppliers";
+    let estimates = "/api/v1/inventory/procurement/records/estimate";
+    let (status, supplier) = send_req(
+        &app,
+        Method::POST,
+        suppliers,
+        Some(&admin),
+        Some(json!({
+            "name": format!("NCC {tag}"), "address": "", "phone": "", "supplied_categories": "VTTH",
+            "support_engineer_name": "", "support_engineer_phone": "", "is_active": true,
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{supplier}");
+    let supplier_id = &supplier["data"]["id"];
+    let (status, item) = send_req(
+        &app,
+        Method::POST,
+        "/api/v1/inventory/items",
+        Some(&admin),
+        Some(json!({
+            "sku_code": format!("MS-{tag}"), "name": "Vật tư thử mua sắm",
+            "category": "CONSUMABLE", "unit": "Hộp", "warehouse_group": "VTTH",
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{item}");
+    let item_id = item["data"]["id"].as_str().unwrap();
+    let item_path = format!("/api/v1/inventory/procurement/catalog/{item_id}");
+    let bid = json!({
+        "updated_at": item["data"]["updated_at"],
+        "trade_name": "Hộp thử", "bid_decision": "QĐ thử", "lead_time_months": 1.5,
+        "avg_monthly_usage": 20, "supplier_id": supplier_id, "warehouse_group": "VTTH",
+    });
+    let (status, result) = send_req(
+        &app,
+        Method::PUT,
+        &item_path,
+        Some(&admin),
+        Some(bid.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    let (status, _) = send_req(&app, Method::PUT, &item_path, Some(&admin), Some(bid)).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let body = json!({
+        "code": format!("DT-{tag}"), "record_date": "2026-12-06", "payload": {
+            "plan_type": "MONTHLY", "period_month": 12, "period_year": 2026, "reason": "",
+            "lines": [{ "item_id": item_id, "monthly_needed": 25, "qty": 55, "unit_price": 31712.5 }],
+        },
+    });
+    for actor in [&viewer, &staff] {
+        let (status, _) = send_req(
+            &app,
+            Method::POST,
+            estimates,
+            Some(actor),
+            Some(body.clone()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+    }
+    let (status, created) = send_req(&app, Method::POST, estimates, Some(&admin), Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{created}");
+    let line = &created["data"]["payload"]["lines"][0];
+    assert_eq!(line["minimum_stock"], 30.0);
+    assert_eq!(line["suggested_qty"], 55.0);
+    assert_eq!(line["total_amount"], "1744187.50");
+    let (status, other_item) = send_req(
+        &app,
+        Method::POST,
+        "/api/v1/inventory/items",
+        Some(&admin),
+        Some(json!({
+            "sku_code": format!("LEGACY-{tag}"), "name": "Hóa chất hồ sơ cũ",
+            "category": "REAGENT", "unit": "Hộp",
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{other_item}");
+    let (status, updated) = send_req(&app, Method::POST, estimates, Some(&admin), Some(json!({
+        "id": created["data"]["id"], "version": created["data"]["version"],
+        "code": format!("DT-{tag}"), "record_date": "2026-12-06", "payload": {
+            "plan_type": "MONTHLY", "period_month": 12, "period_year": 2026, "reason": "",
+            "lines": [{ "item_id": item_id, "monthly_needed": 0.5, "qty": 0.5, "unit_price": 1.15 },
+                      { "item_id": other_item["data"]["id"], "monthly_needed": 1, "qty": 1 }],
+        },
+    }))).await;
+    assert_eq!(status, StatusCode::OK, "{updated}");
+    assert_eq!(
+        updated["data"]["payload"]["lines"][0]["total_amount"],
+        "0.58"
+    );
+    assert_eq!(
+        updated["data"]["payload"]["lines"][1]["warehouse_group"],
+        "HOA_CHAT_XN"
+    );
+    assert!(updated["data"]["payload"]["total_amount"].is_null());
+    let (status, list) = send_req(&app, Method::GET, estimates, Some(&viewer), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        list["data"]["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["id"] == created["data"]["id"])
+    );
+    assert_no_financial_keys(&list, "bảng dự trù chỉ xem");
+    let (status, _) = send_req(&app, Method::GET, suppliers, Some(&staff), None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, list) = send_req(&app, Method::GET, suppliers, Some(&other_lab), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        list["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| &r["id"] != supplier_id)
+    );
+}
+
 fn assert_no_financial_keys(val: &Value, context: &str) {
     const FORBIDDEN_KEYS: [&str; 7] = [
         "unit_price",

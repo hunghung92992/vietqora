@@ -10,8 +10,8 @@ select plan(10);
 -- 1) Đúng 43 bảng nghiệp vụ trong schema public.
 select is(
   (select count(*)::integer from pg_tables where schemaname = 'public'),
-  44,
-  'Schema public co 43 bang nen va bang ho so kho XN.QTQL.020'
+  47,
+  'Schema public bao gom cac bang XN.QTQL.020 va XN.QTQL.017'
 );
 
 -- 2) Danh sách 43 bảng khớp chính xác danh mục chuẩn v3.0-RS.
@@ -36,6 +36,9 @@ select is(
     'inv_stock_transactions',
     'inventory_items',
     'inventory_lots',
+    'inventory_procurement_prices',
+    'inventory_procurement_records',
+    'inventory_suppliers',
     'inventory_workflow_records',
     'iqc_chains',
     'iqc_control_limits',
@@ -64,7 +67,7 @@ select is(
     'validation_dossiers',
     'validation_studies'
   ]::text[],
-  'Danh sach bang public khop danh muc nen va XN.QTQL.020'
+  'Danh sach bang public khop danh muc nen, XN.QTQL.020 va XN.QTQL.017'
 );
 
 -- 3) 43/43 bảng bật ROW LEVEL SECURITY.
