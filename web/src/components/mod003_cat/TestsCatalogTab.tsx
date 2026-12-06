@@ -27,10 +27,10 @@ import type {
 const EMPTY_TESTS: TestCatalogDto[] = [];
 
 interface TestsCatalogTabProps {
-  isViewer: boolean;
+  canManageCatalogs: boolean;
 }
 
-export function TestsCatalogTab({ isViewer }: TestsCatalogTabProps) {
+export function TestsCatalogTab({ canManageCatalogs }: TestsCatalogTabProps) {
   const [search, setSearch] = React.useState("");
   const [department, setDepartment] = React.useState<string>("");
   const [dataType, setDataType] = React.useState<string>("");
@@ -56,6 +56,7 @@ export function TestsCatalogTab({ isViewer }: TestsCatalogTabProps) {
   });
 
   const items = testsQuery.data ?? EMPTY_TESTS;
+  const columnCount = canManageCatalogs ? 10 : 7;
 
   function handleOpenCreate() {
     setEditingTest(null);
@@ -71,8 +72,8 @@ export function TestsCatalogTab({ isViewer }: TestsCatalogTabProps) {
     <div className="space-y-3">
       {/* Thanh bộ lọc gọn */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card p-3">
-        <div className="flex flex-1 flex-wrap items-center gap-2">
-          <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
+        <div className="flex min-w-0 flex-[1_1_28rem] flex-wrap items-center gap-2">
+          <div className="relative w-full sm:w-auto sm:min-w-[200px] sm:flex-1">
             <Search
               className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
               aria-hidden="true"
@@ -107,9 +108,9 @@ export function TestsCatalogTab({ isViewer }: TestsCatalogTabProps) {
             className="h-8 rounded-md border border-input bg-card px-2.5 text-xs text-foreground"
           >
             <option value="">Tất cả kiểu kết quả</option>
-            <option value="QUANT">Định lượng (QUANT)</option>
-            <option value="SEMI_QUANT">Bán định lượng (SEMI_QUANT)</option>
-            <option value="QUAL">Định tính (QUAL)</option>
+            <option value="QUANT">Định lượng</option>
+            <option value="SEMI_QUANT">Bán định lượng</option>
+            <option value="QUAL">Định tính</option>
           </select>
 
           <select
@@ -126,7 +127,7 @@ export function TestsCatalogTab({ isViewer }: TestsCatalogTabProps) {
           </select>
         </div>
 
-        {!isViewer && (
+        {canManageCatalogs && (
           <Button size="sm" className="h-8 gap-1.5 text-xs" onClick={handleOpenCreate}>
             <Plus className="size-3.5" aria-hidden="true" />
             Thêm Xét nghiệm
@@ -158,16 +159,16 @@ export function TestsCatalogTab({ isViewer }: TestsCatalogTabProps) {
                 <th scope="col" className="px-3 text-right">
                   TEa (%)
                 </th>
-                <th scope="col" className="px-3">
-                  Nguồn TEa
-                </th>
-                <th scope="col" className="px-3 text-right">
-                  Thập phân
-                </th>
+                {canManageCatalogs && (
+                  <>
+                    <th scope="col" className="px-3">Nguồn TEa</th>
+                    <th scope="col" className="px-3 text-right">Thập phân</th>
+                  </>
+                )}
                 <th scope="col" className="px-3">
                   Trạng thái
                 </th>
-                {!isViewer && (
+                {canManageCatalogs && (
                   <th scope="col" className="px-3 text-right">
                     Thao tác
                   </th>
@@ -178,7 +179,7 @@ export function TestsCatalogTab({ isViewer }: TestsCatalogTabProps) {
               {testsQuery.isLoading ? (
                 <tr>
                   <td
-                    colSpan={isViewer ? 9 : 10}
+                    colSpan={columnCount}
                     className="px-3 py-8 text-center text-muted-foreground"
                   >
                     Đang tải danh mục xét nghiệm…
@@ -187,7 +188,7 @@ export function TestsCatalogTab({ isViewer }: TestsCatalogTabProps) {
               ) : testsQuery.isError ? (
                 <tr>
                   <td
-                    colSpan={isViewer ? 9 : 10}
+                    colSpan={columnCount}
                     className="px-3 py-8 text-center text-destructive"
                   >
                     {(testsQuery.error as Error)?.message || "Không tải được danh mục xét nghiệm."}
@@ -196,7 +197,7 @@ export function TestsCatalogTab({ isViewer }: TestsCatalogTabProps) {
               ) : items.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={isViewer ? 9 : 10}
+                    colSpan={columnCount}
                     className="px-3 py-8 text-center text-muted-foreground"
                   >
                     Chưa có xét nghiệm nào phù hợp bộ lọc.
@@ -236,18 +237,22 @@ export function TestsCatalogTab({ isViewer }: TestsCatalogTabProps) {
                       <td className="px-3 text-right font-medium tabular-nums whitespace-nowrap">
                         {item.tea_percent !== null ? `${formatNum(item.tea_percent, 1)}%` : "—"}
                       </td>
-                      <td className="px-3 text-muted-foreground whitespace-nowrap">
-                        {item.tea_source ? TEA_SOURCE_LABELS[item.tea_source] ?? item.tea_source : "—"}
-                      </td>
-                      <td className="px-3 text-right tabular-nums whitespace-nowrap">
-                        {item.data_type === "QUANT" ? item.decimal_places : "—"}
-                      </td>
+                      {canManageCatalogs && (
+                        <>
+                          <td className="px-3 text-muted-foreground whitespace-nowrap">
+                            {item.tea_source ? TEA_SOURCE_LABELS[item.tea_source] ?? item.tea_source : "—"}
+                          </td>
+                          <td className="px-3 text-right tabular-nums whitespace-nowrap">
+                            {item.data_type === "QUANT" ? item.decimal_places : "—"}
+                          </td>
+                        </>
+                      )}
                       <td className="px-3 whitespace-nowrap">
                         <Badge variant={item.is_active ? "success" : "secondary"}>
                           {item.is_active ? "Hoạt động" : "Ngừng dùng"}
                         </Badge>
                       </td>
-                      {!isViewer && (
+                      {canManageCatalogs && (
                         <td className="px-3 text-right whitespace-nowrap">
                           <Button
                             type="button"
@@ -271,7 +276,7 @@ export function TestsCatalogTab({ isViewer }: TestsCatalogTabProps) {
         </div>
       </div>
 
-      {!isViewer && (
+      {canManageCatalogs && (
         <TestCatalogFormDrawer
           open={drawerOpen}
           onClose={() => setDrawerOpen(false)}

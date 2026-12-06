@@ -8,3 +8,5 @@
 4. Phân công subagent tự động để tối ưu tốc độ và hạn mức:
    - Giao toàn bộ việc đọc mã nguồn diện rộng, soi XML trong `docs/templates/` và quét log cho subagent `explorer`.
    - Sau khi viết code và build xanh, gọi subagent `reviewer` để kiểm toán độc lập và vá sạch lỗi High/Medium trước khi báo cáo.
+
+- Luôn tuân thủ mục **Quy ước Giao ca Tự động (AGY ⇄ Codex)** trong `CLAUDE.md` (đọc `HANDOFF.md` đầu phiên và cập nhật cuối phiên).

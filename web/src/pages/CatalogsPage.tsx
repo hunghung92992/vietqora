@@ -27,6 +27,12 @@ import { cn } from "@/lib/utils";
 
 type CatalogTab = "tests" | "lots-chains" | "lis-mapping";
 
+const catalogTabs = {
+  tests: { label: "Danh mục Xét nghiệm", Icon: FlaskConical },
+  "lots-chains": { label: "Lô QC & Chuỗi Nội kiểm", Icon: Layers },
+  "lis-mapping": { label: "Mapping LIS & Chạy thử", Icon: Cable },
+};
+
 function parseCatalogTab(raw: string | null, allowLis: boolean): CatalogTab {
   if (raw === "lots-chains") return "lots-chains";
   if (raw === "lis-mapping" && allowLis) return "lis-mapping";
@@ -34,8 +40,9 @@ function parseCatalogTab(raw: string | null, allowLis: boolean): CatalogTab {
 }
 
 export function CatalogsPage() {
-  const { me, isViewer, isSuperAdmin, hasFlag } = useAuth();
+  const { me, isViewer, isSuperAdmin, canWrite, hasFlag } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
+  const tabListRef = React.useRef<HTMLDivElement>(null);
   const tabRefs = React.useRef<Record<CatalogTab, HTMLButtonElement | null>>({
     tests: null,
     "lots-chains": null,
@@ -43,9 +50,15 @@ export function CatalogsPage() {
   });
 
   const simplified = isSimplifiedRole(me?.role);
-  const canManageLis = !isViewer && hasFlag("MANAGE_LIS_BRIDGE_SANDBOX");
-  // Ẩn hoàn toàn Tab 3 (Mapping LIS & Chạy thử) với VIEWER và với LAB_STAFF không có cờ MANAGE_LIS_BRIDGE_SANDBOX
-  const showLisMappingTab = !isViewer && (me?.role !== "LAB_STAFF" || canManageLis);
+  const isCatalogAdmin = isSuperAdmin || me?.role === "LAB_ADMIN" ||
+    me?.role === "QA" || me?.role === "TRUONG_KHOA";
+  const canWriteInLab = canWrite && me?.tenant.status === "ACTIVE";
+  const canManageCatalogs = canWriteInLab && isCatalogAdmin;
+  const canManageLis = canWriteInLab && hasFlag("MANAGE_LIS_BRIDGE_SANDBOX");
+  const showLisMappingTab = isCatalogAdmin || canManageLis;
+  const canListEquipment = me?.tenant.enabled_modules.some(
+    (module) => module.toUpperCase() === "MOD-014",
+  ) ?? false;
 
   const visibleTabs: CatalogTab[] = React.useMemo(
     () =>
@@ -58,6 +71,17 @@ export function CatalogsPage() {
   // Single source of truth từ URL searchParams (tránh transition race của React 19 + Router v7)
   const rawTabParam = searchParams.get("tab");
   const effectiveTab = parseCatalogTab(rawTabParam, showLisMappingTab);
+
+  React.useEffect(() => {
+    const tab = tabRefs.current[effectiveTab];
+    const list = tabListRef.current;
+    if (!tab || !list || list.scrollWidth <= list.clientWidth) return;
+    const listRect = list.getBoundingClientRect();
+    const tabRect = tab.getBoundingClientRect();
+    const left = tabRect.left - listRect.left - list.clientLeft;
+    const right = tabRect.right - listRect.left - list.clientLeft - list.clientWidth;
+    list.scrollBy({ left: Math.min(0, left) + Math.max(0, right) });
+  }, [effectiveTab, showLisMappingTab]);
 
   // Chuẩn hóa địa chỉ URL nếu người dùng không có quyền mở ?tab=lis-mapping
   React.useEffect(() => {
@@ -75,15 +99,13 @@ export function CatalogsPage() {
   function handleTabKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
     e.preventDefault();
-    const idx = visibleTabs.indexOf(effectiveTab);
-    const safeIdx = idx === -1 ? 0 : idx;
+    const idx = visibleTabs.findIndex((tab) => tabRefs.current[tab] === e.target);
+    if (idx === -1) return;
     const nextIdx =
       e.key === "ArrowRight"
-        ? (safeIdx + 1) % visibleTabs.length
-        : (safeIdx - 1 + visibleTabs.length) % visibleTabs.length;
-    const nextTab = visibleTabs[nextIdx];
-    handleSelectTab(nextTab);
-    tabRefs.current[nextTab]?.focus();
+        ? (idx + 1) % visibleTabs.length
+        : (idx - 1 + visibleTabs.length) % visibleTabs.length;
+    tabRefs.current[visibleTabs[nextIdx]]?.focus();
   }
 
   // Super Admin cần chọn 1 phòng xét nghiệm qua Super Lab Switcher trước khi xem dữ liệu nghiệp vụ Lab
@@ -115,7 +137,7 @@ export function CatalogsPage() {
   }
 
   return (
-    <div className="space-y-4">
+    <div className="min-w-0 space-y-4">
       {/* Header gọn chuẩn Clinical Compact (không dòng mô tả dài) */}
       <div className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">
@@ -131,12 +153,9 @@ export function CatalogsPage() {
           )}
         </div>
 
-        {/* Tự co giãn grid-cols-2 (50%/50%) hoặc grid-cols-3 dàn đều 100% chiều ngang */}
         <div
-          className={cn(
-            "grid w-full gap-1 rounded-lg border border-border bg-card p-1",
-            showLisMappingTab ? "grid-cols-3" : "grid-cols-2",
-          )}
+          ref={tabListRef}
+          className="flex w-full min-w-0 gap-1 overflow-x-auto rounded-lg border border-border bg-card p-1"
           role="tablist"
           aria-label={
             showLisMappingTab
@@ -145,79 +164,37 @@ export function CatalogsPage() {
           }
           onKeyDown={handleTabKeyDown}
         >
-          <button
-            ref={(el) => {
-              tabRefs.current.tests = el;
-            }}
-            id="tab-catalogs-tests"
-            type="button"
-            role="tab"
-            tabIndex={effectiveTab === "tests" ? 0 : -1}
-            aria-selected={effectiveTab === "tests"}
-            aria-controls="panel-catalogs-tests"
-            onClick={() => handleSelectTab("tests")}
-            className={cn(
-              "inline-flex min-w-0 w-full items-center justify-center gap-1.5 overflow-hidden rounded-md px-2 py-2 text-xs font-semibold whitespace-nowrap transition-colors sm:px-3 sm:text-sm",
-              effectiveTab === "tests"
-                ? "bg-primary text-primary-foreground shadow-xs"
-                : "text-muted-foreground hover:bg-muted hover:text-foreground",
-            )}
-          >
-            <FlaskConical className="size-3.5 shrink-0 sm:size-4" aria-hidden="true" />
-            <span className="truncate">Danh mục Xét nghiệm</span>
-          </button>
-
-          <button
-            ref={(el) => {
-              tabRefs.current["lots-chains"] = el;
-            }}
-            id="tab-catalogs-lots-chains"
-            type="button"
-            role="tab"
-            tabIndex={effectiveTab === "lots-chains" ? 0 : -1}
-            aria-selected={effectiveTab === "lots-chains"}
-            aria-controls="panel-catalogs-lots-chains"
-            onClick={() => handleSelectTab("lots-chains")}
-            className={cn(
-              "inline-flex min-w-0 w-full items-center justify-center gap-1.5 overflow-hidden rounded-md px-2 py-2 text-xs font-semibold whitespace-nowrap transition-colors sm:px-3 sm:text-sm",
-              effectiveTab === "lots-chains"
-                ? "bg-primary text-primary-foreground shadow-xs"
-                : "text-muted-foreground hover:bg-muted hover:text-foreground",
-            )}
-          >
-            <Layers className="size-3.5 shrink-0 sm:size-4" aria-hidden="true" />
-            <span className="truncate">Lô QC & Chuỗi Nội kiểm</span>
-          </button>
-
-          {showLisMappingTab && (
-            <button
-              ref={(el) => {
-                tabRefs.current["lis-mapping"] = el;
-              }}
-              id="tab-catalogs-lis-mapping"
-              type="button"
-              role="tab"
-              tabIndex={effectiveTab === "lis-mapping" ? 0 : -1}
-              aria-selected={effectiveTab === "lis-mapping"}
-              aria-controls="panel-catalogs-lis-mapping"
-              onClick={() => handleSelectTab("lis-mapping")}
-              className={cn(
-                "inline-flex min-w-0 w-full items-center justify-center gap-1.5 overflow-hidden rounded-md px-2 py-2 text-xs font-semibold whitespace-nowrap transition-colors sm:px-3 sm:text-sm",
-                effectiveTab === "lis-mapping"
-                  ? "bg-primary text-primary-foreground shadow-xs"
-                  : "text-muted-foreground hover:bg-muted hover:text-foreground",
-              )}
-            >
-              <Cable className="size-3.5 shrink-0 sm:size-4" aria-hidden="true" />
-              <span className="truncate">Mapping LIS & Chạy thử</span>
-            </button>
-          )}
+          {visibleTabs.map((tab) => {
+            const { label, Icon } = catalogTabs[tab];
+            return (
+              <button
+                key={tab}
+                ref={(el) => {
+                  tabRefs.current[tab] = el;
+                }}
+                id={`tab-catalogs-${tab}`}
+                type="button"
+                role="tab"
+                tabIndex={effectiveTab === tab ? 0 : -1}
+                aria-selected={effectiveTab === tab}
+                onClick={() => handleSelectTab(tab)}
+                className={cn(
+                  "relative inline-flex flex-1 shrink-0 basis-[max-content] items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-semibold whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-3 sm:text-sm",
+                  "text-muted-foreground hover:bg-muted hover:text-foreground",
+                  "aria-selected:bg-primary aria-selected:text-primary-foreground aria-selected:after:absolute aria-selected:after:inset-x-2 aria-selected:after:bottom-1 aria-selected:after:border-b",
+                )}
+              >
+                <Icon className="size-3.5 shrink-0 sm:size-4" aria-hidden="true" />
+                {label}
+              </button>
+            );
+          })}
         </div>
       </div>
 
       {effectiveTab === "tests" && (
         <div id="panel-catalogs-tests" role="tabpanel" aria-labelledby="tab-catalogs-tests">
-          <TestsCatalogTab isViewer={isViewer} />
+          <TestsCatalogTab canManageCatalogs={canManageCatalogs} />
         </div>
       )}
       {effectiveTab === "lots-chains" && (
@@ -226,7 +203,7 @@ export function CatalogsPage() {
           role="tabpanel"
           aria-labelledby="tab-catalogs-lots-chains"
         >
-          <LotsAndChainsTab isViewer={isViewer} />
+          <LotsAndChainsTab canManageCatalogs={canManageCatalogs} canListEquipment={canListEquipment} />
         </div>
       )}
       {showLisMappingTab && effectiveTab === "lis-mapping" && (
@@ -235,7 +212,7 @@ export function CatalogsPage() {
           role="tabpanel"
           aria-labelledby="tab-catalogs-lis-mapping"
         >
-          <LisMappingTab isViewer={isViewer} canManageLis={canManageLis} />
+          <LisMappingTab canManageLis={canManageLis} canListEquipment={canListEquipment} />
         </div>
       )}
     </div>

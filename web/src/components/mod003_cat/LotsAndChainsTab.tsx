@@ -42,10 +42,12 @@ const EMPTY_EQUIPMENT: EquipmentDto[] = [];
 const EMPTY_TESTS: TestCatalogDto[] = [];
 
 interface LotsAndChainsTabProps {
-  isViewer: boolean;
+  canManageCatalogs: boolean;
+  canListEquipment: boolean;
 }
 
-export function LotsAndChainsTab({ isViewer }: LotsAndChainsTabProps) {
+export function LotsAndChainsTab({ canManageCatalogs, canListEquipment }: LotsAndChainsTabProps) {
+  const canAddChain = canManageCatalogs && canListEquipment;
   // Bộ lọc cột Master (Lô QC)
   const [lotSearch, setLotSearch] = React.useState("");
   const [levelFilter, setLevelFilter] = React.useState("");
@@ -130,31 +132,32 @@ export function LotsAndChainsTab({ isViewer }: LotsAndChainsTabProps) {
   const equipmentQuery = useQuery({
     queryKey: ["mod014", "equipment", "catalogs-select"],
     queryFn: () => apiClient.listEquipment({}),
-    enabled: !isViewer,
+    enabled: canAddChain,
   });
 
   const testsQuery = useQuery({
     queryKey: ["mod003-cat", "tests", "catalogs-select"],
     queryFn: () => apiClient.listTestCatalogs({ is_active: true }),
-    enabled: !isViewer,
+    enabled: canAddChain,
   });
 
   const chains = chainsQuery.data ?? EMPTY_CHAINS;
+  const chainColumnCount = canManageCatalogs ? 7 : 4;
   const equipmentList = equipmentQuery.data?.items ?? EMPTY_EQUIPMENT;
   const testList = testsQuery.data ?? EMPTY_TESTS;
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[32%_1fr]">
+    <div className="grid grid-cols-1 gap-4 lg:grid-cols-[32%_minmax(0,1fr)]">
       {/* ================================================================= */}
       {/* CỘT MASTER (32%) — DANH SÁCH LÔ QC ([Từ Kho], HSD, Clone Lô)      */}
       {/* ================================================================= */}
       <div className="flex min-w-0 flex-col rounded-lg border border-border bg-card">
         <div className="space-y-2 border-b border-border p-3">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-xs font-bold tracking-wide text-foreground uppercase">
               Lô vật liệu QC ({lots.length})
             </h2>
-            {!isViewer && (
+            {canManageCatalogs && (
               <Button
                 type="button"
                 size="sm"
@@ -189,7 +192,7 @@ export function LotsAndChainsTab({ isViewer }: LotsAndChainsTabProps) {
               value={levelFilter}
               onChange={(e) => setLevelFilter(e.target.value)}
               aria-label="Lọc theo mức QC"
-              className="h-7 rounded-md border border-input bg-card px-1.5 text-[11px]"
+              className="h-7 min-w-0 rounded-md border border-input bg-card px-1.5 text-[11px]"
             >
               <option value="">Tất cả Mức</option>
               <option value="L1">L1</option>
@@ -202,7 +205,7 @@ export function LotsAndChainsTab({ isViewer }: LotsAndChainsTabProps) {
                 setSourceFilter(e.target.value as "ALL" | "INVENTORY" | "MANUAL")
               }
               aria-label="Lọc theo nguồn lô QC"
-              className="h-7 rounded-md border border-input bg-card px-1.5 text-[11px]"
+              className="h-7 min-w-0 rounded-md border border-input bg-card px-1.5 text-[11px]"
             >
               <option value="ALL">Mọi nguồn</option>
               <option value="INVENTORY">Từ Kho</option>
@@ -212,7 +215,7 @@ export function LotsAndChainsTab({ isViewer }: LotsAndChainsTabProps) {
               value={expiryFilter}
               onChange={(e) => setExpiryFilter(e.target.value)}
               aria-label="Lọc theo hạn sử dụng"
-              className="h-7 rounded-md border border-input bg-card px-1.5 text-[11px]"
+              className="h-7 min-w-0 rounded-md border border-input bg-card px-1.5 text-[11px]"
             >
               <option value="">Tất cả HSD</option>
               <option value="EXPIRING_SOON">Cận HSD</option>
@@ -341,7 +344,7 @@ export function LotsAndChainsTab({ isViewer }: LotsAndChainsTabProps) {
                   </div>
                 </div>
 
-                {!isViewer && (
+                {canManageCatalogs && (
                   <div className="flex flex-wrap items-center gap-1.5">
                     <Button
                       type="button"
@@ -366,18 +369,20 @@ export function LotsAndChainsTab({ isViewer }: LotsAndChainsTabProps) {
                       <Copy className="size-3.5" aria-hidden="true" />
                       Clone Lô
                     </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      className="h-8 gap-1 text-xs"
-                      onClick={() => {
-                        setEditingChain(null);
-                        setChainDrawerOpen(true);
-                      }}
-                    >
-                      <Plus className="size-3.5" aria-hidden="true" />
-                      Thêm Chuỗi IQC
-                    </Button>
+                    {canAddChain && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="h-8 gap-1 text-xs"
+                        onClick={() => {
+                          setEditingChain(null);
+                          setChainDrawerOpen(true);
+                        }}
+                      >
+                        <Plus className="size-3.5" aria-hidden="true" />
+                        Thêm Chuỗi IQC
+                      </Button>
+                    )}
                   </div>
                 )}
               </div>
@@ -385,14 +390,11 @@ export function LotsAndChainsTab({ isViewer }: LotsAndChainsTabProps) {
 
             {/* Bảng Chuỗi Nội kiểm gắn với Lô QC đang chọn */}
             <div className="overflow-hidden rounded-lg border border-border bg-card">
-              <div className="flex items-center justify-between border-b border-border bg-muted/20 px-3 py-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/20 px-3 py-2">
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
                   <Link2 className="size-3.5 text-primary" aria-hidden="true" />
                   <span>Chuỗi Nội kiểm ({chains.length})</span>
                 </div>
-                <span className="text-[11px] text-muted-foreground">
-                  Mốc CLSI C24 bất biến & Luật Westgard theo từng cặp Thiết bị × Xét nghiệm
-                </span>
               </div>
 
               <div
@@ -407,33 +409,33 @@ export function LotsAndChainsTab({ isViewer }: LotsAndChainsTabProps) {
                       <th scope="col" className="px-3">Thiết bị</th>
                       <th scope="col" className="px-3">Xét nghiệm</th>
                       <th scope="col" className="px-3 text-right">Mean / SD</th>
-                      <th scope="col" className="px-3 text-right">CV%</th>
                       <th scope="col" className="px-3 text-right">±2SD</th>
-                      <th scope="col" className="px-3">Westgard</th>
-                      {!isViewer && (
-                        <th scope="col" className="px-3 text-right">Cấu hình</th>
+                      {canManageCatalogs && (
+                        <>
+                          <th scope="col" className="px-3 text-right">CV%</th>
+                          <th scope="col" className="px-3">Westgard</th>
+                          <th scope="col" className="px-3 text-right">Cấu hình</th>
+                        </>
                       )}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
                     {chainsQuery.isLoading ? (
                       <tr>
-                        <td colSpan={isViewer ? 6 : 7} className="px-3 py-8 text-center text-muted-foreground">
+                        <td colSpan={chainColumnCount} className="px-3 py-8 text-center text-muted-foreground">
                           Đang tải danh sách chuỗi nội kiểm…
                         </td>
                       </tr>
                     ) : chainsQuery.isError ? (
                       <tr>
-                        <td colSpan={isViewer ? 6 : 7} role="alert" className="px-3 py-8 text-center text-destructive">
+                        <td colSpan={chainColumnCount} role="alert" className="px-3 py-8 text-center text-destructive">
                           {(chainsQuery.error as Error)?.message || "Không tải được danh sách chuỗi nội kiểm."}
                         </td>
                       </tr>
                     ) : chains.length === 0 ? (
                       <tr>
-                        <td colSpan={isViewer ? 6 : 7} className="px-3 py-8 text-center text-muted-foreground">
-                          {isViewer
-                            ? "Lô QC này chưa có chuỗi nội kiểm nào."
-                            : "Lô QC này chưa có chuỗi nội kiểm nào. Nhấn \"Thêm Chuỗi IQC\" để gán thiết bị và xét nghiệm."}
+                        <td colSpan={chainColumnCount} className="px-3 py-8 text-center text-muted-foreground">
+                          Lô QC này chưa có chuỗi nội kiểm nào.
                         </td>
                       </tr>
                     ) : (
@@ -482,18 +484,28 @@ export function LotsAndChainsTab({ isViewer }: LotsAndChainsTabProps) {
                               ) : (
                                 <span className="text-muted-foreground">Chưa thiết lập</span>
                               )}
-                            </td>
-                            <td className="px-3 text-right tabular-nums whitespace-nowrap">
-                              {lim?.cv_pct !== null && lim?.cv_pct !== undefined
-                                ? `${formatNum(lim.cv_pct, 2)}%`
-                                : "—"}
+                              {!canManageCatalogs && ch.data_type === "QUANT" && (
+                                <button
+                                  type="button"
+                                  className="min-h-6 text-primary underline underline-offset-2"
+                                  onClick={() => setLimitsDrawerChain(ch)}
+                                  aria-label={`Xem lịch sử mốc QC của ${ch.test_code}`}
+                                >
+                                  Xem lịch sử
+                                </button>
+                              )}
                             </td>
                             <td className="px-3 text-right text-muted-foreground tabular-nums whitespace-nowrap">
                               {lim
                                 ? `${formatNum(lim.lower_2sd, dec)} – ${formatNum(lim.upper_2sd, dec)}`
                                 : "—"}
                             </td>
-                            <td className="px-3 whitespace-nowrap">
+                            {canManageCatalogs && (
+                              <>
+                                <td className="px-3 text-right tabular-nums whitespace-nowrap">
+                                  {lim?.cv_pct != null ? `${formatNum(lim.cv_pct, 2)}%` : "—"}
+                                </td>
+                                <td className="px-3 whitespace-nowrap">
                               <div className="flex flex-wrap items-center gap-1">
                                 <Badge variant="outline" className="tabular-nums text-[10px]">
                                   {ch.westgard_rules_count} luật
@@ -509,8 +521,7 @@ export function LotsAndChainsTab({ isViewer }: LotsAndChainsTabProps) {
                                   </Badge>
                                 )}
                               </div>
-                            </td>
-                            {!isViewer && (
+                                </td>
                               <td className="px-3 text-right whitespace-nowrap">
                                 <div className="inline-flex items-center gap-1">
                                   {ch.data_type === "QUANT" && (
@@ -550,6 +561,7 @@ export function LotsAndChainsTab({ isViewer }: LotsAndChainsTabProps) {
                                   </Button>
                                 </div>
                               </td>
+                              </>
                             )}
                           </tr>
                         );
@@ -564,7 +576,7 @@ export function LotsAndChainsTab({ isViewer }: LotsAndChainsTabProps) {
       </div>
 
       {/* Drawers */}
-      {!isViewer && (
+      {canManageCatalogs && (
         <>
           <QcLotFormDrawer
             open={lotDrawerOpen}
@@ -587,20 +599,20 @@ export function LotsAndChainsTab({ isViewer }: LotsAndChainsTabProps) {
             equipmentList={equipmentList}
             testList={testList}
           />
-          <ControlLimitsDrawer
-            open={Boolean(limitsDrawerChain)}
-            onClose={() => setLimitsDrawerChain(null)}
-            chain={limitsDrawerChain}
-            isViewer={isViewer}
-          />
           <WestgardConfigDrawer
             open={Boolean(westgardDrawerChain)}
             onClose={() => setWestgardDrawerChain(null)}
             chain={westgardDrawerChain}
-            isViewer={isViewer}
+            isViewer={false}
           />
         </>
       )}
+      <ControlLimitsDrawer
+        open={Boolean(limitsDrawerChain)}
+        onClose={() => setLimitsDrawerChain(null)}
+        chain={limitsDrawerChain}
+        isViewer={!canManageCatalogs}
+      />
     </div>
   );
 }

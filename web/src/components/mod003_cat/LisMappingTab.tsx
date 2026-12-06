@@ -34,6 +34,7 @@ import type {
   TestCatalogDto,
   UpdateLisMapRequest,
 } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 const EMPTY_MAPS: LisDeviceTestMapDto[] = [];
 const EMPTY_UNMAPPED: LisUnmappedMessageDto[] = [];
@@ -41,13 +42,15 @@ const EMPTY_EQUIPMENT: EquipmentDto[] = [];
 const EMPTY_TESTS: TestCatalogDto[] = [];
 
 interface LisMappingTabProps {
-  isViewer: boolean;
   canManageLis: boolean;
+  canListEquipment: boolean;
 }
 
-export function LisMappingTab({ isViewer, canManageLis }: LisMappingTabProps) {
+export function LisMappingTab({ canManageLis, canListEquipment }: LisMappingTabProps) {
   const queryClient = useQueryClient();
-  const canEditMaps = !isViewer && canManageLis;
+  const canEditMaps = canManageLis && canListEquipment;
+  const showMapActions = canListEquipment || canManageLis;
+  const columnCount = showMapActions ? 7 : 6;
 
   const [equipmentFilter, setEquipmentFilter] = React.useState("");
   const [search, setSearch] = React.useState("");
@@ -72,10 +75,12 @@ export function LisMappingTab({ isViewer, canManageLis }: LisMappingTabProps) {
   const equipmentQuery = useQuery({
     queryKey: ["mod014", "equipment", "catalogs-lis-select"],
     queryFn: () => apiClient.listEquipment({}),
+    enabled: canListEquipment,
   });
   const testsQuery = useQuery({
     queryKey: ["mod003-cat", "tests", "catalogs-lis-select"],
     queryFn: () => apiClient.listTestCatalogs({ is_active: true }),
+    enabled: canEditMaps,
   });
   const mapsQuery = useQuery({
     queryKey: ["mod003-cat", "lis-maps", { equipmentFilter, search }],
@@ -164,8 +169,8 @@ export function LisMappingTab({ isViewer, canManageLis }: LisMappingTabProps) {
         </div>
       )}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card p-3">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-          <div className="relative min-w-0 flex-1 sm:min-w-[200px] sm:max-w-xs">
+        <div className="flex min-w-0 flex-[1_1_28rem] flex-wrap items-center gap-2">
+          <div className="relative w-full sm:w-auto sm:min-w-[200px] sm:flex-1">
             <Search
               className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
               aria-hidden="true"
@@ -179,7 +184,7 @@ export function LisMappingTab({ isViewer, canManageLis }: LisMappingTabProps) {
             />
           </div>
 
-          <select
+          {canListEquipment && <select
             value={equipmentFilter}
             onChange={(e) => setEquipmentFilter(e.target.value)}
             aria-label="Lọc theo thiết bị"
@@ -191,11 +196,11 @@ export function LisMappingTab({ isViewer, canManageLis }: LisMappingTabProps) {
                 {eq.code} — {eq.name}
               </option>
             ))}
-          </select>
+          </select>}
         </div>
 
         <div className="flex items-center gap-2">
-          {!isViewer && !canManageLis && (
+          {!canManageLis && (
             <Badge variant="outline" className="gap-1 text-[11px]">
               <Lock className="size-3" aria-hidden="true" />
               Cần quyền Cấu hình LIS để sửa ánh xạ
@@ -237,25 +242,25 @@ export function LisMappingTab({ isViewer, canManageLis }: LisMappingTabProps) {
                 <th scope="col" className="px-3 text-right">Hệ số quy đổi</th>
                 <th scope="col" className="px-3">Mẫu nhận diện QC</th>
                 <th scope="col" className="px-3">Trạng thái</th>
-                {!isViewer && <th scope="col" className="px-3 text-right">Thao tác</th>}
+                {showMapActions && <th scope="col" className="px-3 text-right">Thao tác</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
               {mapsQuery.isLoading ? (
                 <tr>
-                  <td colSpan={isViewer ? 6 : 7} className="px-3 py-8 text-center text-muted-foreground">
+                  <td colSpan={columnCount} className="px-3 py-8 text-center text-muted-foreground">
                     Đang tải bảng ánh xạ LIS…
                   </td>
                 </tr>
               ) : mapsQuery.isError ? (
                 <tr>
-                  <td colSpan={isViewer ? 6 : 7} role="alert" className="px-3 py-8 text-center text-destructive">
+                  <td colSpan={columnCount} role="alert" className="px-3 py-8 text-center text-destructive">
                     {(mapsQuery.error as Error)?.message || "Không tải được bảng ánh xạ LIS."}
                   </td>
                 </tr>
               ) : maps.length === 0 ? (
                 <tr>
-                  <td colSpan={isViewer ? 6 : 7} className="px-3 py-8 text-center text-muted-foreground">
+                  <td colSpan={columnCount} className="px-3 py-8 text-center text-muted-foreground">
                     {canEditMaps
                       ? "Chưa có cấu hình ánh xạ LIS nào. Nhấn \"Thêm Ánh xạ LIS\" để thiết lập mã xét nghiệm từ máy phân tích."
                       : "Chưa có cấu hình ánh xạ LIS nào."}
@@ -293,10 +298,10 @@ export function LisMappingTab({ isViewer, canManageLis }: LisMappingTabProps) {
                         {m.is_active ? "Đang bật" : "Tạm tắt"}
                       </Badge>
                     </td>
-                    {!isViewer && (
+                    {showMapActions && (
                       <td className="px-3 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1">
-                          <Button
+                          {canListEquipment && <Button
                             type="button"
                             variant="outline"
                             size="sm"
@@ -310,9 +315,8 @@ export function LisMappingTab({ isViewer, canManageLis }: LisMappingTabProps) {
                           >
                             <Play className="size-3" aria-hidden="true" />
                             Thử
-                          </Button>
+                          </Button>}
                           {canEditMaps && (
-                            <>
                               <Button
                                 type="button"
                                 variant="ghost"
@@ -328,6 +332,8 @@ export function LisMappingTab({ isViewer, canManageLis }: LisMappingTabProps) {
                               >
                                 <Pencil className="size-3" aria-hidden="true" />
                               </Button>
+                          )}
+                          {canManageLis && (
                               <Button
                                 type="button"
                                 variant="ghost"
@@ -338,7 +344,6 @@ export function LisMappingTab({ isViewer, canManageLis }: LisMappingTabProps) {
                               >
                                 <Trash2 className="size-3" aria-hidden="true" />
                               </Button>
-                            </>
                           )}
                         </div>
                       </td>
@@ -352,7 +357,7 @@ export function LisMappingTab({ isViewer, canManageLis }: LisMappingTabProps) {
       </div>
 
       {/* Khối dưới 2 cột: Hộp thư Unmapped Inbox & Bộ chạy thử Dry-Run */}
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className={cn("grid grid-cols-1 gap-4", canListEquipment && "lg:grid-cols-2")}>
         {/* Cột 1: Unmapped Inbox */}
         <div className="flex min-w-0 flex-col rounded-lg border border-border bg-card">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/20 px-3.5 py-2.5">
@@ -429,8 +434,8 @@ export function LisMappingTab({ isViewer, canManageLis }: LisMappingTabProps) {
         </div>
 
         {/* Cột 2: Chạy thử Dry-Run (Chỉ đọc — không ghi DB) */}
-        <div className="min-w-0 rounded-lg border border-border bg-card">
-          <div className="flex items-center justify-between border-b border-border bg-muted/20 px-3.5 py-2.5">
+        {canListEquipment && <div className="min-w-0 rounded-lg border border-border bg-card">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/20 px-3.5 py-2.5">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
               <Play className="size-4 text-primary" aria-hidden="true" />
               <span>Chạy thử ánh xạ & chuyển đổi đơn vị (Dry-Run)</span>
@@ -444,11 +449,11 @@ export function LisMappingTab({ isViewer, canManageLis }: LisMappingTabProps) {
             className="space-y-3 p-3.5"
             onSubmit={(e) => {
               e.preventDefault();
-              if (isViewer || dryRunMutation.isPending) return;
+              if (dryRunMutation.isPending) return;
               dryRunMutation.mutate();
             }}
           >
-            <div className="grid gap-2.5 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               <div className="space-y-1">
                 <Label htmlFor="dry-eq" className="text-xs">
                   Thiết bị *
@@ -509,17 +514,15 @@ export function LisMappingTab({ isViewer, canManageLis }: LisMappingTabProps) {
             </div>
 
             <div className="flex justify-end">
-              {!isViewer && (
-                <Button
-                  type="submit"
-                  size="sm"
-                  className="h-8 gap-1.5 text-xs"
-                  disabled={dryRunMutation.isPending}
-                >
-                  <Play className="size-3.5" aria-hidden="true" />
-                  {dryRunMutation.isPending ? "Đang chạy thử…" : "Chạy thử Dry-Run"}
-                </Button>
-              )}
+              <Button
+                type="submit"
+                size="sm"
+                className="h-8 gap-1.5 text-xs"
+                disabled={dryRunMutation.isPending}
+              >
+                <Play className="size-3.5" aria-hidden="true" />
+                {dryRunMutation.isPending ? "Đang chạy thử…" : "Chạy thử Dry-Run"}
+              </Button>
             </div>
 
             {dryError && (
@@ -640,7 +643,7 @@ export function LisMappingTab({ isViewer, canManageLis }: LisMappingTabProps) {
               );
             })()}
           </form>
-        </div>
+        </div>}
       </div>
 
       {/* Drawer tạo/sửa Mapping LIS */}
@@ -656,7 +659,7 @@ export function LisMappingTab({ isViewer, canManageLis }: LisMappingTabProps) {
         />
       )}
 
-      {canEditMaps && (
+      {canManageLis && (
         <ConfirmDialog
           open={Boolean(deletingMap)}
           onClose={() => setDeletingMap(null)}

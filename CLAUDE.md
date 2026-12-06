@@ -101,3 +101,7 @@
   - Frontend: `npm --prefix web run build`
   - Database: `npx supabase db reset` chạy sạch từ đầu + toàn bộ test `pgTAP` đạt 100%.
 - Mỗi bước hoàn thành cần báo cáo ngắn gọn: danh sách tệp thay đổi, kết quả chạy test/build và đề xuất bước tiếp theo để người dùng xác nhận trước khi sang bước mới.
+
+## Quy ước Giao ca Tự động (AGY ⇄ Codex)
+- **Đầu phiên:** Luôn đọc `HANDOFF.md` (nếu có ở thư mục gốc) và chạy `git status --short` trước khi thao tác để nối tiếp đúng trạng thái, không làm lại việc phiên trước đã xong.
+- **Cuối phiên:** Trước khi kết thúc báo cáo, luôn ghi đè cập nhật ngắn gọn vào `HANDOFF.md` theo đủ 5 mục cố định (Thông tin phiên, Đã hoàn thành, Trạng thái kiểm chứng, Việc cần làm tiếp, Vùng cấm đụng). Không thêm `HANDOFF.md` vào Git và không tự chạy `git commit`/`git push`.

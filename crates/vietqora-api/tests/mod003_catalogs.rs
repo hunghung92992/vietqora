@@ -8,7 +8,7 @@
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
-use chrono::{Duration, Utc};
+use chrono::{Duration, NaiveDate, Utc};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
@@ -373,8 +373,9 @@ async fn qc_lots_inventory_link_clsi_c24_immutability_westgard_and_clone() {
     assert_eq!(st_ch, StatusCode::CREATED, "tạo chain lỗi: {ch_body}");
     let chain_id = ch_body["data"]["id"].as_str().unwrap().to_owned();
 
-    let eff_old = (today - Duration::days(30)).format("%Y-%m-%d").to_string();
-    let eff_new = today.format("%Y-%m-%d").to_string();
+    let run_day = NaiveDate::from_ymd_opt(2025, 6, 15).unwrap();
+    let eff_old = (run_day - Duration::days(30)).to_string();
+    let eff_new = run_day.succ_opt().unwrap().to_string();
 
     let (st_lim, lim_body) = send_req(
         &app,
@@ -420,7 +421,8 @@ async fn qc_lots_inventory_link_clsi_c24_immutability_westgard_and_clone() {
                 chain_id, control_limit_id, level_no,
                 value, z_score, status, source, measured_at
             )
-            VALUES ($1, $2, $3, $4, $5, $6, 1, $7, $8, 'PASS', 'MANUAL', now() - ($9::INT || ' hours')::INTERVAL)
+            VALUES ($1, $2, $3, $4, $5, $6, 1, $7, $8, 'PASS', 'MANUAL',
+                    $9::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
             "#,
         )
         .bind(tenant_uuid)
@@ -431,7 +433,7 @@ async fn qc_lots_inventory_link_clsi_c24_immutability_westgard_and_clone() {
         .bind(limit_uuid)
         .bind(val)
         .bind(z)
-        .bind(20 - i)
+        .bind(run_day.and_hms_opt(i, 0, 0).unwrap())
         .execute(&state.db)
         .await
         .expect("chèn điểm iqc_runs kiểm thử");
@@ -470,6 +472,22 @@ async fn qc_lots_inventory_link_clsi_c24_immutability_westgard_and_clone() {
         "Mốc CLSI C24 đã có iqc_runs phải chặn sửa 409: {immut_body}"
     );
 
+    // Mốc mới cùng ngày chạy IQC phải bị từ chối. Ngày kế tiếp là biên hợp lệ.
+    let (st_overlap, overlap_body) = send_req(
+        &app,
+        Method::POST,
+        &format!("/api/v1/catalogs/chains/{chain_id}/control-limits"),
+        Some(&adm_a),
+        Some(json!({
+            "effective_from": run_day.to_string(),
+            "target_mean": 5.22,
+            "target_sd": 0.12,
+            "source_type": "CLSI_C24_SUGGESTED"
+        })),
+    )
+    .await;
+    assert_eq!(st_overlap, StatusCode::CONFLICT, "mốc trùng ngày IQC: {overlap_body}");
+
     // Tạo phiên bản mốc hiệu lực mới thay thế mốc cũ
     let (st_lim2, lim2_body) = send_req(
         &app,
@@ -503,6 +521,7 @@ async fn qc_lots_inventory_link_clsi_c24_immutability_westgard_and_clone() {
         .find(|x| x["id"].as_str() == Some(limit_id.as_str()))
         .unwrap();
     assert_eq!(old_limit_item["superseded_by_id"], limit2_id);
+    assert_eq!(old_limit_item["effective_to"], run_day.to_string());
 
     // 2.5 Cấu hình Westgard (12 luật + 7T + Across-Level + Auto-Sigma)
     let (st_wg, wg_body) = send_req(
