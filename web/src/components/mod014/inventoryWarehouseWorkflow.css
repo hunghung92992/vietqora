@@ -1,0 +1,15 @@
+.warehouse-export-popover {
+  width: min(21rem, calc(100vw - 1rem));
+  max-height: min(24rem, calc(100dvh - 1rem));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+@supports (position-area: block-end span-inline-end) {
+  .warehouse-export-popover {
+    inset: auto;
+    margin: 0;
+    position-area: block-end span-inline-end;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+}

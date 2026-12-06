@@ -36,6 +36,9 @@ use crate::routes::mod014_equipment::{
 };
 use crate::state::AppState;
 
+#[path = "mod014_inventory_workflow.rs"]
+mod workflow;
+
 const ALLOWED_ITEM_CATEGORIES: [&str; 6] = [
     "REAGENT",
     "CALIBRATOR",
@@ -75,6 +78,7 @@ pub fn router() -> Router<AppState> {
             "/api/v1/inventory/transactions",
             get(list_stock_transactions).post(create_stock_transaction),
         )
+        .merge(workflow::router())
 }
 
 /// Kiểm tra quyền duyệt nghiệm thu lô / cách ly / sửa thông tin lô / điều chỉnh kiểm kê / đẩy LOT QC.
@@ -174,8 +178,76 @@ pub struct ListInventoryItemsQuery {
     pub q: Option<String>,
 }
 
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct WarehouseItemMetadata {
+    warehouse_group: Option<String>,
+    barcode: Option<String>,
+    country_of_origin: Option<String>,
+    manufacturer: Option<String>,
+    equipment_id: Option<Uuid>,
+}
+
+impl<'r> FromRow<'r, PgRow> for WarehouseItemMetadata {
+    fn from_row(row: &'r PgRow) -> Result<Self, sqlx::Error> {
+        Ok(Self {
+            warehouse_group: row.try_get("warehouse_group")?,
+            barcode: row.try_get("barcode")?,
+            country_of_origin: row.try_get("country_of_origin")?,
+            manufacturer: row.try_get("manufacturer")?,
+            equipment_id: row.try_get("equipment_id")?,
+        })
+    }
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct WarehouseItemMetadataPatch {
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    warehouse_group: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    barcode: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    country_of_origin: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    manufacturer: Option<Option<String>>,
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    equipment_id: Option<Option<Uuid>>,
+}
+
+impl WarehouseItemMetadataPatch {
+    fn apply(self, existing: WarehouseItemMetadata) -> Result<WarehouseItemMetadata, ApiError> {
+        let warehouse_group = self.warehouse_group.unwrap_or(existing.warehouse_group);
+        if warehouse_group
+            .as_deref()
+            .is_some_and(|group| !matches!(group, "HOA_CHAT_XN" | "SINH_PHAM" | "VTTH"))
+        {
+            return Err(ApiError::validation("Nhóm hàng hóa không hợp lệ."));
+        }
+        Ok(WarehouseItemMetadata {
+            warehouse_group,
+            barcode: normalize_optional_text(
+                self.barcode.unwrap_or(existing.barcode),
+                64,
+                "Mã vạch",
+            )?,
+            country_of_origin: normalize_optional_text(
+                self.country_of_origin.unwrap_or(existing.country_of_origin),
+                100,
+                "Nước sản xuất",
+            )?,
+            manufacturer: normalize_optional_text(
+                self.manufacturer.unwrap_or(existing.manufacturer),
+                200,
+                "Hãng sản xuất",
+            )?,
+            equipment_id: self.equipment_id.unwrap_or(existing.equipment_id),
+        })
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct InventoryItemDto {
+    #[serde(flatten)]
+    pub warehouse: WarehouseItemMetadata,
     pub id: Uuid,
     pub tenant_id: Uuid,
     pub sku_code: String,
@@ -199,6 +271,8 @@ pub struct InventoryItemDto {
 
 #[derive(Debug, Deserialize)]
 pub struct CreateInventoryItemRequest {
+    #[serde(flatten)]
+    pub warehouse: WarehouseItemMetadataPatch,
     pub sku_code: String,
     pub name: String,
     #[serde(default = "default_category")]
@@ -236,6 +310,8 @@ fn default_true() -> bool {
 
 #[derive(Debug, Deserialize)]
 pub struct UpdateInventoryItemRequest {
+    #[serde(flatten)]
+    pub warehouse: WarehouseItemMetadataPatch,
     #[serde(default)]
     pub sku_code: Option<String>,
     #[serde(default)]
@@ -445,6 +521,7 @@ pub struct StockTransactionDto {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tx_total_value: Option<f64>,
     pub ref_code: Option<String>,
+    pub document_number: Option<String>,
     pub actor_id: Uuid,
     pub actor_name: String,
     pub actor_employee_code: Option<String>,
@@ -470,7 +547,9 @@ pub struct CreateStockTransactionRequest {
     #[serde(default)]
     pub open_vial_days_override: Option<i32>,
     #[serde(default)]
+    #[serde(alias = "document_number")]
     pub ref_code: Option<String>,
+    pub recipient_name: Option<String>,
     #[serde(default)]
     pub reason: Option<String>,
 }
@@ -488,6 +567,7 @@ pub struct CreateStockTransactionResponse {
 // =============================================================================
 
 struct ItemRow {
+    warehouse: WarehouseItemMetadata,
     id: Uuid,
     tenant_id: Uuid,
     sku_code: String,
@@ -507,6 +587,7 @@ struct ItemRow {
 impl<'r> FromRow<'r, PgRow> for ItemRow {
     fn from_row(row: &'r PgRow) -> Result<Self, sqlx::Error> {
         Ok(Self {
+            warehouse: WarehouseItemMetadata::from_row(row)?,
             id: row.try_get("id")?,
             tenant_id: row.try_get("tenant_id")?,
             sku_code: row.try_get("sku_code")?,
@@ -896,7 +977,7 @@ async fn list_inventory_items(
 
     let items: Vec<ItemRow> = sqlx::query_as(
         r#"
-        SELECT id, tenant_id, sku_code, name, category, unit,
+        SELECT id, tenant_id, sku_code, name, category, unit, warehouse_group, barcode, country_of_origin, manufacturer, equipment_id,
                min_stock_qty::double precision AS min_stock_qty,
                expiry_warn_mode, expiry_warn_value, default_open_vial_days,
                is_iqc_material, is_active, created_at, updated_at
@@ -956,7 +1037,12 @@ async fn list_inventory_items(
         for row in agg_rows {
             agg.insert(
                 row.item_id,
-                (row.total_qty, row.usable_qty, row.active_lots, row.pending_lots),
+                (
+                    row.total_qty,
+                    row.usable_qty,
+                    row.active_lots,
+                    row.pending_lots,
+                ),
             );
         }
     }
@@ -968,9 +1054,9 @@ async fn list_inventory_items(
         .map(|i| {
             let (total_qty, usable_qty, active_lots, pending_lots) =
                 agg.get(&i.id).copied().unwrap_or((0.0, 0.0, 0, 0));
-            let is_low_stock =
-                i.is_active && i.min_stock_qty > 0.0 && usable_qty < i.min_stock_qty;
+            let is_low_stock = i.is_active && i.min_stock_qty > 0.0 && usable_qty < i.min_stock_qty;
             InventoryItemDto {
+                warehouse: i.warehouse,
                 id: i.id,
                 tenant_id: i.tenant_id,
                 sku_code: i.sku_code,
@@ -1024,15 +1110,17 @@ async fn create_inventory_item(
     ensure_mod014_enabled(&mut tx, &ctx).await?;
     let tenant_id = tx.tenant_id();
 
+    let warehouse = req.warehouse.apply(WarehouseItemMetadata::default())?;
     let row: ItemRow = sqlx::query_as(
         r#"
         INSERT INTO public.inventory_items (
             tenant_id, sku_code, name, category, unit,
             min_stock_qty, expiry_warn_mode, expiry_warn_value,
-            default_open_vial_days, is_iqc_material, is_active
+            default_open_vial_days, is_iqc_material, is_active,
+            warehouse_group, barcode, country_of_origin, manufacturer, equipment_id
         )
-        VALUES ($1, $2, $3, $4, $5, $6::numeric(12,2), $7, $8, $9, $10, $11)
-        RETURNING id, tenant_id, sku_code, name, category, unit,
+        VALUES ($1, $2, $3, $4, $5, $6::numeric(12,2), $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+        RETURNING id, tenant_id, sku_code, name, category, unit, warehouse_group, barcode, country_of_origin, manufacturer, equipment_id,
                   min_stock_qty::double precision AS min_stock_qty,
                   expiry_warn_mode, expiry_warn_value, default_open_vial_days,
                   is_iqc_material, is_active, created_at, updated_at
@@ -1049,6 +1137,11 @@ async fn create_inventory_item(
     .bind(req.default_open_vial_days)
     .bind(req.is_iqc_material)
     .bind(req.is_active)
+    .bind(&warehouse.warehouse_group)
+    .bind(&warehouse.barcode)
+    .bind(&warehouse.country_of_origin)
+    .bind(&warehouse.manufacturer)
+    .bind(warehouse.equipment_id)
     .fetch_one(tx.tx_mut().as_mut())
     .await
     .map_err(map_inventory_write_err)?;
@@ -1065,6 +1158,7 @@ async fn create_inventory_item(
                 "sku_code": row.sku_code,
                 "name": row.name,
                 "category": row.category,
+                "warehouse": row.warehouse,
                 "unit": row.unit,
                 "min_stock_qty": row.min_stock_qty,
                 "expiry_warn_mode": row.expiry_warn_mode,
@@ -1086,6 +1180,7 @@ async fn create_inventory_item(
     Ok((
         StatusCode::CREATED,
         ApiResponse::ok(InventoryItemDto {
+            warehouse: row.warehouse,
             id: row.id,
             tenant_id: row.tenant_id,
             sku_code: row.sku_code,
@@ -1124,7 +1219,7 @@ async fn update_inventory_item(
 
     let existing: Option<ItemRow> = sqlx::query_as(
         r#"
-        SELECT id, tenant_id, sku_code, name, category, unit,
+        SELECT id, tenant_id, sku_code, name, category, unit, warehouse_group, barcode, country_of_origin, manufacturer, equipment_id,
                min_stock_qty::double precision AS min_stock_qty,
                expiry_warn_mode, expiry_warn_value, default_open_vial_days,
                is_iqc_material, is_active, created_at, updated_at
@@ -1183,6 +1278,7 @@ async fn update_inventory_item(
     let new_is_iqc = req.is_iqc_material.unwrap_or(existing.is_iqc_material);
     let new_is_active = req.is_active.unwrap_or(existing.is_active);
 
+    let warehouse = req.warehouse.apply(existing.warehouse.clone())?;
     let updated: ItemRow = sqlx::query_as(
         r#"
         UPDATE public.inventory_items
@@ -1195,9 +1291,10 @@ async fn update_inventory_item(
             expiry_warn_value = $9,
             default_open_vial_days = $10,
             is_iqc_material = $11,
-            is_active = $12
+            is_active = $12,
+            warehouse_group = $13, barcode = $14, country_of_origin = $15, manufacturer = $16, equipment_id = $17
         WHERE tenant_id = $1 AND id = $2
-        RETURNING id, tenant_id, sku_code, name, category, unit,
+        RETURNING id, tenant_id, sku_code, name, category, unit, warehouse_group, barcode, country_of_origin, manufacturer, equipment_id,
                   min_stock_qty::double precision AS min_stock_qty,
                   expiry_warn_mode, expiry_warn_value, default_open_vial_days,
                   is_iqc_material, is_active, created_at, updated_at
@@ -1215,6 +1312,11 @@ async fn update_inventory_item(
     .bind(new_open_days)
     .bind(new_is_iqc)
     .bind(new_is_active)
+    .bind(&warehouse.warehouse_group)
+    .bind(&warehouse.barcode)
+    .bind(&warehouse.country_of_origin)
+    .bind(&warehouse.manufacturer)
+    .bind(warehouse.equipment_id)
     .fetch_one(tx.tx_mut().as_mut())
     .await
     .map_err(map_inventory_write_err)?;
@@ -1274,6 +1376,7 @@ async fn update_inventory_item(
                 "sku_code": existing.sku_code,
                 "name": existing.name,
                 "category": existing.category,
+                "warehouse": existing.warehouse,
                 "unit": existing.unit,
                 "min_stock_qty": existing.min_stock_qty,
                 "expiry_warn_mode": existing.expiry_warn_mode,
@@ -1287,6 +1390,7 @@ async fn update_inventory_item(
                 "sku_code": updated.sku_code,
                 "name": updated.name,
                 "category": updated.category,
+                "warehouse": updated.warehouse,
                 "unit": updated.unit,
                 "min_stock_qty": updated.min_stock_qty,
                 "expiry_warn_mode": updated.expiry_warn_mode,
@@ -1308,6 +1412,7 @@ async fn update_inventory_item(
         updated.is_active && updated.min_stock_qty > 0.0 && usable_qty < updated.min_stock_qty;
 
     Ok(ApiResponse::ok(InventoryItemDto {
+        warehouse: updated.warehouse,
         id: updated.id,
         tenant_id: updated.tenant_id,
         sku_code: updated.sku_code,
@@ -1624,7 +1729,12 @@ async fn create_inventory_lot(
         validate_open_vial_days(days)?;
     }
 
-    let requested_status = match req.qc_status.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    let requested_status = match req
+        .qc_status
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         Some(s) => normalize_qc_status(s)?,
         None => "PENDING_ACCEPTANCE".to_string(),
     };
@@ -1641,7 +1751,7 @@ async fn create_inventory_lot(
 
     let item: Option<ItemRow> = sqlx::query_as(
         r#"
-        SELECT id, tenant_id, sku_code, name, category, unit,
+        SELECT id, tenant_id, sku_code, name, category, unit, warehouse_group, barcode, country_of_origin, manufacturer, equipment_id,
                min_stock_qty::double precision AS min_stock_qty,
                expiry_warn_mode, expiry_warn_value, default_open_vial_days,
                is_iqc_material, is_active, created_at, updated_at
@@ -1824,7 +1934,12 @@ async fn update_inventory_lot(
     let existing =
         existing_opt.ok_or_else(|| ApiError::not_found("Không tìm thấy lô vật tư/hóa chất."))?;
 
-    let new_qc_status = match req.qc_status.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    let new_qc_status = match req
+        .qc_status
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         Some(s) => normalize_qc_status(s)?,
         None => existing.qc_status.clone(),
     };
@@ -1917,8 +2032,8 @@ async fn update_inventory_lot(
         None => existing.open_expiry_date,
     };
 
-    let unit_price_changed = validated_price.is_some()
-        && validated_price.map(round2) != existing.unit_price.map(round2);
+    let unit_price_changed =
+        validated_price.is_some() && validated_price.map(round2) != existing.unit_price.map(round2);
     let new_unit_price = validated_price.or(existing.unit_price);
     let new_unit_price_str = new_unit_price.map(|p| format!("{p:.2}"));
 
@@ -2441,6 +2556,7 @@ async fn create_stock_transaction(
                 "Giao dịch NHẬP KHO (IMPORT) phải có số lượng > 0 (tối thiểu 0.01).",
             ));
         }
+        "DISCARD" if !can_approve_lot(&ctx) => return Err(ApiError::forbidden()),
         "EXPORT" | "DISCARD" if qty_delta >= 0.0 => {
             return Err(ApiError::validation(
                 "Giao dịch XUẤT KHO (EXPORT) hoặc HỦY (DISCARD) phải có qty_delta <= -0.01.",
@@ -2465,6 +2581,7 @@ async fn create_stock_transaction(
     }
 
     let ref_code = normalize_optional_text(req.ref_code, 64, "Số chứng từ / phiếu")?;
+    let recipient_name = normalize_optional_text(req.recipient_name, 150, "Người nhận")?;
     let reason = normalize_optional_text(req.reason, 500, "Lý do giao dịch")?;
     if matches!(tx_type.as_str(), "DISCARD" | "ADJUST")
         && reason.as_deref().map(|s| s.chars().count()).unwrap_or(0) < 3
@@ -2597,9 +2714,9 @@ async fn create_stock_transaction(
         r#"
         INSERT INTO public.inv_stock_transactions (
             tenant_id, lot_id, tx_type, qty_delta,
-            unit_price_snapshot, ref_code, actor_id, reason
+            unit_price_snapshot, ref_code, actor_id, reason, recipient_name
         )
-        VALUES ($1, $2, $3::public.inv_tx_type, $4::numeric(12,2), $5::numeric(14,2), $6, $7, $8)
+        VALUES ($1, $2, $3::public.inv_tx_type, $4::numeric(12,2), $5::numeric(14,2), $6, $7, $8, $9)
         RETURNING id,
                   balance_after::double precision AS balance_after,
                   unit_price_snapshot::double precision AS unit_price_snapshot,
@@ -2614,6 +2731,7 @@ async fn create_stock_transaction(
     .bind(&ref_code)
     .bind(ctx.user_id)
     .bind(&reason)
+    .bind(&recipient_name)
     .fetch_one(tx.tx_mut().as_mut())
     .await
     .map_err(map_tx_write_err)?;
@@ -2671,6 +2789,7 @@ async fn create_stock_transaction(
                 "open_date": after_open_date,
                 "open_expiry_date": after_open_expiry,
                 "ref_code": ref_code,
+                "recipient_name": recipient_name,
             })),
             reason: reason.clone(),
             ip_addr: extract_client_ip(&headers),
@@ -2835,6 +2954,7 @@ fn build_tx_dto(r: TxJoinedRow, show_financial: bool) -> StockTransactionDto {
         balance_after: round2(r.balance_after),
         unit_price_snapshot,
         tx_total_value,
+        document_number: r.ref_code.clone(),
         ref_code: r.ref_code,
         actor_id: r.actor_id,
         actor_name: r.actor_name,
@@ -2895,7 +3015,10 @@ fn normalize_optional_text(
                     "{label} tối đa {max_len} ký tự."
                 )));
             }
-            if trimmed.chars().any(|c| c.is_control() && c != '\n' && c != '\r') {
+            if trimmed
+                .chars()
+                .any(|c| c.is_control() && c != '\n' && c != '\r')
+            {
                 return Err(ApiError::validation(format!(
                     "{label} chứa ký tự điều khiển không hợp lệ."
                 )));
@@ -3118,14 +3241,28 @@ mod tests {
 
         // OPEN_VIAL 14 ngày, mới mở hôm nay (còn 14/14 ngày = 100%) -> KHÔNG báo cận hạn nhầm
         let open_exp = NaiveDate::from_ymd_opt(2026, 6, 15).unwrap();
-        let (_, _, st_open_fresh) =
-            compute_expiry_info(Some(mfg), exp, Some(14), Some(open_exp), "LIFESPAN_PCT", 20, today);
+        let (_, _, st_open_fresh) = compute_expiry_info(
+            Some(mfg),
+            exp,
+            Some(14),
+            Some(open_exp),
+            "LIFESPAN_PCT",
+            20,
+            today,
+        );
         assert_eq!(st_open_fresh, "OK");
 
         // Quá hạn mở nắp -> EXPIRED
         let past_open = NaiveDate::from_ymd_opt(2026, 5, 31).unwrap();
-        let (eff, days, st_exp) =
-            compute_expiry_info(Some(mfg), exp, Some(14), Some(past_open), "FIXED_DAYS", 30, today);
+        let (eff, days, st_exp) = compute_expiry_info(
+            Some(mfg),
+            exp,
+            Some(14),
+            Some(past_open),
+            "FIXED_DAYS",
+            30,
+            today,
+        );
         assert_eq!(eff, past_open);
         assert_eq!(days, -1);
         assert_eq!(st_exp, "EXPIRED");

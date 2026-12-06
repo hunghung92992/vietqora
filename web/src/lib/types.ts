@@ -957,7 +957,17 @@ export interface InventorySummaryDto {
   total_stock_value?: number;
 }
 
-export interface InventoryItemDto {
+export type WarehouseGroup = "HOA_CHAT_XN" | "SINH_PHAM" | "VTTH";
+
+export interface WarehouseItemMetadata {
+  warehouse_group?: WarehouseGroup | null;
+  barcode?: string | null;
+  country_of_origin?: string | null;
+  manufacturer?: string | null;
+  equipment_id?: string | null;
+}
+
+export interface InventoryItemDto extends WarehouseItemMetadata {
   id: string;
   tenant_id: string;
   sku_code: string;
@@ -979,7 +989,7 @@ export interface InventoryItemDto {
   updated_at: string;
 }
 
-export interface CreateInventoryItemRequest {
+export interface CreateInventoryItemRequest extends WarehouseItemMetadata {
   sku_code: string;
   name: string;
   category: InventoryCategory;
@@ -992,7 +1002,7 @@ export interface CreateInventoryItemRequest {
   is_active?: boolean;
 }
 
-export interface UpdateInventoryItemRequest {
+export interface UpdateInventoryItemRequest extends WarehouseItemMetadata {
   sku_code?: string;
   name?: string;
   category?: InventoryCategory;
@@ -1128,6 +1138,7 @@ export interface StockTransactionsListResponse {
 }
 
 export interface CreateStockTransactionRequest {
+  recipient_name?: string | null;
   lot_id: string;
   tx_type: StockTxType;
   qty_delta: number;

@@ -1,5 +1,5 @@
 -- =============================================================================
--- VIETQORA v3.0-RS — pgTAP 01: Phủ RLS 43/43 bảng, Rules bất biến & Khóa quyền
+-- VIETQORA v3.0-RS — pgTAP 01: Phủ RLS, Rules bất biến & Khóa quyền
 -- Chạy bằng: npx -y supabase test db
 -- =============================================================================
 
@@ -10,8 +10,8 @@ select plan(10);
 -- 1) Đúng 43 bảng nghiệp vụ trong schema public.
 select is(
   (select count(*)::integer from pg_tables where schemaname = 'public'),
-  43,
-  'Schema public co dung 43 bang nghiep vu chuan v3.0-RS'
+  44,
+  'Schema public co 43 bang nen va bang ho so kho XN.QTQL.020'
 );
 
 -- 2) Danh sách 43 bảng khớp chính xác danh mục chuẩn v3.0-RS.
@@ -36,6 +36,7 @@ select is(
     'inv_stock_transactions',
     'inventory_items',
     'inventory_lots',
+    'inventory_workflow_records',
     'iqc_chains',
     'iqc_control_limits',
     'iqc_month_locks',
@@ -63,7 +64,7 @@ select is(
     'validation_dossiers',
     'validation_studies'
   ]::text[],
-  'Danh sach 43 bang public khop 100% danh muc chuan v3.0-RS'
+  'Danh sach bang public khop danh muc nen va XN.QTQL.020'
 );
 
 -- 3) 43/43 bảng bật ROW LEVEL SECURITY.
@@ -76,7 +77,7 @@ select is(
       and not c.relispartition
       and not c.relrowsecurity),
   0,
-  '43/43 bang deu bat ENABLE ROW LEVEL SECURITY'
+  'Moi bang deu bat ENABLE ROW LEVEL SECURITY'
 );
 
 -- 4) 43/43 bảng bật FORCE ROW LEVEL SECURITY.
@@ -89,7 +90,7 @@ select is(
       and not c.relispartition
       and not c.relforcerowsecurity),
   0,
-  '43/43 bang deu bat FORCE ROW LEVEL SECURITY'
+  'Moi bang deu bat FORCE ROW LEVEL SECURITY'
 );
 
 -- 5) 43/43 bảng có policy SELECT dành cho role vietqora_api.
@@ -108,7 +109,7 @@ select is(
           and 'vietqora_api' = any(p.roles)
       )),
   0,
-  '43/43 bang co policy SELECT cho role vietqora_api'
+  'Moi bang co policy SELECT cho role vietqora_api'
 );
 
 -- 6) Role anon có 0 quyền trên toàn bộ 43 bảng public.
@@ -126,7 +127,7 @@ select is(
         or has_table_privilege('anon', c.oid, 'DELETE')
       )),
   0,
-  'Role anon co 0 quyen truy cap truc tiep 43 bang public'
+  'Role anon co 0 quyen truy cap truc tiep bang public'
 );
 
 -- 7) Role authenticated có 0 quyền trên toàn bộ 43 bảng public.
@@ -144,7 +145,7 @@ select is(
         or has_table_privilege('authenticated', c.oid, 'DELETE')
       )),
   0,
-  'Role authenticated co 0 quyen truy cap truc tiep 43 bang public'
+  'Role authenticated co 0 quyen truy cap truc tiep bang public'
 );
 
 -- 8) Role vietqora_api là NOBYPASSRLS và NOSUPERUSER.

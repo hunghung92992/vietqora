@@ -76,8 +76,9 @@ fn rand_tag() -> String {
 }
 
 fn assert_no_financial_keys(val: &Value, context: &str) {
-    const FORBIDDEN_KEYS: [&str; 6] = [
+    const FORBIDDEN_KEYS: [&str; 7] = [
         "unit_price",
+        "total_amount",
         "line_total_value",
         "unit_price_snapshot",
         "tx_total_value",
@@ -102,6 +103,230 @@ fn assert_no_financial_keys(val: &Value, context: &str) {
             }
         }
         _ => {}
+    }
+}
+
+#[tokio::test]
+async fn qtql020_warehouse_records_stock_and_financial_permissions() {
+    let (app, _) = test_env();
+    let admin = login_token(&app, "LABA-ADM").await;
+    let staff = login_token(&app, "LABA-KTV").await;
+    let viewer = login_token(&app, "LABA-VWR").await;
+    let other_lab = login_token(&app, "LABB-ADM").await;
+    let tag = rand_tag();
+    let today = (Utc::now() + Duration::hours(7)).date_naive();
+    let expiry = today + Duration::days(120);
+
+    let (status, item) = send_req(
+        &app,
+        Method::POST,
+        "/api/v1/inventory/items",
+        Some(&admin),
+        Some(
+            json!({ "sku_code": format!("WH-{tag}"), "name": "Vật tư thử kho",
+            "category": "REAGENT", "unit": "Hộp", "warehouse_group": "HOA_CHAT_XN",
+            "default_open_vial_days": 30 }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{item}");
+    let item_id = item["data"]["id"].as_str().unwrap();
+    let (status, lot) = send_req(
+        &app,
+        Method::POST,
+        "/api/v1/inventory/lots",
+        Some(&admin),
+        Some(
+            json!({ "item_id": item_id, "lot_number": format!("LOT-{tag}"),
+            "expiry_date": expiry, "initial_qty": 10, "unit_price": 73210,
+            "qc_status": "ACCEPTED" }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{lot}");
+    let lot_id = lot["data"]["id"].as_str().unwrap();
+    let (status, equipment) = send_req(&app, Method::POST, "/api/v1/equipment", Some(&admin),
+        Some(json!({ "code": format!("WH-QC-{tag}"), "name": "Máy thử kho", "group_type": "MAIN_ANALYZER",
+            "protocol": "NONE" }))).await;
+    assert_eq!(status, StatusCode::CREATED, "{equipment}");
+    let (status, new_lot) = send_req(
+        &app,
+        Method::POST,
+        "/api/v1/inventory/lots",
+        Some(&admin),
+        Some(
+            json!({ "item_id": item_id, "lot_number": format!("QC-{tag}"), "expiry_date": expiry,
+            "initial_qty": 0 }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{new_lot}");
+    let measurements: Vec<_> = [80, 100, 120]
+        .into_iter()
+        .map(|value| {
+            json!({
+                "parameter_name": "Kiểm thử", "unit": "U/L", "old_lot_result": value,
+                "new_lot_result": value, "tea_pct": 40
+            })
+        })
+        .collect();
+    let (status, comparison) = send_req(&app, Method::POST, "/api/v1/inventory/workflow/comparison", Some(&staff),
+        Some(json!({ "record_date": today, "payload": { "new_lot_id": new_lot["data"]["id"], "old_lot_id": lot_id,
+            "equipment_id": equipment["data"]["id"], "evaluator_name": "Người kiểm thử", "measurements": measurements } }))).await;
+    assert_eq!(status, StatusCode::CREATED, "{comparison}");
+    assert_eq!(comparison["data"]["payload"]["passed"], false);
+    assert_eq!(
+        comparison["data"]["payload"]["measurements"][0]["cv_lot_pct"],
+        20.0
+    );
+    let (status, export) = send_req(
+        &app,
+        Method::POST,
+        "/api/v1/inventory/transactions",
+        Some(&staff),
+        Some(
+            json!({ "lot_id": lot_id, "tx_type": "EXPORT", "qty_delta": -2,
+            "reason": "Xuất ca kiểm thử" }),
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{export}");
+    assert_no_financial_keys(&export, "staff export");
+    let (status, opened) = send_req(
+        &app,
+        Method::POST,
+        "/api/v1/inventory/transactions",
+        Some(&staff),
+        Some(json!({ "lot_id": lot_id, "tx_type": "OPEN_VIAL", "qty_delta": 0 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{opened}");
+
+    let workflows = [
+        (
+            "receipt",
+            json!({ "request_code": format!("PL-{tag}"), "pharmacy_issue_code": "PX-01",
+            "inspector_name": "Người kiểm tra", "deliverer_name": "Người giao", "overall_passed": true,
+            "lines": [{ "item_id": item_id, "qty_requested": 5, "qty_issued": 5, "lot_number": format!("LOT-{tag}"),
+                "expiry_date": expiry, "transport_temp_status": "AMBIENT", "integrity_passed": true, "expiry_passed": true }] }),
+        ),
+        (
+            "preparation",
+            json!({ "item_id": item_id, "reagent_name": "", "formula_guide": "Hướng dẫn kiểm thử",
+            "volume_or_qty": "1 hộp", "prepared_by": "Người pha", "checked_by": "Người kiểm tra" }),
+        ),
+        (
+            "incident",
+            json!({ "time": "10:30:00", "incident_type": "BROKEN",
+            "council": [{ "name": "Thành viên", "position": "Kỹ thuật viên" }],
+            "resolution": "Ghi giảm kiểm thử", "lines": [{ "lot_id": lot_id, "qty": 1 }] }),
+        ),
+        (
+            "return",
+            json!({ "reason": "DAMAGED", "lines": [{ "lot_id": lot_id, "qty": 2 }] }),
+        ),
+    ];
+    for (kind, payload) in workflows {
+        let uri = format!("/api/v1/inventory/workflow/{kind}");
+        let body = json!({ "record_date": today, "payload": payload });
+        let (status, _) =
+            send_req(&app, Method::POST, &uri, Some(&viewer), Some(body.clone())).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let (status, record) = send_req(&app, Method::POST, &uri, Some(&staff), Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{kind}: {record}");
+        assert_no_financial_keys(&record, kind);
+        let id = &record["data"]["id"];
+        for token in [&admin, &staff, &viewer, &other_lab] {
+            let (status, records) = send_req(&app, Method::GET, &uri, Some(token), None).await;
+            assert_eq!(status, StatusCode::OK, "{records}");
+            let found = records["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["id"] == *id);
+            if token == &other_lab {
+                assert!(found.is_none(), "Hồ sơ kho vượt phạm vi tenant");
+            } else if token == &admin && matches!(kind, "incident" | "return") {
+                assert_eq!(found.unwrap()["payload"]["lines"][0]["unit_price"], 73210.0);
+            } else {
+                assert_no_financial_keys(found.unwrap(), kind);
+            }
+        }
+        if kind == "incident" {
+            let approve = format!(
+                "/api/v1/inventory/workflow/records/{}/approve",
+                id.as_str().unwrap()
+            );
+            let body = json!({ "reduce_stock": true });
+            let (status, _) = send_req(
+                &app,
+                Method::POST,
+                &approve,
+                Some(&staff),
+                Some(body.clone()),
+            )
+            .await;
+            assert_eq!(status, StatusCode::FORBIDDEN);
+            for _ in 0..2 {
+                let (status, updated) = send_req(
+                    &app,
+                    Method::POST,
+                    &approve,
+                    Some(&admin),
+                    Some(body.clone()),
+                )
+                .await;
+                assert_eq!(status, StatusCode::OK, "{updated}");
+                assert_eq!(updated["data"]["payload"]["stock_reduced"], true);
+            }
+        }
+    }
+    let report = format!(
+        "/api/v1/inventory/monthly-report?year={}&month={}",
+        today.format("%Y"),
+        today.format("%m")
+    );
+    let ledger = format!("/api/v1/inventory/warehouse-ledger?item_id={item_id}");
+    for token in [&admin, &staff, &viewer] {
+        let (status, monthly) = send_req(&app, Method::GET, &report, Some(token), None).await;
+        assert_eq!(status, StatusCode::OK, "{monthly}");
+        let row = monthly["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["item_id"] == item_id)
+            .unwrap();
+        for (key, qty) in [
+            ("received", 10.0),
+            ("used", 2.0),
+            ("discarded", 1.0),
+            ("closing", 7.0),
+        ] {
+            assert_eq!(row[key].as_f64(), Some(qty), "{row}");
+        }
+        let (status, entries) = send_req(&app, Method::GET, &ledger, Some(token), None).await;
+        assert_eq!(status, StatusCode::OK, "{entries}");
+        let entries_data = entries["data"].as_array().unwrap();
+        let shipment = entries_data
+            .iter()
+            .find(|row| row["tx_type"] == "EXPORT")
+            .unwrap();
+        let opening = entries_data
+            .iter()
+            .find(|row| row["tx_type"] == "OPEN_VIAL")
+            .unwrap();
+        assert_eq!(shipment["opened_at_transaction"], false);
+        assert_eq!(opening["opened_at_transaction"], true);
+        assert_eq!(
+            entries["data"].as_array().unwrap().last().unwrap()["item_balance"].as_f64(),
+            Some(7.0)
+        );
+        if token == &admin {
+            assert_eq!(row["total_amount"].as_f64(), Some(146420.0));
+        } else {
+            assert_no_financial_keys(&monthly, "monthly report");
+            assert_no_financial_keys(&entries, "warehouse ledger");
+        }
     }
 }
 
@@ -367,7 +592,11 @@ async fn inventory_fefo_acceptance_financial_guard_viewer_and_audit_chain() {
         })),
     )
     .await;
-    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "phải chặn xuất PENDING: {exp_blocked}");
+    assert_eq!(
+        st,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "phải chặn xuất PENDING: {exp_blocked}"
+    );
 
     let (st, _) = send_req(
         &app,
@@ -454,7 +683,10 @@ async fn inventory_fefo_acceptance_financial_guard_viewer_and_audit_chain() {
     assert_eq!(st, StatusCode::OK);
     let fefo_lots = fefo_res["data"].as_array().unwrap();
     assert_eq!(fefo_lots.len(), 2);
-    assert_eq!(fefo_lots[0]["id"], lot2_id, "Lô HSD gần hơn phải đứng #1 FEFO");
+    assert_eq!(
+        fefo_lots[0]["id"], lot2_id,
+        "Lô HSD gần hơn phải đứng #1 FEFO"
+    );
     assert_eq!(fefo_lots[0]["fefo_rank"], 1);
     assert_eq!(fefo_lots[1]["id"], lot1_id);
     assert_eq!(fefo_lots[1]["fefo_rank"], 2);
@@ -477,7 +709,10 @@ async fn inventory_fefo_acceptance_financial_guard_viewer_and_audit_chain() {
     assert_eq!(st, StatusCode::CREATED, "xuất kho FEFO lỗi: {export_res}");
     assert_eq!(export_res["data"]["lot_qty_on_hand"], 4.0);
     assert_eq!(export_res["data"]["transaction"]["balance_after"], 4.0);
-    assert_eq!(export_res["data"]["transaction"]["unit_price_snapshot"], 240000.0);
+    assert_eq!(
+        export_res["data"]["transaction"]["unit_price_snapshot"],
+        240000.0
+    );
 
     let (st, _) = send_req(
         &app,
@@ -604,16 +839,28 @@ async fn inventory_fefo_acceptance_financial_guard_viewer_and_audit_chain() {
 
     // 2.11 Khóa Tài chính 2 lớp (`VIEW_INVENTORY_FINANCIAL`)
     // - LABA-ADM thấy đầy đủ total_stock_value / unit_price / unit_price_snapshot
-    let (st, adm_sum) =
-        send_req(&app, Method::GET, "/api/v1/inventory/summary", Some(&adm_a), None).await;
+    let (st, adm_sum) = send_req(
+        &app,
+        Method::GET,
+        "/api/v1/inventory/summary",
+        Some(&adm_a),
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(adm_sum["data"]["financial_visible"], true);
     assert!(adm_sum["data"]["total_stock_value"].as_f64().unwrap() > 0.0);
 
     // - LABA-KTV và LABA-VWR KHÔNG thấy bất kỳ khóa tài chính nào trong summary, lots, transactions
     for (label, tok) in [("LABA-KTV", &ktv_a), ("LABA-VWR", &vwr_a)] {
-        let (st, s) =
-            send_req(&app, Method::GET, "/api/v1/inventory/summary", Some(tok), None).await;
+        let (st, s) = send_req(
+            &app,
+            Method::GET,
+            "/api/v1/inventory/summary",
+            Some(tok),
+            None,
+        )
+        .await;
         assert_eq!(st, StatusCode::OK);
         assert_eq!(s["data"]["financial_visible"], false);
         assert_no_financial_keys(&s, &format!("summary ({label})"));
@@ -752,7 +999,10 @@ async fn inventory_fefo_acceptance_financial_guard_viewer_and_audit_chain() {
     )
     .await;
     assert_eq!(st, StatusCode::OK, "verify-chain lỗi: {chain}");
-    assert_eq!(chain["data"]["status"], "VALID", "chuỗi audit bị đứt: {chain}");
+    assert_eq!(
+        chain["data"]["status"], "VALID",
+        "chuỗi audit bị đứt: {chain}"
+    );
 }
 
 // =============================================================================
@@ -807,7 +1057,11 @@ async fn mod014_security_hardening_regression_tests() {
             })),
         )
         .await;
-        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "phải chặn kết nối nguy hiểm: {body}");
+        assert_eq!(
+            st,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "phải chặn kết nối nguy hiểm: {body}"
+        );
     }
 
     // [H-1] Upload MOD-014 cho owner_id không tồn tại -> 404
@@ -855,7 +1109,11 @@ async fn mod014_security_hardening_regression_tests() {
         Some(json!({ "default_open_vial_days": null })),
     )
     .await;
-    assert_eq!(st, StatusCode::OK, "clear nullable item field lỗi: {cleared_item}");
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "clear nullable item field lỗi: {cleared_item}"
+    );
     assert!(cleared_item["data"]["default_open_vial_days"].is_null());
 
     // [C-2] Chặn Zero-PII (HL7 PID| và CCCD 12 số) -> 422 PII_REJECTED
@@ -874,7 +1132,10 @@ async fn mod014_security_hardening_regression_tests() {
     )
     .await;
     assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
-    assert_eq!(pii_res["code"], "PII_REJECTED", "phải trả mã PII_REJECTED: {pii_res}");
+    assert_eq!(
+        pii_res["code"], "PII_REJECTED",
+        "phải trả mã PII_REJECTED: {pii_res}"
+    );
 
     // Tạo 2 lô ACCEPTED (lô gần +20d, lô xa +120d) để kiểm C-1 và Astrys H-5
     let (st, lot_near_res) = send_req(
@@ -922,7 +1183,10 @@ async fn mod014_security_hardening_regression_tests() {
     )
     .await;
     assert_eq!(st, StatusCode::OK);
-    assert_eq!(filtered_far["data"][0]["fefo_rank"], 2, "lô HSD xa không được nhận nhầm #1 FEFO");
+    assert_eq!(
+        filtered_far["data"][0]["fefo_rank"], 2,
+        "lô HSD xa không được nhận nhầm #1 FEFO"
+    );
 
     // [C-1] LABA-KTV không được sửa expiry_date / open_vial_days / validation_dossier_id -> 403
     let (st, _) = send_req(
@@ -967,7 +1231,11 @@ async fn mod014_security_hardening_regression_tests() {
             })),
         )
         .await;
-        assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY, "phải trả 422 cho qty {bad_qty}: {body}");
+        assert_eq!(
+            st,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "phải trả 422 cho qty {bad_qty}: {body}"
+        );
     }
 
     // [H-3 / Astrys H-4] OPEN_VIAL trên lô tồn = 0 bị chặn 422
@@ -1060,7 +1328,11 @@ async fn qtql014_equipment_lifecycle_usage_decon_calibration_decommission_and_rb
         })),
     )
     .await;
-    assert_eq!(st, StatusCode::CREATED, "tạo thiết bị QTQL.014 lỗi: {created}");
+    assert_eq!(
+        st,
+        StatusCode::CREATED,
+        "tạo thiết bị QTQL.014 lỗi: {created}"
+    );
     let eq_id = created["data"]["id"].as_str().unwrap().to_owned();
     assert_eq!(created["data"]["manufacturer"], "Sysmex Corporation");
     assert_eq!(created["data"]["country_of_origin"], "Nhật Bản");
@@ -1102,7 +1374,11 @@ async fn qtql014_equipment_lifecycle_usage_decon_calibration_decommission_and_rb
         None,
     )
     .await;
-    assert_eq!(st, StatusCode::OK, "VIEWER GET usage-logs lỗi: {empty_usage}");
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "VIEWER GET usage-logs lỗi: {empty_usage}"
+    );
     assert_eq!(empty_usage["data"]["exists"], false);
 
     let (st, _) = send_req(
@@ -1205,7 +1481,10 @@ async fn qtql014_equipment_lifecycle_usage_decon_calibration_decommission_and_rb
     .await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(updated_usage["data"]["log_id"], first_usage_log_id);
-    assert_eq!(updated_usage["data"]["data"]["daily"]["6"]["check_reagent"], true);
+    assert_eq!(
+        updated_usage["data"]["data"]["daily"]["6"]["check_reagent"],
+        true
+    );
 
     // Lab B không đọc/ghi được BM.03 thiết bị Lab A -> 404
     let (st, _) = send_req(
@@ -1248,7 +1527,13 @@ async fn qtql014_equipment_lifecycle_usage_decon_calibration_decommission_and_rb
     .await;
     assert_eq!(st, StatusCode::CREATED, "BM.08 calibration lỗi: {cal_res}");
     assert_eq!(cal_res["data"]["details_json"]["overall_result"], "PASS");
-    assert_eq!(cal_res["data"]["details_json"]["points"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        cal_res["data"]["details_json"]["points"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
 
     // 4.5 BM.11 — Phiếu theo dõi khử nhiễm TTB (KTV được ghi, VIEWER bị 403)
     let (st, _) = send_req(
@@ -1303,7 +1588,11 @@ async fn qtql014_equipment_lifecycle_usage_decon_calibration_decommission_and_rb
         })),
     )
     .await;
-    assert_eq!(st, StatusCode::CREATED, "BM.11 decontamination lỗi: {decon_res}");
+    assert_eq!(
+        st,
+        StatusCode::CREATED,
+        "BM.11 decontamination lỗi: {decon_res}"
+    );
     assert_eq!(decon_res["data"]["log_type"], "DECONTAMINATION");
 
     // Lab-wide GET /api/v1/equipment/logs?log_type=DECONTAMINATION trả về đúng thiết bị, ẩn tài chính với KTV và cách ly Lab B
@@ -1380,7 +1669,11 @@ async fn qtql014_equipment_lifecycle_usage_decon_calibration_decommission_and_rb
         })),
     )
     .await;
-    assert_eq!(st, StatusCode::CREATED, "BM.10 decommission lỗi: {decom_res}");
+    assert_eq!(
+        st,
+        StatusCode::CREATED,
+        "BM.10 decommission lỗi: {decom_res}"
+    );
 
     // Xác minh thiết bị đã chuyển RETIRED, lưu đủ last_decontamination_at, decommission_reason và status_changed_date
     let (st, eq_after) = send_req(

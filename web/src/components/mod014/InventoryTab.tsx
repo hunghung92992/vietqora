@@ -50,8 +50,13 @@ import type {
   StockTxType,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import {
+  InventoryWarehouseCardButton, InventoryWarehousePanel, InventoryWarehouseToolbar,
+  type WarehousePanel,
+} from "./InventoryWarehouseWorkflow";
+import { warehouseGroups } from "./inventoryWorkflow";
 
-export type InventorySubTab = "overview" | "items" | "lots" | "ledger" | "card";
+export type InventorySubTab = "overview" | "items" | "lots" | "ledger" | "card" | "acceptance" | "preparation";
 
 interface InventoryTabProps {
   isViewer: boolean;
@@ -69,12 +74,16 @@ const SUB_TABS: { id: InventorySubTab; label: string }[] = [
   { id: "lots", label: "3. Quản lý Kho/ HSD" },
   { id: "ledger", label: "4. Sổ Xuất nhập" },
   { id: "card", label: "5. Thẻ kho và Truy Xuất" },
+  { id: "acceptance", label: "Tiếp nhận & nghiệm thu" },
+  { id: "preparation", label: "Pha chế hóa chất" },
 ];
 
 const KTV_SUB_TABS: { id: InventorySubTab; label: string }[] = [
   { id: "lots", label: "Kho & Hạn sử dụng" },
   { id: "ledger", label: "Sổ Xuất nhập" },
   { id: "card", label: "Thẻ kho và Truy Xuất" },
+  { id: "acceptance", label: "Tiếp nhận & nghiệm thu" },
+  { id: "preparation", label: "Pha chế hóa chất" },
 ];
 
 const VALID_EXPIRY_FILTERS = ["OK", "EXPIRING_SOON", "EXPIRED"] as const;
@@ -87,7 +96,7 @@ function resolveSubTab(
   isShiftOpsKtv: boolean,
 ): InventorySubTab {
   if (isShiftOpsKtv) {
-    if (requested === "lots" || requested === "ledger" || requested === "card") {
+    if (requested && KTV_SUB_TABS.some(({ id }) => id === requested)) {
       return requested;
     }
     return "lots";
@@ -105,6 +114,7 @@ export function InventoryTab({
   onSubTabChange,
 }: InventoryTabProps) {
   const queryClient = useQueryClient();
+  const [warehousePanel, setWarehousePanel] = React.useState<WarehousePanel | null>(null);
   const isShiftOpsKtv = isLabStaff && !canApprove;
   const visibleSubTabs = isShiftOpsKtv ? KTV_SUB_TABS : SUB_TABS;
   const subTabRefs = React.useRef<Partial<Record<InventorySubTab, HTMLButtonElement | null>>>({});
@@ -287,6 +297,7 @@ export function InventoryTab({
     () => allLots.find((l) => l.id === stockCardLotId) ?? null,
     [allLots, stockCardLotId],
   );
+  const selectedCardItem = allItems.find((item) => item.id === selectedCardLot?.item_id);
 
   // Sync inspectLot when lotsQuery refreshes (e.g., after COA upload or Push to QC)
   const activeInspectLot = React.useMemo(() => {
@@ -343,7 +354,7 @@ export function InventoryTab({
           aria-label={
             isShiftOpsKtv
               ? "Phân mục thao tác kho trong ca"
-              : "5 phân mục Kho Vật tư Hóa chất FEFO"
+              : "Phân mục Kho Vật tư Hóa chất"
           }
           onKeyDown={handleSubTabKeyDown}
         >
@@ -449,6 +460,22 @@ export function InventoryTab({
           </div>
         )}
       </div>
+
+      <InventoryWarehouseToolbar canApprove={canApprove && !isViewer} onOpen={setWarehousePanel} />
+
+      {effectiveSubTab === "acceptance" && (
+        <div id="panel-inv-acceptance" role="tabpanel" aria-labelledby="tab-inv-acceptance" className="flex flex-wrap gap-2">
+          <Button type="button" variant="outline" onClick={() => setWarehousePanel({ kind: "receipt" })}>Kiểm tra hàng hóa (BM.01)</Button>
+          <Button type="button" variant="outline" onClick={() => setWarehousePanel({ kind: "comparison" })}>So sánh lô mới (BM.02)</Button>
+        </div>
+      )}
+
+      {effectiveSubTab === "preparation" && (
+        <div id="panel-inv-preparation" role="tabpanel" aria-labelledby="tab-inv-preparation" className="flex flex-wrap gap-2">
+          <Button type="button" variant="outline" onClick={() => setWarehousePanel({ kind: "preparation" })}>Sổ ghi mẻ pha (BM.05)</Button>
+          <Button type="button" variant="outline" onClick={() => setWarehousePanel({ kind: "BM.05" })}>Xuất sổ BM.05</Button>
+        </div>
+      )}
 
       {/* ===================================================================== */}
       {/* SUB-TAB 1: TỔNG QUAN & CẢNH BÁO FEFO                                   */}
@@ -759,7 +786,7 @@ export function InventoryTab({
                           </div>
                         </td>
                         <td className="px-3 py-1.5 text-xs text-muted-foreground">
-                          {INVENTORY_CATEGORY_LABELS[it.category] ?? it.category}
+                          {it.warehouse_group ? warehouseGroups[it.warehouse_group] : INVENTORY_CATEGORY_LABELS[it.category] ?? it.category}
                         </td>
                         <td className="px-3 py-1.5 text-right tabular-nums">
                           <span
@@ -1010,6 +1037,12 @@ export function InventoryTab({
                                   onClick={() => setInspectLot(lot)}
                                 >
                                   {canApprove ? "Nghiệm thu" : "COA"}
+                                </Button>
+                              )}
+                              {lot.qty_on_hand > 0 && (
+                                <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-xs"
+                                  onClick={() => setWarehousePanel({ kind: "incident", initialLot: lot })}>
+                                  Báo hỏng/hết hạn
                                 </Button>
                               )}
                               {lot.can_export && isShiftOpsKtv && (
@@ -1272,8 +1305,9 @@ export function InventoryTab({
                   </Select>
                 </div>
 
+                {selectedCardItem && <InventoryWarehouseCardButton item={selectedCardItem} canViewFinancial={showFinancial} />}
                 {selectedCardLot && !isViewer && selectedCardLot.can_export && (
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <Button
                       type="button"
                       size="sm"
@@ -1418,6 +1452,11 @@ export function InventoryTab({
       )}
 
       {/* Drawers */}
+      {warehousePanel && <InventoryWarehousePanel
+        key={warehousePanel.kind} panel={warehousePanel} onOpen={setWarehousePanel}
+        onClose={() => setWarehousePanel(null)} items={allItems} lots={allLots}
+        isViewer={isViewer} canApprove={canApprove} canViewFinancial={showFinancial && !isViewer}
+      />}
       {!isViewer && !isShiftOpsKtv && (
         <>
           <InventoryItemDrawer

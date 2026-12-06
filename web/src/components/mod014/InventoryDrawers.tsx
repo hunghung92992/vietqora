@@ -1,5 +1,5 @@
 import * as React from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   AlertCircle,
   ArrowRightCircle,
@@ -33,6 +33,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RightDrawer } from "@/components/ui/right-drawer";
 import { Select } from "@/components/ui/select";
+import { useAuth } from "@/contexts/auth-context";
 import { ApiError, apiClient } from "@/lib/api";
 import { uploadEvidenceFileTwoStep, validateEvidenceFile } from "@/lib/file-upload";
 import type {
@@ -42,7 +43,9 @@ import type {
   InventoryLotDto,
   LotQcStatus,
   StockTxType,
+  WarehouseGroup,
 } from "@/lib/types";
+import { warehouseGroups } from "./inventoryWorkflow";
 
 // =============================================================================
 // 1. InventoryItemDrawer — Thêm / Sửa Danh mục Vật tư & Hóa chất (480px)
@@ -61,6 +64,7 @@ export function InventoryItemDrawer({
   onClose,
   onSaved,
 }: InventoryItemDrawerProps) {
+  const { me } = useAuth();
   const [skuCode, setSkuCode] = React.useState("");
   const [name, setName] = React.useState("");
   const [category, setCategory] = React.useState<InventoryCategory>("REAGENT");
@@ -71,11 +75,26 @@ export function InventoryItemDrawer({
   const [openVialDays, setOpenVialDays] = React.useState("");
   const [isIqcMaterial, setIsIqcMaterial] = React.useState(false);
   const [isActive, setIsActive] = React.useState(true);
+  const [group, setGroup] = React.useState<WarehouseGroup | "">("");
+  const [barcode, setBarcode] = React.useState("");
+  const [origin, setOrigin] = React.useState("");
+  const [manufacturer, setManufacturer] = React.useState("");
+  const [equipmentId, setEquipmentId] = React.useState("");
+  const equipment = useQuery({
+    queryKey: ["inventory-item-equipment", me?.tenant.id],
+    queryFn: async () => (await apiClient.listEquipment()).items,
+    enabled: open,
+  });
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     if (!open) return;
     setErrorMsg(null);
+    setGroup(editing?.warehouse_group ?? "");
+    setBarcode(editing?.barcode ?? "");
+    setOrigin(editing?.country_of_origin ?? "");
+    setManufacturer(editing?.manufacturer ?? "");
+    setEquipmentId(editing?.equipment_id ?? "");
     if (editing) {
       setSkuCode(editing.sku_code);
       setName(editing.name);
@@ -114,22 +133,7 @@ export function InventoryItemDrawer({
         throw new Error("Giá trị cảnh báo cận hạn không hợp lệ.");
       }
 
-      if (editing) {
-        return apiClient.updateInventoryItem(editing.id, {
-          sku_code: skuCode.trim(),
-          name: name.trim(),
-          category,
-          unit: unit.trim(),
-          min_stock_qty: minQty,
-          expiry_warn_mode: warnMode,
-          expiry_warn_value: wVal,
-          default_open_vial_days: ovDays,
-          is_iqc_material: isIqcMaterial,
-          is_active: isActive,
-        });
-      }
-
-      return apiClient.createInventoryItem({
+      const body = {
         sku_code: skuCode.trim(),
         name: name.trim(),
         category,
@@ -140,7 +144,13 @@ export function InventoryItemDrawer({
         default_open_vial_days: ovDays,
         is_iqc_material: isIqcMaterial,
         is_active: isActive,
-      });
+        warehouse_group: group || null,
+        barcode: barcode.trim() || null,
+        country_of_origin: origin.trim() || null,
+        manufacturer: manufacturer.trim() || null,
+        equipment_id: equipmentId || null,
+      };
+      return editing ? apiClient.updateInventoryItem(editing.id, body) : apiClient.createInventoryItem(body);
     },
     onSuccess: (saved) => {
       onSaved(
@@ -272,6 +282,37 @@ export function InventoryItemDrawer({
               value={minStockQty}
               onChange={(e) => setMinStockQty(e.target.value)}
             />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div className="space-y-1">
+            <Label htmlFor="item-warehouse-group">Nhóm hàng hóa</Label>
+            <Select id="item-warehouse-group" value={group} onChange={(event) => setGroup(event.target.value as WarehouseGroup | "")}>
+              <option value="">Theo phân loại hiện tại</option>
+              {Object.entries(warehouseGroups).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            </Select>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="item-barcode">Mã vạch</Label>
+            <Input id="item-barcode" value={barcode} maxLength={64} onChange={(event) => setBarcode(event.target.value)} />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="item-origin">Nước sản xuất</Label>
+            <Input id="item-origin" value={origin} maxLength={100} onChange={(event) => setOrigin(event.target.value)} />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="item-manufacturer">Hãng sản xuất</Label>
+            <Input id="item-manufacturer" value={manufacturer} maxLength={200} onChange={(event) => setManufacturer(event.target.value)} />
+          </div>
+          <div className="col-span-2 space-y-1">
+            <Label htmlFor="item-equipment">Máy sử dụng</Label>
+            <Select id="item-equipment" value={equipmentId} onChange={(event) => setEquipmentId(event.target.value)}>
+              <option value="">—</option>
+              {equipmentId && !equipment.data?.some((machine) => machine.id === equipmentId) && <option value={equipmentId}>Máy đã liên kết</option>}
+              {equipment.data?.map((machine) => <option key={machine.id} value={machine.id}>{machine.code} · {machine.name}</option>)}
+            </Select>
+            {equipment.isError && <p className="text-xs text-destructive">Không tải được danh sách thiết bị.</p>}
           </div>
         </div>
 
@@ -1144,6 +1185,7 @@ export function StockTransactionDrawer({
   onClose,
   onSaved,
 }: StockTransactionDrawerProps) {
+  const [recipientName, setRecipientName] = React.useState("");
   const [txType, setTxType] = React.useState<StockTxType>(initialTxType);
   const [lotId, setLotId] = React.useState("");
   const [qtyInput, setQtyInput] = React.useState("1");
@@ -1194,6 +1236,7 @@ export function StockTransactionDrawer({
     setUnitPriceSnap("");
     setRefCode("");
     setReason("");
+    setRecipientName("");
   }, [open, initialTxType, initialLotId, fefoEligibleLots, lots]);
 
   const selectedLot = React.useMemo(() => lots.find((l) => l.id === lotId) ?? null, [lots, lotId]);
@@ -1233,6 +1276,7 @@ export function StockTransactionDrawer({
           ? { open_vial_days_override: Number.parseInt(openVialOverride, 10) }
           : {}),
         ref_code: refCode.trim() || null,
+        recipient_name: txType === "EXPORT" ? recipientName.trim() || null : null,
         reason: reason.trim() || null,
       });
     },
@@ -1350,6 +1394,10 @@ export function StockTransactionDrawer({
           </div>
 
           <div className="space-y-1 sm:col-span-2">
+            {txType === "EXPORT" && <div className="mb-3 space-y-1">
+              <Label htmlFor="tx-recipient">Người nhận</Label>
+              <Input id="tx-recipient" value={recipientName} maxLength={150} onChange={(event) => setRecipientName(event.target.value)} />
+            </div>}
             <Label htmlFor="tx-lot">
               Chọn Lô hàng{" "}
               {isFefoStrictMode && (
