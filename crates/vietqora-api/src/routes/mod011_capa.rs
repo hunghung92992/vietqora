@@ -81,7 +81,10 @@ pub fn router() -> Router<AppState> {
         )
 }
 
-async fn ensure_capa_enabled(tx: &mut TenantTx<'_>, ctx: &TenantContext) -> Result<(), ApiError> {
+pub(crate) async fn ensure_capa_enabled(
+    tx: &mut TenantTx<'_>,
+    ctx: &TenantContext,
+) -> Result<(), ApiError> {
     ensure_module_enabled(tx, ctx, "MOD-011").await
 }
 
@@ -102,14 +105,9 @@ fn contains_vietnam_phone_pii(value: &str) -> bool {
     let mut i = 0usize;
     while i < len {
         let prev_is_digit = i > 0 && bytes[i - 1].is_ascii_digit();
-        let starts_plus84 = bytes[i] == b'+'
-            && i + 2 < len
-            && bytes[i + 1] == b'8'
-            && bytes[i + 2] == b'4';
-        let starts_84 = !prev_is_digit
-            && bytes[i] == b'8'
-            && i + 1 < len
-            && bytes[i + 1] == b'4';
+        let starts_plus84 =
+            bytes[i] == b'+' && i + 2 < len && bytes[i + 1] == b'8' && bytes[i + 2] == b'4';
+        let starts_84 = !prev_is_digit && bytes[i] == b'8' && i + 1 < len && bytes[i + 1] == b'4';
         let starts_zero = !prev_is_digit && bytes[i] == b'0';
         if starts_plus84 || starts_84 || starts_zero {
             let mut j = if starts_plus84 {
@@ -190,7 +188,7 @@ pub(crate) fn ensure_capa_zero_pii_text(value: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
-fn ensure_capa_zero_pii_json(val: &serde_json::Value) -> Result<(), ApiError> {
+pub(crate) fn ensure_capa_zero_pii_json(val: &serde_json::Value) -> Result<(), ApiError> {
     match val {
         serde_json::Value::String(s) => {
             // UUID định danh hệ thống (thiết bị, lô kho, nhân sự) không phải văn bản tự do/CCCD
@@ -252,11 +250,7 @@ fn validate_optional_text(
     Ok(Some(trimmed.to_owned()))
 }
 
-fn validate_enum_str<'a>(
-    raw: &str,
-    allowed: &[&'a str],
-    label: &str,
-) -> Result<&'a str, ApiError> {
+fn validate_enum_str<'a>(raw: &str, allowed: &[&'a str], label: &str) -> Result<&'a str, ApiError> {
     let upper = raw.trim().to_ascii_uppercase();
     allowed
         .iter()
@@ -813,7 +807,10 @@ async fn verify_tenant_references(
     Ok(())
 }
 
-async fn next_ticket_code(tx: &mut TenantTx<'_>, tenant_id: Uuid) -> Result<String, ApiError> {
+pub(crate) async fn next_ticket_code(
+    tx: &mut TenantTx<'_>,
+    tenant_id: Uuid,
+) -> Result<String, ApiError> {
     let year = vietnam_today().year();
     let lock_key = format!("capa_code:{tenant_id}:{year}");
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
@@ -1106,12 +1103,14 @@ async fn list_capa_assignees(
     tx.commit().await?;
     let items = rows
         .into_iter()
-        .map(|(id, full_name, employee_code, role)| CapaAssigneeOptionDto {
-            id,
-            full_name,
-            employee_code,
-            role,
-        })
+        .map(
+            |(id, full_name, employee_code, role)| CapaAssigneeOptionDto {
+                id,
+                full_name,
+                employee_code,
+                role,
+            },
+        )
         .collect();
     Ok(ApiResponse::ok(items))
 }
@@ -1124,7 +1123,12 @@ async fn list_capa_incidents(
 ) -> Result<ApiResponse<CapaIncidentsListResponse>, ApiError> {
     ensure_lab_read_access(&ctx)?;
 
-    let status_filter = match query.status.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    let status_filter = match query
+        .status
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         Some(s) => Some(validate_enum_str(s, &ALLOWED_STATUSES, "Trạng thái phiếu")?.to_owned()),
         None => None,
     };
@@ -1294,17 +1298,25 @@ async fn create_capa_incident(
 
     let title = validate_non_empty_text(&req.title, "Tiêu đề sự cố", MAX_TITLE_LEN)?;
     let description = validate_non_empty_text(&req.description, "Mô tả sự cố", MAX_TEXT_LEN)?;
-    let immediate_action =
-        validate_optional_text(req.immediate_action, "Hành động xử lý tức thời", MAX_TEXT_LEN)?;
+    let immediate_action = validate_optional_text(
+        req.immediate_action,
+        "Hành động xử lý tức thời",
+        MAX_TEXT_LEN,
+    )?;
     let department = validate_optional_text(req.department, "Khoa / Bộ phận", MAX_SHORT_LEN)?;
-    let source_type = validate_enum_str(&req.source_type, &ALLOWED_SOURCE_TYPES, "Nguồn phát sinh")?;
+    let source_type =
+        validate_enum_str(&req.source_type, &ALLOWED_SOURCE_TYPES, "Nguồn phát sinh")?;
     let sub_source = match req
         .sub_source
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
     {
-        Some(s) => Some(validate_enum_str(s, &ALLOWED_SUB_SOURCES, "Giai đoạn xét nghiệm")?),
+        Some(s) => Some(validate_enum_str(
+            s,
+            &ALLOWED_SUB_SOURCES,
+            "Giai đoạn xét nghiệm",
+        )?),
         None => None,
     };
     let risk_level = match req
@@ -1506,9 +1518,7 @@ async fn update_capa_incident(
     if !next_part_a.is_object() {
         next_part_a = serde_json::json!({});
     }
-    let part_a_map = next_part_a
-        .as_object_mut()
-        .ok_or_else(ApiError::internal)?;
+    let part_a_map = next_part_a.as_object_mut().ok_or_else(ApiError::internal)?;
 
     if let Some(t) = req.title {
         let valid = validate_non_empty_text(&t, "Tiêu đề sự cố", MAX_TITLE_LEN)?;
@@ -1546,9 +1556,8 @@ async fn update_capa_incident(
     let mut check_lot: Option<Uuid> = None;
     let mut check_qc: Option<Uuid> = None;
     let mut check_assignee: Option<Uuid> = None;
-    let has_link_patch = req.equipment_id.is_some()
-        || req.inventory_lot_id.is_some()
-        || req.qc_lot_id.is_some();
+    let has_link_patch =
+        req.equipment_id.is_some() || req.inventory_lot_id.is_some() || req.qc_lot_id.is_some();
 
     if let Some(opt_eq) = req.equipment_id {
         check_eq = opt_eq;
@@ -1596,8 +1605,19 @@ async fn update_capa_incident(
         );
     }
 
+    let iqc_batch_linked =
+        cur_source_type == "IQC" && parse_uuid_from_json(&cur_part_a, "iqc_batch_id").is_some();
+
     let next_source_type = match req.source_type {
-        Some(s) => validate_enum_str(&s, &ALLOWED_SOURCE_TYPES, "Nguồn phát sinh")?.to_owned(),
+        Some(s) => {
+            let validated = validate_enum_str(&s, &ALLOWED_SOURCE_TYPES, "Nguồn phát sinh")?;
+            if iqc_batch_linked && validated != "IQC" {
+                return Err(ApiError::conflict(
+                    "Không thể đổi nguồn phát sinh của phiếu SKPH liên kết từ lượt nội kiểm IQC.",
+                ));
+            }
+            validated.to_owned()
+        }
         None => cur_source_type,
     };
     let next_risk_level = match req.risk_level {
@@ -1636,7 +1656,8 @@ async fn update_capa_incident(
                 }
             }
             let wrapped = Some(merged);
-            if matches!(cur_status.as_str(), "IN_PROGRESS" | "VERIFYING") && !has_valid_rca(&wrapped)
+            if matches!(cur_status.as_str(), "IN_PROGRESS" | "VERIFYING")
+                && !has_valid_rca(&wrapped)
             {
                 return Err(ApiError::validation(
                     "Không thể xóa trống Phân tích nguyên nhân gốc (RCA) khi phiếu đã ở bước Đang thực hiện hoặc Chờ đánh giá.",
@@ -1672,7 +1693,9 @@ async fn update_capa_incident(
     let linked_source_ref = parse_uuid_from_json(&next_part_a, "equipment_id")
         .or_else(|| parse_uuid_from_json(&next_part_a, "inventory_lot_id"))
         .or_else(|| parse_uuid_from_json(&next_part_a, "qc_lot_id"));
-    let next_source_ref = if has_link_patch {
+    let next_source_ref = if iqc_batch_linked {
+        cur_source_ref_id.or_else(|| parse_uuid_from_json(&cur_part_a, "iqc_batch_id"))
+    } else if has_link_patch {
         linked_source_ref
     } else {
         linked_source_ref.or(cur_source_ref_id)
@@ -1718,6 +1741,11 @@ async fn update_capa_incident(
     .execute(tx.tx_mut().as_mut())
     .await
     .map_err(|e| {
+        if let sqlx::Error::Database(db_err) = &e
+            && db_err.code().as_deref() == Some("23505")
+        {
+            return ApiError::conflict("Dữ liệu phiếu SKPH bị trùng khóa liên kết.");
+        }
         tracing::error!(error = %e, %tenant_id, %id, "update_capa_incident: lỗi UPDATE");
         ApiError::database_unavailable()
     })?;
@@ -1911,7 +1939,8 @@ async fn transition_capa_incident(
                         "Vui lòng chọn kết luận đánh giá hiệu quả (`EFFECTIVE` hoặc `INEFFECTIVE`) trước khi đóng phiếu.",
                     )
                 })?;
-            let eff = validate_enum_str(eff_raw, &["EFFECTIVE", "INEFFECTIVE"], "Đánh giá hiệu quả")?;
+            let eff =
+                validate_enum_str(eff_raw, &["EFFECTIVE", "INEFFECTIVE"], "Đánh giá hiệu quả")?;
             let eff_note = validate_non_empty_text(
                 req.effectiveness_note.as_deref().unwrap_or(""),
                 "Nhận xét đánh giá hiệu quả",
@@ -2168,7 +2197,8 @@ async fn create_capa_action(
     }
 
     let action_type = validate_enum_str(&req.action_type, &ALLOWED_ACTION_TYPES, "Loại hành động")?;
-    let description = validate_non_empty_text(&req.description, "Nội dung hành động", MAX_TEXT_LEN)?;
+    let description =
+        validate_non_empty_text(&req.description, "Nội dung hành động", MAX_TEXT_LEN)?;
     let due_date = parse_optional_date(req.due_date, "Hạn hoàn thành hành động")?;
 
     let mut tx = TenantTx::begin(&state.db, &ctx).await?;
@@ -2323,19 +2353,19 @@ async fn update_capa_action(
     }
 
     let cur: Option<LockedActionRow> = sqlx::query_as(
-            r#"
+        r#"
             SELECT action_type, description, assignee_id, due_date, completed_at
             FROM public.capa_actions
             WHERE tenant_id = $1 AND capa_id = $2 AND id = $3
             FOR UPDATE
             "#,
-        )
-        .bind(tenant_id)
-        .bind(id)
-        .bind(action_id)
-        .fetch_optional(tx.tx_mut().as_mut())
-        .await
-        .map_err(|_| ApiError::database_unavailable())?;
+    )
+    .bind(tenant_id)
+    .bind(id)
+    .bind(action_id)
+    .fetch_optional(tx.tx_mut().as_mut())
+    .await
+    .map_err(|_| ApiError::database_unavailable())?;
 
     let Some((cur_type, cur_desc, cur_assignee, cur_due, cur_completed)) = cur else {
         return Err(ApiError::not_found(
@@ -2569,7 +2599,9 @@ async fn delete_capa_action(
     .await?;
 
     tx.commit().await?;
-    Ok(ApiResponse::ok(serde_json::json!({ "deleted": true, "id": action_id })))
+    Ok(ApiResponse::ok(
+        serde_json::json!({ "deleted": true, "id": action_id }),
+    ))
 }
 
 #[cfg(test)]
@@ -2578,11 +2610,17 @@ mod tests {
 
     #[test]
     fn vietnam_phone_pii_detection_works_and_avoids_false_positives() {
-        assert!(contains_vietnam_phone_pii("Goi BN 0912345678 de lay lai mau"));
+        assert!(contains_vietnam_phone_pii(
+            "Goi BN 0912345678 de lay lai mau"
+        ));
         assert!(contains_vietnam_phone_pii("SDT: 0912.345.678"));
         assert!(contains_vietnam_phone_pii("Lien he +84 987-654-321"));
-        assert!(!contains_vietnam_phone_pii("Ma lo QC-20260401 va SKPH-2026-001"));
+        assert!(!contains_vietnam_phone_pii(
+            "Ma lo QC-20260401 va SKPH-2026-001"
+        ));
         assert!(!contains_vietnam_phone_pii("So serial 202600012345678"));
-        assert!(!contains_vietnam_phone_pii("Ket qua 0.0555 mmol/L, CV 1.25%"));
+        assert!(!contains_vietnam_phone_pii(
+            "Ket qua 0.0555 mmol/L, CV 1.25%"
+        ));
     }
 }

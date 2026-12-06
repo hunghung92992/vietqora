@@ -1,0 +1,1014 @@
+//! Gói 1A — Nhập và tra cứu kết quả nội kiểm, chuyển SKPH.
+
+mod evaluation;
+mod reads;
+
+use std::collections::HashSet;
+
+use axum::extract::{Extension, Path, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::routing::{get, patch, post};
+use axum::{Json, Router};
+use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sqlx::types::Json as DbJson;
+use uuid::Uuid;
+use vietqora_db::{TenantTx, append_audit_log};
+use vietqora_domain::{ApiError, ApiResponse, AuditRecordInput, RoleCode, TenantContext};
+
+use crate::auth::require_write;
+use crate::routes::auth::extract_client_ip;
+use crate::routes::mod011_capa::{
+    ensure_capa_enabled, ensure_capa_zero_pii_json, ensure_capa_zero_pii_text, next_ticket_code,
+};
+use crate::routes::mod014_equipment::{ensure_lab_read_access, ensure_module_enabled};
+use crate::state::AppState;
+
+use self::evaluation::{GradedPoint, grade, grade_across_levels};
+use self::reads::{Chain, Target, active_chains, chart, list_chains};
+
+const MAX_NOTE_CHARS: usize = 1000;
+const MIN_CLINICAL_YEAR: i32 = 2000;
+const MAX_CLINICAL_YEAR: i32 = 2100;
+
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/api/v1/iqc/chains", get(list_chains))
+        .route(
+            "/api/v1/iqc/chains/{id}/step-targets",
+            post(create_step_target),
+        )
+        .route("/api/v1/iqc/runs", post(record_run))
+        .route("/api/v1/iqc/runs/{id}", patch(update_note))
+        .route("/api/v1/iqc/chart", get(chart))
+        .route("/api/v1/iqc/runs/{id}/capa", post(capa_from_point))
+        .route(
+            "/api/v1/iqc/violations/{id}/capa",
+            post(capa_from_violation),
+        )
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RecordRun {
+    measured_at: Option<DateTime<Utc>>,
+    #[serde(default)]
+    source: Source,
+    #[serde(default = "default_across")]
+    across_level: bool,
+    points: Vec<InputPoint>,
+}
+
+fn default_across() -> bool {
+    true
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+enum Source {
+    #[default]
+    Manual,
+    Excel,
+}
+
+impl Source {
+    fn code(&self) -> &'static str {
+        match self {
+            Self::Manual => "MANUAL",
+            Self::Excel => "EXCEL",
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InputPoint {
+    chain_id: Uuid,
+    value: Option<f64>,
+    qual_value: Option<String>,
+}
+
+/// Dữ liệu mục tiêu theo bậc đọc từ JSONB / trả ra API (không đặt `deny_unknown_fields`
+/// để an toàn tương thích ngược nếu JSONB bổ sung metadata trong tương lai).
+#[derive(Clone, Debug, Deserialize, Serialize)]
+struct StepTarget {
+    levels: Vec<String>,
+    expected: String,
+    #[serde(default)]
+    tolerance_steps: usize,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StepTargetInput {
+    levels: Vec<String>,
+    expected: String,
+    #[serde(default)]
+    tolerance_steps: usize,
+}
+
+impl From<StepTargetInput> for StepTarget {
+    fn from(input: StepTargetInput) -> Self {
+        Self {
+            levels: input.levels,
+            expected: input.expected,
+            tolerance_steps: input.tolerance_steps,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CreateStepTarget {
+    effective_from: NaiveDate,
+    effective_to: Option<NaiveDate>,
+    target: StepTargetInput,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+enum Status {
+    Pass,
+    Warning,
+    Reject,
+}
+
+impl Status {
+    fn code(self) -> &'static str {
+        match self {
+            Self::Pass => "PASS",
+            Self::Warning => "WARNING",
+            Self::Reject => "REJECT",
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct RunResult {
+    batch_id: Uuid,
+    status: Status,
+    measured_at: DateTime<Utc>,
+    points: Vec<GradedPoint>,
+}
+
+#[derive(Serialize)]
+struct UpdateNoteResponse {
+    id: Uuid,
+    corrective_note: String,
+}
+
+fn validate_clinical_date(day: NaiveDate) -> Result<(), ApiError> {
+    if !(MIN_CLINICAL_YEAR..=MAX_CLINICAL_YEAR).contains(&day.year()) {
+        return Err(ApiError::validation(
+            "Ngày nghiệp vụ IQC phải nằm trong khoảng năm 2000 đến 2100.",
+        ));
+    }
+    Ok(())
+}
+
+async fn begin<'a>(state: &'a AppState, ctx: &TenantContext) -> Result<TenantTx<'a>, ApiError> {
+    ensure_lab_read_access(ctx)?;
+    let mut tx = TenantTx::begin(&state.db, ctx).await?;
+    ensure_module_enabled(&mut tx, ctx, "MOD-003").await?;
+    Ok(tx)
+}
+
+fn require_manage(ctx: &TenantContext) -> Result<(), ApiError> {
+    require_write(ctx)?;
+    match ctx.role {
+        RoleCode::SuperAdmin | RoleCode::LabAdmin | RoleCode::Qa | RoleCode::TruongKhoa => Ok(()),
+        _ => Err(ApiError::forbidden()),
+    }
+}
+
+fn database_error(error: sqlx::Error) -> ApiError {
+    if let sqlx::Error::Database(db) = &error {
+        match db.code().as_deref() {
+            Some("P0001")
+                if db.message() == "Ky IQC da khoa"
+                    || db.message().starts_with("Khong duoc doi khoa") =>
+            {
+                return locked();
+            }
+            Some("42501") if db.message().starts_with("Diem IQC thuoc ky thang da khoa") => {
+                return locked();
+            }
+            Some("42501") if db.message().starts_with("Moc CLSI C24") => {
+                return ApiError::conflict("Mốc IQC đã có điểm sử dụng ngoài khoảng hiệu lực mới.");
+            }
+            Some("42501") => {
+                tracing::warn!(%error, "MOD-003 IQC database operation rejected (42501)");
+                return ApiError::forbidden();
+            }
+            Some("23505" | "40P01" | "40001") => {
+                tracing::warn!(%error, "MOD-003 IQC database conflict/serialization retry");
+                return ApiError::conflict("Dữ liệu IQC vừa thay đổi. Vui lòng tải lại.");
+            }
+            Some("23503" | "23514") => {
+                return ApiError::validation(
+                    "Dữ liệu IQC không hợp lệ theo ràng buộc toàn vẹn cơ sở dữ liệu.",
+                );
+            }
+            _ => {}
+        }
+    }
+    tracing::error!(%error, "MOD-003 IQC database operation failed");
+    ApiError::database_unavailable()
+}
+
+fn locked() -> ApiError {
+    ApiError::record_locked("Kỳ nội kiểm IQC đã chốt sổ.")
+}
+
+fn run_not_found() -> ApiError {
+    ApiError::not_found("Không tìm thấy điểm IQC.")
+}
+
+async fn lock_operations(tx: &mut TenantTx<'_>) -> Result<(), ApiError> {
+    sqlx::query("SELECT app.lock_iqc_operations($1)")
+        .bind(tx.tenant_id())
+        .execute(tx.tx_mut().as_mut())
+        .await
+        .map_err(database_error)?;
+    Ok(())
+}
+
+async fn audit(
+    tx: &mut TenantTx<'_>,
+    headers: &HeaderMap,
+    action: &str,
+    before_json: Option<Value>,
+    after_json: Value,
+) -> Result<(), ApiError> {
+    append_audit_log(
+        tx,
+        &AuditRecordInput {
+            module_code: "MOD-003".into(),
+            action: action.into(),
+            is_high_risk: false,
+            before_json,
+            after_json: Some(after_json),
+            reason: None,
+            ip_addr: extract_client_ip(headers),
+            created_at: Utc::now(),
+        },
+    )
+    .await?;
+    Ok(())
+}
+
+async fn record_run(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<TenantContext>,
+    headers: HeaderMap,
+    Json(req): Json<RecordRun>,
+) -> Result<(StatusCode, ApiResponse<RunResult>), ApiError> {
+    require_write(&ctx)?;
+    let now = Utc::now();
+    let measured_at = req.measured_at.unwrap_or(now);
+    let measured_at = DateTime::from_timestamp_micros(measured_at.timestamp_micros())
+        .filter(|t| *t <= now)
+        .ok_or_else(|| ApiError::validation("Thời điểm chạy IQC không hợp lệ hoặc ở tương lai."))?;
+    let day = (measured_at + Duration::hours(7)).date_naive();
+    validate_clinical_date(day)?;
+    let mut ids: Vec<_> = req.points.iter().map(|p| p.chain_id).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    if !(1..=3).contains(&ids.len()) || ids.len() != req.points.len() {
+        return Err(ApiError::validation(
+            "Mỗi lượt cần từ 1 đến 3 chuỗi IQC khác nhau.",
+        ));
+    }
+
+    let mut tx = begin(&state, &ctx).await?;
+    lock_operations(&mut tx).await?;
+    lock_chain_rows(&mut tx, &ids).await?;
+    lock_effective_limits(&mut tx, &ids, day).await?;
+    let chains = active_chains(&mut tx, day, None, None, None, Some(&ids)).await?;
+    validate_batch(&chains, ids.len())?;
+
+    let mut points = Vec::with_capacity(chains.len());
+    for chain in &chains {
+        let target = chain.target.as_ref().ok_or_else(|| {
+            ApiError::conflict("Chuỗi IQC chưa có mục tiêu hiệu lực tại ngày chạy.")
+        })?;
+        check_write_date(&mut tx, chain, measured_at).await?;
+        let input = req
+            .points
+            .iter()
+            .find(|p| p.chain_id == chain.id)
+            .ok_or_else(ApiError::internal)?;
+        points.push(grade(&mut tx, chain, target, measured_at, input).await?);
+    }
+    if req.across_level {
+        grade_across_levels(&mut points);
+    }
+
+    let result = RunResult {
+        batch_id: Uuid::new_v4(),
+        status: points
+            .iter()
+            .map(|p| p.status())
+            .max()
+            .unwrap_or(Status::Pass),
+        measured_at,
+        points,
+    };
+    for (chain, point) in chains.iter().zip(&result.points) {
+        save_point(&mut tx, chain, point, &result, &req.source).await?;
+    }
+    let policies: Vec<_> = chains
+        .iter()
+        .zip(&result.points)
+        .map(|(chain, point)| {
+            json!({
+                "chain_id": chain.id,
+                "enabled_rules": point.enabled_rules(),
+                "across_level_enabled": chain.across_level_enabled,
+                "reset_on_lot_change": chain.reset_on_lot_change,
+                "auto_sigma_mode": chain.auto_sigma_mode,
+            })
+        })
+        .collect();
+    let first = chains.first().ok_or_else(ApiError::internal)?;
+    audit(
+        &mut tx,
+        &headers,
+        "IQC_RECORD_RUN",
+        None,
+        json!({
+            "run": result, "source": req.source.code(),
+            "equipment_id": first.equipment_id, "test_id": first.test_id,
+            "across_level_requested": req.across_level,
+            "evaluation_policies": policies,
+        }),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, ApiResponse::ok(result)))
+}
+
+async fn lock_chain_rows(tx: &mut TenantTx<'_>, ids: &[Uuid]) -> Result<(), ApiError> {
+    sqlx::query(
+        "SELECT c.id FROM public.iqc_chains c
+         JOIN public.test_catalogs t ON (t.tenant_id, t.id) = (c.tenant_id, c.test_id)
+         JOIN public.equipment e ON (e.tenant_id, e.id) = (c.tenant_id, c.equipment_id)
+         JOIN public.qc_lots l ON (l.tenant_id, l.id) = (c.tenant_id, c.qc_lot_id)
+         WHERE c.tenant_id = $1 AND c.id = ANY($2)
+         ORDER BY c.id FOR UPDATE OF c FOR SHARE OF t, e, l",
+    )
+    .bind(tx.tenant_id())
+    .bind(ids)
+    .fetch_all(tx.tx_mut().as_mut())
+    .await
+    .map_err(database_error)?;
+    Ok(())
+}
+
+async fn lock_effective_limits(
+    tx: &mut TenantTx<'_>,
+    ids: &[Uuid],
+    day: NaiveDate,
+) -> Result<(), ApiError> {
+    sqlx::query(
+        "SELECT id FROM public.iqc_control_limits
+         WHERE tenant_id = $1 AND chain_id = ANY($2) AND effective_from <= $3
+           AND (effective_to IS NULL OR effective_to >= $3)
+         ORDER BY id FOR SHARE",
+    )
+    .bind(tx.tenant_id())
+    .bind(ids)
+    .bind(day)
+    .fetch_all(tx.tx_mut().as_mut())
+    .await
+    .map_err(database_error)?;
+    Ok(())
+}
+
+fn validate_batch(chains: &[Chain], count: usize) -> Result<(), ApiError> {
+    if chains.len() != count {
+        return Err(ApiError::not_found(
+            "Không tìm thấy chuỗi IQC đang hiệu lực cho ngày chạy.",
+        ));
+    }
+    let Some(first) = chains.first() else {
+        return Err(ApiError::validation(
+            "Mỗi lượt cần từ 1 đến 3 chuỗi IQC khác nhau.",
+        ));
+    };
+    let mut seen_levels = HashSet::with_capacity(chains.len());
+    if chains.iter().any(|c| {
+        c.equipment_id != first.equipment_id
+            || c.test_id != first.test_id
+            || c.method_name != first.method_name
+            || !seen_levels.insert(c.level_no)
+    }) {
+        return Err(ApiError::validation(
+            "Các điểm cùng lượt phải dùng cùng máy, xét nghiệm và phương pháp, với các mức khác nhau.",
+        ));
+    }
+    Ok(())
+}
+
+async fn check_write_date(
+    tx: &mut TenantTx<'_>,
+    chain: &Chain,
+    measured_at: DateTime<Utc>,
+) -> Result<(), ApiError> {
+    ensure_period_open(tx, chain.id, measured_at).await?;
+    // Chặn chen ngược thời gian làm sai lệch quyết định Westgard đã ban hành.
+    // Khi `reset_on_lot_change = true`, cho phép chạy song song hai lô (EP26-A crossover)
+    // miễn không chen trước chuỗi nối tiếp (`reset_on_lot_change = false`) cùng luồng.
+    let out_of_order: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+            SELECT 1 FROM public.iqc_runs r
+            JOIN public.iqc_chains c ON (c.tenant_id, c.id) = (r.tenant_id, r.chain_id)
+            LEFT JOIN public.iqc_westgard_configs w
+              ON (w.tenant_id, w.chain_id) = (r.tenant_id, r.chain_id)
+            WHERE r.tenant_id = $1 AND r.equipment_id = $2 AND r.test_id = $3
+              AND r.level_no = $4 AND c.method_name IS NOT DISTINCT FROM $5
+              AND r.measured_at >= $6
+              AND (NOT $8 OR r.chain_id = $7 OR NOT coalesce(w.reset_on_lot_change, true))
+        )",
+    )
+    .bind(tx.tenant_id())
+    .bind(chain.equipment_id)
+    .bind(chain.test_id)
+    .bind(chain.level_no)
+    .bind(&chain.method_name)
+    .bind(measured_at)
+    .bind(chain.id)
+    .bind(chain.reset_on_lot_change)
+    .fetch_one(tx.tx_mut().as_mut())
+    .await
+    .map_err(database_error)?;
+    if out_of_order {
+        return Err(ApiError::conflict(
+            "Đã có điểm IQC cùng mức ở thời điểm này hoặc sau đó.",
+        ));
+    }
+    Ok(())
+}
+
+async fn ensure_period_open(
+    tx: &mut TenantTx<'_>,
+    chain_id: Uuid,
+    measured_at: DateTime<Utc>,
+) -> Result<(), ApiError> {
+    let is_locked: bool = sqlx::query_scalar("SELECT app.iqc_period_is_locked($1, $2, $3)")
+        .bind(tx.tenant_id())
+        .bind(chain_id)
+        .bind(measured_at)
+        .fetch_one(tx.tx_mut().as_mut())
+        .await
+        .map_err(database_error)?;
+    if is_locked {
+        return Err(locked());
+    }
+    Ok(())
+}
+
+async fn save_point(
+    tx: &mut TenantTx<'_>,
+    chain: &Chain,
+    point: &GradedPoint,
+    result: &RunResult,
+    source: &Source,
+) -> Result<(), ApiError> {
+    let tenant_id = tx.tenant_id();
+    let actor_id = tx.user_id();
+    let mut rules: Vec<_> = point
+        .violations
+        .iter()
+        .map(|v| v.rule_code)
+        .filter(|&code| code != "STEP_TARGET")
+        .collect();
+    rules.sort_unstable();
+    rules.dedup();
+    sqlx::query(
+        "INSERT INTO public.iqc_runs (
+          id, tenant_id, batch_id, equipment_id, test_id, qc_lot_id, chain_id, control_limit_id,
+          level_no, value, qual_value, z_score, westgard_rules, status, source, measured_at, actor_id
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)",
+    )
+    .bind(point.id)
+    .bind(tenant_id)
+    .bind(result.batch_id)
+    .bind(chain.equipment_id)
+    .bind(chain.test_id)
+    .bind(chain.qc_lot_id)
+    .bind(chain.id)
+    .bind(point.target.id)
+    .bind(chain.level_no)
+    .bind(point.value)
+    .bind(&point.qual_value)
+    .bind(point.z_score)
+    .bind(rules)
+    .bind(point.status().code())
+    .bind(source.code())
+    .bind(result.measured_at)
+    .bind(actor_id)
+    .execute(tx.tx_mut().as_mut())
+    .await
+    .map_err(database_error)?;
+
+    for violation in &point.violations {
+        sqlx::query(
+            "INSERT INTO public.iqc_violations
+              (id, tenant_id, run_id, chain_id, rule_code, severity, scope)
+             VALUES ($1,$2,$3,$4,$5,$6,$7)",
+        )
+        .bind(violation.id)
+        .bind(tenant_id)
+        .bind(point.id)
+        .bind(chain.id)
+        .bind(violation.rule_code)
+        .bind(violation.severity.code())
+        .bind(violation.scope)
+        .execute(tx.tx_mut().as_mut())
+        .await
+        .map_err(database_error)?;
+    }
+    Ok(())
+}
+
+async fn create_step_target(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<TenantContext>,
+    Path(chain_id): Path<Uuid>,
+    headers: HeaderMap,
+    Json(req): Json<CreateStepTarget>,
+) -> Result<(StatusCode, ApiResponse<Target>), ApiError> {
+    require_manage(&ctx)?;
+    validate_clinical_date(req.effective_from)?;
+    if let Some(end) = req.effective_to {
+        validate_clinical_date(end)?;
+        if end < req.effective_from {
+            return Err(ApiError::validation(
+                "Khoảng hiệu lực của mục tiêu không hợp lệ.",
+            ));
+        }
+    }
+
+    let step_target: StepTarget = req.target.into();
+    let mut tx = begin(&state, &ctx).await?;
+    lock_operations(&mut tx).await?;
+    lock_chain_rows(&mut tx, &[chain_id]).await?;
+    let tenant = tx.tenant_id();
+    let data_type: String = sqlx::query_scalar(
+        "SELECT t.data_type FROM public.iqc_chains c
+         JOIN public.test_catalogs t ON (t.tenant_id, t.id) = (c.tenant_id, c.test_id)
+         WHERE c.tenant_id = $1 AND c.id = $2 AND NOT c.is_deleted",
+    )
+    .bind(tenant)
+    .bind(chain_id)
+    .fetch_optional(tx.tx_mut().as_mut())
+    .await
+    .map_err(database_error)?
+    .ok_or_else(|| ApiError::not_found("Không tìm thấy chuỗi IQC."))?;
+    step_target.validate(&data_type)?;
+
+    let superseded: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM public.iqc_control_limits
+         WHERE tenant_id = $1 AND chain_id = $2 AND effective_from < $3
+           AND effective_to IS NULL AND step_target IS NOT NULL
+         ORDER BY effective_from DESC LIMIT 1 FOR UPDATE",
+    )
+    .bind(tenant)
+    .bind(chain_id)
+    .bind(req.effective_from)
+    .fetch_optional(tx.tx_mut().as_mut())
+    .await
+    .map_err(database_error)?;
+    let overlaps: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+           SELECT 1 FROM public.iqc_control_limits
+           WHERE tenant_id = $1 AND chain_id = $2
+             AND daterange(effective_from, effective_to, '[]') && daterange($3, $4, '[]')
+             AND id IS DISTINCT FROM $5
+         )",
+    )
+    .bind(tenant)
+    .bind(chain_id)
+    .bind(req.effective_from)
+    .bind(req.effective_to)
+    .bind(superseded)
+    .fetch_one(tx.tx_mut().as_mut())
+    .await
+    .map_err(database_error)?;
+    if overlaps {
+        return Err(ApiError::conflict(
+            "Khoảng hiệu lực chồng lấn mục tiêu IQC đã có.",
+        ));
+    }
+    let target = Target {
+        id: Uuid::new_v4(),
+        effective_from: req.effective_from,
+        effective_to: req.effective_to,
+        target_mean: None,
+        target_sd: None,
+        tea_percent: None,
+        step_target: Some(step_target),
+    };
+    sqlx::query(
+        "INSERT INTO public.iqc_control_limits
+         (id, tenant_id, chain_id, effective_from, effective_to, step_target, created_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)",
+    )
+    .bind(target.id)
+    .bind(tenant)
+    .bind(chain_id)
+    .bind(target.effective_from)
+    .bind(target.effective_to)
+    .bind(DbJson(&target.step_target))
+    .bind(ctx.user_id)
+    .execute(tx.tx_mut().as_mut())
+    .await
+    .map_err(database_error)?;
+    if let Some(prior_id) = superseded {
+        sqlx::query(
+            "UPDATE public.iqc_control_limits
+             SET effective_to = $3::date - 1, superseded_by_id = $4, updated_at = now()
+             WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(tenant)
+        .bind(prior_id)
+        .bind(target.effective_from)
+        .bind(target.id)
+        .execute(tx.tx_mut().as_mut())
+        .await
+        .map_err(database_error)?;
+    }
+    audit(
+        &mut tx,
+        &headers,
+        "IQC_CREATE_STEP_TARGET",
+        superseded.map(|id| json!({ "id": id, "effective_to": null })),
+        json!({
+            "chain_id": chain_id, "target": target, "superseded_id": superseded,
+        }),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, ApiResponse::ok(target)))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CorrectiveNote {
+    corrective_note: String,
+}
+
+async fn update_note(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<TenantContext>,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+    Json(req): Json<CorrectiveNote>,
+) -> Result<ApiResponse<UpdateNoteResponse>, ApiError> {
+    require_manage(&ctx)?;
+    let note = req.corrective_note.trim();
+    if note.is_empty() || note.chars().count() > MAX_NOTE_CHARS {
+        return Err(ApiError::validation(
+            "Ghi chú xử lý phải có từ 1 đến 1000 ký tự.",
+        ));
+    }
+    if note
+        .chars()
+        .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+    {
+        return Err(ApiError::validation(
+            "Ghi chú xử lý chứa ký tự điều khiển không hợp lệ.",
+        ));
+    }
+    ensure_capa_zero_pii_text(note)?;
+    let mut tx = begin(&state, &ctx).await?;
+    lock_operations(&mut tx).await?;
+    let tenant = tx.tenant_id();
+    let (chain_id, measured_at, month_locked_at, current): (
+        Uuid,
+        DateTime<Utc>,
+        Option<DateTime<Utc>>,
+        Option<String>,
+    ) = sqlx::query_as(
+        "SELECT chain_id, measured_at, month_locked_at, corrective_note
+         FROM public.iqc_runs WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+    )
+    .bind(tenant)
+    .bind(id)
+    .fetch_optional(tx.tx_mut().as_mut())
+    .await
+    .map_err(database_error)?
+    .ok_or_else(run_not_found)?;
+    if month_locked_at.is_some() {
+        return Err(locked());
+    }
+    ensure_period_open(&mut tx, chain_id, measured_at).await?;
+    sqlx::query(
+        "UPDATE public.iqc_runs SET corrective_note = $3, updated_at = now()
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tenant)
+    .bind(id)
+    .bind(note)
+    .execute(tx.tx_mut().as_mut())
+    .await
+    .map_err(database_error)?;
+    let response = UpdateNoteResponse {
+        id,
+        corrective_note: note.to_owned(),
+    };
+    audit(
+        &mut tx,
+        &headers,
+        "IQC_UPDATE_NOTE",
+        Some(json!({
+            "id": id, "corrective_note": current,
+        })),
+        json!({
+            "id": response.id, "corrective_note": response.corrective_note,
+        }),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(ApiResponse::ok(response))
+}
+
+#[derive(Serialize)]
+struct CapaLink {
+    id: Uuid,
+    ticket_code: String,
+    iqc_batch_id: Uuid,
+}
+
+type ViolationFindingRow = (
+    Uuid,
+    Uuid,
+    Option<Uuid>,
+    String,
+    String,
+    Uuid,
+    i16,
+    Uuid,
+    DateTime<Utc>,
+    Option<DateTime<Utc>>,
+);
+
+async fn capa_from_point(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<TenantContext>,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+) -> Result<(StatusCode, ApiResponse<CapaLink>), ApiError> {
+    create_capa(&state, &ctx, &headers, id, false).await
+}
+
+async fn capa_from_violation(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<TenantContext>,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+) -> Result<(StatusCode, ApiResponse<CapaLink>), ApiError> {
+    create_capa(&state, &ctx, &headers, id, true).await
+}
+
+async fn create_capa(
+    state: &AppState,
+    ctx: &TenantContext,
+    headers: &HeaderMap,
+    id: Uuid,
+    by_violation: bool,
+) -> Result<(StatusCode, ApiResponse<CapaLink>), ApiError> {
+    require_write(ctx)?;
+    let mut tx = begin(state, ctx).await?;
+    ensure_capa_enabled(&mut tx, ctx).await?;
+    lock_operations(&mut tx).await?;
+    let tenant = tx.tenant_id();
+
+    let run_id = if by_violation {
+        sqlx::query_scalar(
+            "SELECT run_id FROM public.iqc_violations WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(tenant)
+        .bind(id)
+        .fetch_optional(tx.tx_mut().as_mut())
+        .await
+        .map_err(database_error)?
+        .ok_or_else(|| ApiError::not_found("Không tìm thấy vi phạm IQC."))?
+    } else {
+        id
+    };
+
+    let (batch, equipment, measured, department): (Option<Uuid>, Uuid, DateTime<Utc>, String) =
+        sqlx::query_as(
+            "SELECT r.batch_id, r.equipment_id, r.measured_at, t.department
+             FROM public.iqc_runs r
+             JOIN public.test_catalogs t ON (t.tenant_id, t.id) = (r.tenant_id, r.test_id)
+             WHERE r.tenant_id = $1 AND r.id = $2",
+        )
+        .bind(tenant)
+        .bind(run_id)
+        .fetch_optional(tx.tx_mut().as_mut())
+        .await
+        .map_err(database_error)?
+        .ok_or_else(run_not_found)?;
+    let batch_id = batch.unwrap_or(run_id);
+
+    let findings: Vec<ViolationFindingRow> = if let Some(group_id) = batch {
+        sqlx::query_as(
+            "SELECT v.id, v.run_id, v.capa_ticket_id, v.rule_code, v.severity,
+                    r.qc_lot_id, r.level_no, r.chain_id, r.measured_at, r.month_locked_at
+             FROM public.iqc_violations v
+             JOIN public.iqc_runs r ON (r.tenant_id, r.id) = (v.tenant_id, v.run_id)
+             WHERE r.tenant_id = $1 AND r.batch_id = $2
+             ORDER BY (v.severity = 'REJECT') DESC, r.level_no ASC, r.id ASC, v.id ASC",
+        )
+        .bind(tenant)
+        .bind(group_id)
+        .fetch_all(tx.tx_mut().as_mut())
+        .await
+        .map_err(database_error)?
+    } else {
+        sqlx::query_as(
+            "SELECT v.id, v.run_id, v.capa_ticket_id, v.rule_code, v.severity,
+                    r.qc_lot_id, r.level_no, r.chain_id, r.measured_at, r.month_locked_at
+             FROM public.iqc_violations v
+             JOIN public.iqc_runs r ON (r.tenant_id, r.id) = (v.tenant_id, v.run_id)
+             WHERE v.tenant_id = $1 AND v.run_id = $2
+             ORDER BY (v.severity = 'REJECT') DESC, v.id ASC",
+        )
+        .bind(tenant)
+        .bind(run_id)
+        .fetch_all(tx.tx_mut().as_mut())
+        .await
+        .map_err(database_error)?
+    };
+    if findings.is_empty() {
+        return Err(ApiError::conflict(
+            "Lượt chạy này chưa có vi phạm IQC để chuyển SKPH.",
+        ));
+    }
+
+    let existing_ticket: Option<(Uuid, String)> =
+        if let Some(existing_id) = findings.iter().find_map(|entry| entry.2) {
+            let ticket_code: String = sqlx::query_scalar(
+                "SELECT ticket_code FROM public.capa_tickets WHERE tenant_id = $1 AND id = $2",
+            )
+            .bind(tenant)
+            .bind(existing_id)
+            .fetch_one(tx.tx_mut().as_mut())
+            .await
+            .map_err(database_error)?;
+            Some((existing_id, ticket_code))
+        } else {
+            sqlx::query_as(
+                "SELECT id, ticket_code FROM public.capa_tickets
+                 WHERE tenant_id = $1 AND source_type = 'IQC'
+                   AND part_a_json->>'iqc_batch_id' = $2
+                 LIMIT 1",
+            )
+            .bind(tenant)
+            .bind(batch_id.to_string())
+            .fetch_optional(tx.tx_mut().as_mut())
+            .await
+            .map_err(database_error)?
+        };
+
+    if let Some((existing_id, ticket_code)) = existing_ticket {
+        let unlinked_ids: Vec<Uuid> = findings
+            .iter()
+            .filter(|entry| entry.2.is_none())
+            .map(|entry| entry.0)
+            .collect();
+        if !unlinked_ids.is_empty() {
+            ensure_findings_period_open(&mut tx, &findings, true).await?;
+            sqlx::query(
+                "UPDATE public.iqc_violations SET capa_ticket_id = $3, updated_at = now()
+                 WHERE tenant_id = $1 AND id = ANY($2) AND capa_ticket_id IS NULL",
+            )
+            .bind(tenant)
+            .bind(&unlinked_ids)
+            .bind(existing_id)
+            .execute(tx.tx_mut().as_mut())
+            .await
+            .map_err(database_error)?;
+        }
+        tx.commit().await?;
+        return Ok((
+            StatusCode::OK,
+            ApiResponse::ok(CapaLink {
+                id: existing_id,
+                ticket_code,
+                iqc_batch_id: batch_id,
+            }),
+        ));
+    }
+
+    ensure_findings_period_open(&mut tx, &findings, false).await?;
+
+    let ticket_code = next_ticket_code(&mut tx, tenant).await?;
+    let ticket = Uuid::new_v4();
+    let violation_ids: Vec<Uuid> = findings.iter().map(|entry| entry.0).collect();
+    let mut violating_run_ids: Vec<Uuid> = Vec::new();
+    let mut violating_lot_ids: Vec<Uuid> = Vec::new();
+    for entry in &findings {
+        if !violating_run_ids.contains(&entry.1) {
+            violating_run_ids.push(entry.1);
+        }
+        if !violating_lot_ids.contains(&entry.5) {
+            violating_lot_ids.push(entry.5);
+        }
+    }
+    let primary = findings.first().ok_or_else(ApiError::internal)?;
+    let mut rule_codes: Vec<_> = findings.iter().map(|entry| &entry.3).collect();
+    rule_codes.sort_unstable();
+    rule_codes.dedup();
+    let risk = if findings.iter().any(|entry| entry.4 == "REJECT") {
+        "HIGH"
+    } else {
+        "MEDIUM"
+    };
+    let part_a = json!({
+        "title": "Vi phạm nội kiểm IQC",
+        "description": format!(
+            "Lượt chạy IQC ghi nhận vi phạm {}.",
+            rule_codes.into_iter().map(String::as_str).collect::<Vec<_>>().join(", ")
+        ),
+        "department": department,
+        "sub_source": "ANALYTICAL",
+        "equipment_id": equipment,
+        "qc_lot_id": primary.5,
+        "qc_lot_ids": violating_lot_ids,
+        "occurred_at": measured,
+        "iqc_batch_id": batch_id,
+        "iqc_run_id": primary.1,
+        "iqc_run_ids": violating_run_ids,
+        "iqc_violation_ids": violation_ids,
+    });
+    ensure_capa_zero_pii_json(&part_a)?;
+    sqlx::query(
+        "INSERT INTO public.capa_tickets
+          (id, tenant_id, ticket_code, source_type, source_ref_id, risk_level, part_a_json, created_by)
+         VALUES ($1,$2,$3,'IQC',$4,$5,$6,$7)",
+    )
+    .bind(ticket)
+    .bind(tenant)
+    .bind(&ticket_code)
+    .bind(batch_id)
+    .bind(risk)
+    .bind(&part_a)
+    .bind(ctx.user_id)
+    .execute(tx.tx_mut().as_mut())
+    .await
+    .map_err(database_error)?;
+    sqlx::query(
+        "UPDATE public.iqc_violations SET capa_ticket_id = $3, updated_at = now()
+         WHERE tenant_id = $1 AND id = ANY($2)",
+    )
+    .bind(tenant)
+    .bind(&violation_ids)
+    .bind(ticket)
+    .execute(tx.tx_mut().as_mut())
+    .await
+    .map_err(database_error)?;
+    audit(
+        &mut tx,
+        headers,
+        "IQC_CREATE_CAPA",
+        None,
+        json!({
+            "ticket_id": ticket, "ticket_code": ticket_code, "risk_level": risk, "part_a": part_a,
+        }),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok((
+        StatusCode::CREATED,
+        ApiResponse::ok(CapaLink {
+            id: ticket,
+            ticket_code,
+            iqc_batch_id: batch_id,
+        }),
+    ))
+}
+
+async fn ensure_findings_period_open(
+    tx: &mut TenantTx<'_>,
+    findings: &[ViolationFindingRow],
+    only_unlinked: bool,
+) -> Result<(), ApiError> {
+    let mut checked_chains = HashSet::new();
+    for entry in findings {
+        if only_unlinked && entry.2.is_some() {
+            continue;
+        }
+        if entry.9.is_some() {
+            return Err(locked());
+        }
+        if checked_chains.insert((entry.7, entry.8)) {
+            ensure_period_open(tx, entry.7, entry.8).await?;
+        }
+    }
+    Ok(())
+}

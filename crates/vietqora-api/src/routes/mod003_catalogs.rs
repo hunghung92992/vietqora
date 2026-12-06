@@ -23,9 +23,7 @@ use uuid::Uuid;
 
 use vietqora_calc_engine::iqc::{bias, descriptive, limits};
 use vietqora_db::{TenantTx, append_audit_log};
-use vietqora_domain::{
-    ApiError, ApiResponse, AuditRecordInput, TenantContext, WestgardRule,
-};
+use vietqora_domain::{ApiError, ApiResponse, AuditRecordInput, TenantContext, WestgardRule};
 
 use crate::auth::require_write;
 use crate::routes::auth::extract_client_ip;
@@ -791,8 +789,7 @@ async fn create_test_catalog(
         Some(tea_source),
         Some(decimal_places),
     )?;
-    let semi_quant_scale_json =
-        validate_semi_quant_scale(&data_type, req.semi_quant_scale_json)?;
+    let semi_quant_scale_json = validate_semi_quant_scale(&data_type, req.semi_quant_scale_json)?;
 
     let mut tx = TenantTx::begin(&state.db, &ctx).await?;
     ensure_catalogs_enabled(&mut tx, &ctx).await?;
@@ -865,6 +862,7 @@ async fn update_test_catalog(
     let mut tx = TenantTx::begin(&state.db, &ctx).await?;
     ensure_catalogs_enabled(&mut tx, &ctx).await?;
     let tenant_id = tx.tenant_id();
+    lock_iqc_ops(&mut tx, tenant_id).await?;
 
     let existing: TestRow = sqlx::query_as(
         r#"
@@ -898,6 +896,36 @@ async fn update_test_catalog(
         Some(v) => normalize_data_type(&v)?,
         None => existing.data_type.clone(),
     };
+    if new_data_type != existing.data_type {
+        let has_iqc_history: bool = sqlx::query_scalar(
+            r#"
+            SELECT EXISTS (
+                SELECT 1
+                FROM public.iqc_control_limits l
+                JOIN public.iqc_chains c
+                  ON c.tenant_id = l.tenant_id AND c.id = l.chain_id
+                WHERE c.tenant_id = $1 AND c.test_id = $2
+            ) OR EXISTS (
+                SELECT 1
+                FROM public.iqc_runs r
+                WHERE r.tenant_id = $1 AND r.test_id = $2
+            )
+            "#,
+        )
+        .bind(tenant_id)
+        .bind(test_id)
+        .fetch_one(tx.tx_mut().as_mut())
+        .await
+        .map_err(|err| {
+            tracing::error!(error = %err, %tenant_id, %test_id, "update_test_catalog: lỗi kiểm tra lịch sử IQC");
+            ApiError::database_unavailable()
+        })?;
+        if has_iqc_history {
+            return Err(ApiError::conflict(
+                "Không thể đổi kiểu dữ liệu xét nghiệm khi đã có mốc mục tiêu hoặc điểm nội kiểm IQC.",
+            ));
+        }
+    }
     let new_unit = match req.unit {
         Some(Some(u)) => normalize_opt_text(Some(u), 32, "Đơn vị đo")?,
         Some(None) => None,
@@ -1221,6 +1249,7 @@ async fn update_qc_lot(
     let mut tx = TenantTx::begin(&state.db, &ctx).await?;
     ensure_catalogs_enabled(&mut tx, &ctx).await?;
     let tenant_id = tx.tenant_id();
+    lock_iqc_ops(&mut tx, tenant_id).await?;
 
     let existing = fetch_qc_lot_for_update(&mut tx, tenant_id, lot_id).await?;
 
@@ -1241,7 +1270,9 @@ async fn update_qc_lot(
         Some(v) => normalize_qc_level(&v)?,
         None => existing.level.clone(),
     };
-    let new_closed_exp = req.closed_expiry_date.unwrap_or(existing.closed_expiry_date);
+    let new_closed_exp = req
+        .closed_expiry_date
+        .unwrap_or(existing.closed_expiry_date);
     let new_open_date = match req.open_date {
         Some(v) => v,
         None => existing.open_date,
@@ -1425,7 +1456,16 @@ async fn clone_qc_lot(
     let today = vietnam_today();
 
     if req.copy_chains {
-        type SourceChainRow = (Uuid, Uuid, Uuid, i16, Option<String>, String, String, String);
+        type SourceChainRow = (
+            Uuid,
+            Uuid,
+            Uuid,
+            i16,
+            Option<String>,
+            String,
+            String,
+            String,
+        );
         let source_chains: Vec<SourceChainRow> = sqlx::query_as(
             r#"
             SELECT c.id, c.equipment_id, c.test_id, c.level_no, c.method_name,
@@ -1472,8 +1512,16 @@ async fn clone_qc_lot(
             }
         }
 
-        for (src_chain_id, eq_id, test_id, level_no, method_name, test_code, test_name, _data_type) in
-            source_chains
+        for (
+            src_chain_id,
+            eq_id,
+            test_id,
+            level_no,
+            method_name,
+            test_code,
+            test_name,
+            _data_type,
+        ) in source_chains
         {
             let new_chain_id: Uuid = sqlx::query_scalar(
                 r#"
@@ -1544,6 +1592,7 @@ async fn clone_qc_lot(
                     SELECT target_mean
                     FROM public.iqc_control_limits
                     WHERE tenant_id = $1 AND chain_id = $2 AND superseded_by_id IS NULL
+                      AND target_mean IS NOT NULL
                     ORDER BY (effective_to IS NULL) DESC, effective_from DESC, created_at DESC
                     LIMIT 1
                     "#,
@@ -1593,9 +1642,7 @@ async fn clone_qc_lot(
                     (Some(nm), Some(om)) => match bias::bias(nm, Some(om)) {
                         Ok(b) => (
                             b.bias_abs.is_finite().then(|| round_n(b.bias_abs, 4)),
-                            b.bias_pct
-                                .filter(|p| p.is_finite())
-                                .map(|p| round_n(p, 2)),
+                            b.bias_pct.filter(|p| p.is_finite()).map(|p| round_n(p, 2)),
                         ),
                         Err(_) => (None, None),
                     },
@@ -1682,7 +1729,10 @@ async fn clone_qc_lot(
                 "cloned_westgard_count": cloned_westgard_count,
                 "ep26a_calculated_chains": ep26a_summaries.len(),
             })),
-            reason: Some(format!("Clone Lô QC {} sang {}", source.lot_number, new_lot_number)),
+            reason: Some(format!(
+                "Clone Lô QC {} sang {}",
+                source.lot_number, new_lot_number
+            )),
             ip_addr: extract_client_ip(&headers),
             created_at: Utc::now(),
         },
@@ -1787,6 +1837,7 @@ async fn list_iqc_chains(
                    ) AS in_use_runs_count
             FROM public.iqc_control_limits l
             WHERE l.tenant_id = $1 AND l.chain_id = ANY($2) AND l.superseded_by_id IS NULL
+              AND l.target_mean IS NOT NULL
             ORDER BY l.chain_id, (l.effective_to IS NULL) DESC, l.effective_from DESC, l.created_at DESC
             "#,
         )
@@ -1858,10 +1909,11 @@ async fn list_iqc_chains(
         .into_iter()
         .map(|r| {
             let active_limit = active_limits_map.remove(&r.id);
-            let (wg_cnt, across, auto_sigma) = wg_map
-                .get(&r.id)
-                .copied()
-                .unwrap_or((WestgardRule::MVP_6.len(), true, false));
+            let (wg_cnt, across, auto_sigma) =
+                wg_map
+                    .get(&r.id)
+                    .copied()
+                    .unwrap_or((WestgardRule::ALL.len(), true, false));
             build_chain_dto(r, active_limit, wg_cnt, across, auto_sigma)
         })
         .collect();
@@ -1895,7 +1947,9 @@ async fn create_iqc_chain(
         ApiError::database_unavailable()
     })?;
     if !eq_ok {
-        return Err(ApiError::not_found("Không tìm thấy thiết bị trong phòng xét nghiệm."));
+        return Err(ApiError::not_found(
+            "Không tìm thấy thiết bị trong phòng xét nghiệm.",
+        ));
     }
 
     let test_ok: bool = sqlx::query_scalar(
@@ -1910,7 +1964,9 @@ async fn create_iqc_chain(
         ApiError::database_unavailable()
     })?;
     if !test_ok {
-        return Err(ApiError::not_found("Không tìm thấy xét nghiệm trong danh mục."));
+        return Err(ApiError::not_found(
+            "Không tìm thấy xét nghiệm trong danh mục.",
+        ));
     }
 
     let lot_level_opt: Option<String> = sqlx::query_scalar(
@@ -1925,7 +1981,9 @@ async fn create_iqc_chain(
         ApiError::database_unavailable()
     })?;
     let Some(lot_level) = lot_level_opt else {
-        return Err(ApiError::not_found("Không tìm thấy lô QC trong phòng xét nghiệm."));
+        return Err(ApiError::not_found(
+            "Không tìm thấy lô QC trong phòng xét nghiệm.",
+        ));
     };
 
     let inferred_level: i16 = match lot_level.as_str() {
@@ -1988,8 +2046,8 @@ async fn create_iqc_chain(
     .await
     .map_err(map_catalog_write_err)?;
 
-    // Khởi tạo cấu hình Westgard mặc định (6 quy tắc chuẩn MVP)
-    let default_rules = encode_westgard_rules(&WestgardRule::MVP_6);
+    // Khởi tạo cấu hình Westgard mặc định (12 quy tắc chuẩn + 7T)
+    let default_rules = encode_westgard_rules(&WestgardRule::ALL);
     sqlx::query(
         r#"
         INSERT INTO public.iqc_westgard_configs (
@@ -2037,7 +2095,7 @@ async fn create_iqc_chain(
         ApiResponse::ok(build_chain_dto(
             row,
             None,
-            WestgardRule::MVP_6.len(),
+            WestgardRule::ALL.len(),
             true,
             false,
         )),
@@ -2056,6 +2114,7 @@ async fn update_iqc_chain(
     let mut tx = TenantTx::begin(&state.db, &ctx).await?;
     ensure_catalogs_enabled(&mut tx, &ctx).await?;
     let tenant_id = tx.tenant_id();
+    lock_iqc_ops(&mut tx, tenant_id).await?;
 
     let existing = fetch_chain_joined_for_update(&mut tx, tenant_id, chain_id).await?;
 
@@ -2069,6 +2128,25 @@ async fn update_iqc_chain(
         None => existing.method_name.clone(),
     };
     let new_active = req.is_active.unwrap_or(existing.is_active);
+
+    if new_level != existing.level_no {
+        let has_runs: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM public.iqc_runs WHERE tenant_id = $1 AND chain_id = $2)",
+        )
+        .bind(tenant_id)
+        .bind(chain_id)
+        .fetch_one(tx.tx_mut().as_mut())
+        .await
+        .map_err(|err| {
+            tracing::error!(error = %err, %tenant_id, %chain_id, "update_iqc_chain: lỗi kiểm tra điểm IQC");
+            ApiError::database_unavailable()
+        })?;
+        if has_runs {
+            return Err(ApiError::conflict(
+                "Không thể đổi mức QC của chuỗi đã có điểm nội kiểm IQC.",
+            ));
+        }
+    }
 
     if new_level != existing.level_no {
         let dup: bool = sqlx::query_scalar(
@@ -2137,6 +2215,7 @@ async fn update_iqc_chain(
                ) AS in_use_runs_count
         FROM public.iqc_control_limits l
         WHERE l.tenant_id = $1 AND l.chain_id = $2 AND l.superseded_by_id IS NULL
+          AND l.target_mean IS NOT NULL
         ORDER BY (l.effective_to IS NULL) DESC, l.effective_from DESC, l.created_at DESC
         LIMIT 1
         "#,
@@ -2196,7 +2275,7 @@ async fn update_iqc_chain(
 
     let (wg_count, across_level, auto_sigma) = wg_row
         .map(|(rj, across, auto_s)| (extract_westgard_rules(&rj).len(), across, auto_s))
-        .unwrap_or((WestgardRule::MVP_6.len(), true, false));
+        .unwrap_or((WestgardRule::ALL.len(), true, false));
 
     append_audit_log(
         &mut tx,
@@ -2262,7 +2341,7 @@ async fn list_control_limits(
                    WHERE r.tenant_id = l.tenant_id AND r.control_limit_id = l.id
                ) AS in_use_runs_count
         FROM public.iqc_control_limits l
-        WHERE l.tenant_id = $1 AND l.chain_id = $2
+        WHERE l.tenant_id = $1 AND l.chain_id = $2 AND l.target_mean IS NOT NULL
         ORDER BY l.effective_from DESC, l.created_at DESC
         LIMIT 200
         "#,
@@ -2284,6 +2363,7 @@ async fn list_control_limits(
         WHERE tenant_id = $1
           AND chain_id = $2
           AND value IS NOT NULL
+          AND qual_value IS NULL
           AND NOT is_excluded
           AND status = 'PASS'
         ORDER BY measured_at DESC
@@ -2331,10 +2411,14 @@ async fn create_control_limit(
     require_write(&ctx)?;
 
     if !req.target_mean.is_finite() {
-        return Err(ApiError::validation("Giá trị Mean mục tiêu phải là số thực hữu hạn."));
+        return Err(ApiError::validation(
+            "Giá trị Mean mục tiêu phải là số thực hữu hạn.",
+        ));
     }
     if !req.target_sd.is_finite() || req.target_sd <= 0.0 {
-        return Err(ApiError::validation("Độ lệch chuẩn SD mục tiêu phải lớn hơn 0."));
+        return Err(ApiError::validation(
+            "Độ lệch chuẩn SD mục tiêu phải lớn hơn 0.",
+        ));
     }
     if let Some(to_date) = req.effective_to
         && to_date < req.effective_from
@@ -2358,6 +2442,7 @@ async fn create_control_limit(
     let mut tx = TenantTx::begin(&state.db, &ctx).await?;
     ensure_catalogs_enabled(&mut tx, &ctx).await?;
     let tenant_id = tx.tenant_id();
+    lock_iqc_ops(&mut tx, tenant_id).await?;
 
     // Khóa chuỗi cha FOR UPDATE và kiểm tra kiểu định lượng QUANT
     let chain_data_type: Option<String> = sqlx::query_scalar(
@@ -2420,6 +2505,7 @@ async fn create_control_limit(
           AND chain_id = $2
           AND effective_to IS NULL
           AND superseded_by_id IS NULL
+          AND target_mean IS NOT NULL
         ORDER BY effective_from DESC
         LIMIT 1
         FOR UPDATE
@@ -2600,6 +2686,7 @@ async fn update_control_limit(
     let mut tx = TenantTx::begin(&state.db, &ctx).await?;
     ensure_catalogs_enabled(&mut tx, &ctx).await?;
     let tenant_id = tx.tenant_id();
+    lock_iqc_ops(&mut tx, tenant_id).await?;
 
     // Khóa chuỗi cha trước để tuần tự hóa với POST tạo mốc mới
     let chain_exists: Option<Uuid> = sqlx::query_scalar(
@@ -2638,7 +2725,7 @@ async fn update_control_limit(
                l.target_mean, l.target_sd, l.source_type, l.superseded_by_id,
                l.created_by, l.created_at, l.updated_at
         FROM public.iqc_control_limits l
-        WHERE l.tenant_id = $1 AND l.chain_id = $2 AND l.id = $3
+        WHERE l.tenant_id = $1 AND l.chain_id = $2 AND l.id = $3 AND l.target_mean IS NOT NULL
         FOR UPDATE OF l
         "#,
     )
@@ -2710,7 +2797,9 @@ async fn update_control_limit(
         return Err(ApiError::validation("Giá trị Mean mục tiêu không hợp lệ."));
     }
     if !new_sd.is_finite() || new_sd <= 0.0 || new_sd > 1e12 {
-        return Err(ApiError::validation("Độ lệch chuẩn SD mục tiêu phải lớn hơn 0."));
+        return Err(ApiError::validation(
+            "Độ lệch chuẩn SD mục tiêu phải lớn hơn 0.",
+        ));
     }
     if let Some(to_dt) = new_to
         && to_dt < new_from
@@ -2881,7 +2970,7 @@ async fn get_westgard_config(
         None => WestgardConfigDto {
             id: None,
             chain_id,
-            enabled_rules: WestgardRule::MVP_6.to_vec(),
+            enabled_rules: WestgardRule::ALL.to_vec(),
             across_level_enabled: true,
             reset_on_lot_change: true,
             auto_sigma_mode: false,
@@ -3229,7 +3318,7 @@ async fn fetch_control_limit(
                    WHERE r.tenant_id = l.tenant_id AND r.control_limit_id = l.id
                ) AS in_use_runs_count
         FROM public.iqc_control_limits l
-        WHERE l.tenant_id = $1 AND l.chain_id = $2 AND l.id = $3
+        WHERE l.tenant_id = $1 AND l.chain_id = $2 AND l.id = $3 AND l.target_mean IS NOT NULL
         "#,
     )
     .bind(tenant_id)
@@ -3412,7 +3501,7 @@ fn encode_westgard_rules(rules: &[WestgardRule]) -> serde_json::Value {
     })
 }
 
-fn extract_westgard_rules(val: &serde_json::Value) -> Vec<WestgardRule> {
+pub(crate) fn extract_westgard_rules(val: &serde_json::Value) -> Vec<WestgardRule> {
     if let Some(arr) = val.get("enabled").and_then(|v| v.as_array()) {
         let mut out = Vec::new();
         for item in arr {
@@ -3439,7 +3528,7 @@ fn extract_westgard_rules(val: &serde_json::Value) -> Vec<WestgardRule> {
             return matched;
         }
     }
-    WestgardRule::MVP_6.to_vec()
+    WestgardRule::ALL.to_vec()
 }
 
 pub(crate) fn validate_code(raw: &str, label: &str, max_len: usize) -> Result<String, ApiError> {
@@ -3555,7 +3644,9 @@ fn build_ref_range_json(
     decimal_places: Option<i32>,
 ) -> Result<serde_json::Value, ApiError> {
     if !base.is_object() {
-        return Err(ApiError::validation("`ref_range_json` phải là đối tượng JSON."));
+        return Err(ApiError::validation(
+            "`ref_range_json` phải là đối tượng JSON.",
+        ));
     }
     if let Some(map) = base.as_object_mut() {
         if let Some(ts) = tea_source {
@@ -3568,13 +3659,14 @@ fn build_ref_range_json(
                 }
             }
         } else if let Some(existing_ts) = map.get("tea_source") {
-            let valid_ts = existing_ts
-                .as_str()
-                .ok_or_else(|| {
-                    ApiError::validation("`ref_range_json.tea_source` phải là chuỗi hợp lệ.")
-                })?;
+            let valid_ts = existing_ts.as_str().ok_or_else(|| {
+                ApiError::validation("`ref_range_json.tea_source` phải là chuỗi hợp lệ.")
+            })?;
             let normalized = normalize_tea_source(valid_ts)?;
-            map.insert("tea_source".to_owned(), serde_json::Value::String(normalized));
+            map.insert(
+                "tea_source".to_owned(),
+                serde_json::Value::String(normalized),
+            );
         }
 
         if let Some(dp) = decimal_places {
@@ -3622,7 +3714,9 @@ fn validate_semi_quant_scale(
     let ser = serde_json::to_string(&val)
         .map_err(|_| ApiError::validation("`semi_quant_scale_json` không hợp lệ."))?;
     if ser.len() > 16 * 1024 {
-        return Err(ApiError::validation("`semi_quant_scale_json` tối đa 16 KB."));
+        return Err(ApiError::validation(
+            "`semi_quant_scale_json` tối đa 16 KB.",
+        ));
     }
     ensure_zero_pii_json(&val)?;
     Ok(Some(val))
@@ -3679,9 +3773,25 @@ fn validate_lot_dates(
     Ok(())
 }
 
+async fn lock_iqc_ops(tx: &mut TenantTx<'_>, tenant_id: Uuid) -> Result<(), ApiError> {
+    sqlx::query("SELECT app.lock_iqc_operations($1)")
+        .bind(tenant_id)
+        .execute(tx.tx_mut().as_mut())
+        .await
+        .map_err(map_catalog_write_err)?;
+    Ok(())
+}
+
 pub(crate) fn map_catalog_write_err(err: sqlx::Error) -> ApiError {
     if let sqlx::Error::Database(db_err) = &err {
         match db_err.code().as_deref() {
+            Some("P0001")
+                if db_err.message().contains("ky IQC") || db_err.message().contains("Ky IQC") =>
+            {
+                return ApiError::record_locked(
+                    "Kỳ nội kiểm IQC đã chốt sổ, không thể thay đổi khoa/bộ phận liên quan.",
+                );
+            }
             Some("23505") => {
                 return ApiError::conflict(
                     "Mã xét nghiệm, liên kết lô hoặc ánh xạ đã tồn tại trong phòng xét nghiệm.",

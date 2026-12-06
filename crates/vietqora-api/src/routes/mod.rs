@@ -7,6 +7,7 @@ pub mod api_v1;
 pub mod auth;
 pub mod files;
 pub mod health;
+pub mod iqc;
 pub mod mod003_catalogs;
 pub mod mod003_lis_maps;
 pub mod mod011_capa;
