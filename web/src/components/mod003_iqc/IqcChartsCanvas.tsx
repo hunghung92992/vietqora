@@ -1,14 +1,21 @@
 import * as React from "react";
 import * as echarts from "echarts/core";
-import { LineChart, type LineSeriesOption } from "echarts/charts";
+import {
+  LineChart,
+  ScatterChart,
+  type LineSeriesOption,
+  type ScatterSeriesOption,
+} from "echarts/charts";
 import {
   DataZoomComponent,
   GridComponent,
+  LegendComponent,
   MarkAreaComponent,
   MarkLineComponent,
   TooltipComponent,
   type DataZoomComponentOption,
   type GridComponentOption,
+  type LegendComponentOption,
   type MarkAreaComponentOption,
   type MarkLineComponentOption,
   type TooltipComponentOption,
@@ -23,17 +30,25 @@ import {
   formatDateVn,
   formatRuleBadgeLabel,
   formatShortAxisDateVn,
-  formatTeaCompact,
   formatZScore,
   normalizeRunStatus,
 } from "@/components/mod003_iqc/constants";
-import type {
-  IqcChartPointDto,
-  IqcTargetDto,
-} from "@/lib/types";
+import {
+  type ChartSeriesInput,
+  type DividerMarker,
+  LEVEL_STYLES,
+  type PlottedIqcPoint,
+  type StepCompatibilityInfo,
+  buildChartTimeline,
+  computeStepDelta,
+  formatClinicalNumber,
+} from "@/components/mod003_iqc/chart-multi-utils";
+import type { IqcTargetDto } from "@/lib/types";
 
 echarts.use([
   LineChart,
+  ScatterChart,
+  LegendComponent,
   GridComponent,
   TooltipComponent,
   MarkLineComponent,
@@ -44,6 +59,8 @@ echarts.use([
 
 type IqcChartOption = echarts.ComposeOption<
   | LineSeriesOption
+  | ScatterSeriesOption
+  | LegendComponentOption
   | GridComponentOption
   | TooltipComponentOption
   | MarkLineComponentOption
@@ -51,158 +68,235 @@ type IqcChartOption = echarts.ComposeOption<
   | DataZoomComponentOption
 >;
 
-// Biểu tượng tam giác rỗng có gạch chéo (/!\) cho điểm đã loại trừ khỏi thống kê (ISO 15189)
-const EXCLUDED_TRIANGLE_SYMBOL =
-  "path://M12,2 L22,20 L2,20 Z M12,8.5 L12,13.5 M12,15.8 L12,17.2 M4,18.5 L20,4.5";
-
-export interface PlottedIqcPoint {
-  point: IqcChartPointDto;
-  target: IqcTargetDto | null;
-  lotNumber: string;
-  chainId: string;
-  resetOnLotChange: boolean;
-  breakLineBefore?: boolean;
-  dividerLabel?: string;
-  dividerKind?: "lot" | "target";
-}
+export type { PlottedIqcPoint };
 
 export interface IqcChartsCanvasProps {
   chartMode: "lj" | "step";
   ljScale: "value" | "sdi";
+  stepScale: "raw" | "delta";
   title: string;
   unit: string | null;
-  points: PlottedIqcPoint[];
+  seriesList: ChartSeriesInput[];
+  stepCompatibility: StepCompatibilityInfo;
   fallbackTarget: IqcTargetDto | null;
+  hiddenSeries: ReadonlySet<string>;
+  onHiddenSeriesChange?: (hidden: Set<string>) => void;
+  isViewer?: boolean;
+  hasCapaModule?: boolean;
   height?: number;
   onSelectPoint?: (item: PlottedIqcPoint) => void;
 }
 
-function pointStatusColor(status: string): string {
+function statusBadgeColors(status: string): { bg: string; fg: string } {
   switch (normalizeRunStatus(status)) {
     case "REJECT":
-      return "#dc2626";
+      return { bg: "rgba(220,38,38,0.22)", fg: "#fca5a5" };
     case "WARNING":
-      return "#d97706";
-    case "PENDING":
-      return "#64748b";
+      return { bg: "rgba(217,119,6,0.25)", fg: "#fcd34d" };
+    case "PASS":
+      return { bg: "rgba(22,163,74,0.22)", fg: "#86efac" };
     default:
-      return "#16a34a";
+      return { bg: "rgba(100,116,139,0.25)", fg: "#cbd5e1" };
   }
 }
 
-function pointSymbolFor(status: string, isExcluded: boolean): string {
-  if (isExcluded) return EXCLUDED_TRIANGLE_SYMBOL;
-  switch (normalizeRunStatus(status)) {
-    case "REJECT":
-      return "diamond";
-    case "WARNING":
-      return "triangle";
-    case "PENDING":
-      return "rect";
-    default:
-      return "circle";
-  }
+function formatStepDeltaLabel(delta: number): string {
+  if (delta === 0) return "0 bậc (Đúng đích)";
+  return `${delta > 0 ? "+" : ""}${delta} bậc`;
 }
 
-function buildTooltipHtml(
-  item: PlottedIqcPoint,
+function buildAxisTooltipHtml(
+  items: PlottedIqcPoint[],
   chartMode: "lj" | "step",
   unit: string | null,
+  fallbackTarget: IqcTargetDto | null,
+  isViewer: boolean,
+  hasCapaModule: boolean,
 ): string {
-  const { point, target, lotNumber } = item;
-  const statusKey = normalizeRunStatus(point.status);
-  const statusMeta = IQC_STATUS_META[statusKey];
-  const statusColor =
-    statusKey === "REJECT"
-      ? "#f87171"
-      : statusKey === "WARNING"
-        ? "#fbbf24"
-        : statusKey === "PASS"
-          ? "#4ade80"
-          : "#94a3b8";
+  if (items.length === 0) return "";
+  const sorted = [...items].sort((a, b) => {
+    if (a.levelNo !== b.levelNo) return a.levelNo - b.levelNo;
+    return a.lotNumber.localeCompare(b.lotNumber, "vi");
+  });
 
+  const headerTime = escapeHtml(formatDateTimeVn(sorted[0].point.measured_at));
   const unitSuffix = unit ? ` ${escapeHtml(unit)}` : "";
-  const measuredDisplay =
-    chartMode === "lj"
-      ? point.value !== null
-        ? `${roundHalfUp(point.value, 2)}${unitSuffix}`
-        : "—"
-      : escapeHtml(point.qual_value ?? "—");
-
-  const zLine =
-    chartMode === "lj"
-      ? `<div>Z-score (SDI): <strong>${escapeHtml(formatZScore(point.z_score))}</strong></div>`
+  const countBadge =
+    sorted.length > 1
+      ? `<span style="font-size:10px;font-weight:600;background:#1e293b;color:#93c5fd;padding:1px 6px;border-radius:999px">${sorted.length} điểm</span>`
       : "";
 
-  let targetLine = "";
-  if (chartMode === "lj" && target?.target_mean != null && target?.target_sd != null) {
-    targetLine = `<div style="color:#cbd5e1">Mục tiêu: Mean ${roundHalfUp(target.target_mean, 2)} · SD ${roundHalfUp(target.target_sd, 3)} · TEa ${escapeHtml(formatTeaCompact(target.tea_percent))}</div>`;
-  } else if (chartMode === "step" && target?.step_target) {
-    targetLine = `<div style="color:#cbd5e1">Đích bậc: <strong>${escapeHtml(target.step_target.expected)}</strong> (±${target.step_target.tolerance_steps} bậc)</div>`;
-  }
+  const blocks = sorted
+    .map((item) => {
+      const { point, target, lotNumber, levelNo } = item;
+      const lvlColor = LEVEL_STYLES[levelNo].stroke;
+      const stKey = normalizeRunStatus(point.status);
+      const stMeta = IQC_STATUS_META[stKey];
+      const stPalette = statusBadgeColors(point.status);
 
-  const violationsHtml =
-    point.violations.length > 0
-      ? `<div style="margin-top:4px">Luật vi phạm: <strong style="color:#fca5a5">${point.violations
-          .map((v) => escapeHtml(formatRuleBadgeLabel(v.rule_code, v.scope)))
-          .join(", ")}</strong></div>`
-      : `<div style="margin-top:4px;color:#94a3b8">Không vi phạm quy tắc</div>`;
+      const statusPill = `<span style="font-size:10px;font-weight:700;background:${stPalette.bg};color:${stPalette.fg};padding:1px 5px;border-radius:4px">${escapeHtml(stMeta.label)}</span>`;
+      const exclPill = point.is_excluded
+        ? `<span style="font-size:10px;font-weight:700;background:rgba(217,119,6,0.25);color:#fde68a;padding:1px 5px;border-radius:4px">/!\\ Loại trừ</span>`
+        : "";
 
-  const excludedHtml = point.is_excluded
-    ? `<div style="margin-top:4px;color:#fcd34d;font-weight:600">/!\\ Điểm đã loại trừ khỏi thống kê${
-        point.exclude_reason ? `: ${escapeHtml(point.exclude_reason)}` : ""
-      }</div>`
-    : "";
+      let metricsHtml = "";
+      if (chartMode === "lj") {
+        const valText =
+          point.value !== null
+            ? `${formatClinicalNumber(point.value, 2, 4)}${unitSuffix}`
+            : "—";
+        const zText = escapeHtml(formatZScore(point.z_score));
+        const targetInfo =
+          target?.target_mean != null && target?.target_sd != null
+            ? `Mean <strong>${formatClinicalNumber(target.target_mean, 2, 4)}</strong> · SD <strong>${formatClinicalNumber(target.target_sd, 3, 4)}</strong>`
+            : `<span style="color:#94a3b8">Chưa có Mean/SD</span>`;
+        metricsHtml = `
+          <div style="display:flex;flex-wrap:wrap;gap:4px 10px;font-variant-numeric:tabular-nums">
+            <span>Giá trị: <strong>${valText}</strong></span>
+            <span>Z: <strong>${zText}</strong></span>
+          </div>
+          <div style="color:#cbd5e1;font-size:11px;font-variant-numeric:tabular-nums">${targetInfo}</div>
+        `;
+      } else {
+        const deltaInfo = computeStepDelta(item, fallbackTarget?.step_target);
+        const valText = escapeHtml(point.qual_value ?? "—");
+        const targetInfo = deltaInfo
+          ? `Đích <strong>${escapeHtml(deltaInfo.expectedLabel)}</strong> (±${deltaInfo.tolerance} bậc) · Δ: <strong>${escapeHtml(formatStepDeltaLabel(deltaInfo.delta))}</strong>`
+          : `<span style="color:#94a3b8">Chưa có đích bậc</span>`;
+        metricsHtml = `
+          <div>Giá trị: <strong>${valText}</strong></div>
+          <div style="color:#cbd5e1;font-size:11px">${targetInfo}</div>
+        `;
+      }
 
-  const lockedHtml = point.is_locked
-    ? `<div style="margin-top:3px;color:#c4b5fd">Kỳ nội kiểm đã chốt sổ</div>`
-    : "";
+      const violationsHtml =
+        point.violations.length > 0
+          ? `<div style="margin-top:2px;font-size:11px">Luật vi phạm: <strong style="color:#fca5a5">${point.violations
+              .map((v) => escapeHtml(formatRuleBadgeLabel(v.rule_code, v.scope)))
+              .join(", ")}</strong></div>`
+          : "";
 
-  const noteHtml = point.corrective_note
-    ? `<div style="margin-top:4px;color:#cbd5e1;white-space:normal">Ghi chú: ${escapeHtml(point.corrective_note)}</div>`
-    : "";
+      const actorDisplay = escapeHtml(point.actor_name?.trim() || "—");
+      const metaExtra: string[] = [`Người nhập: <strong>${actorDisplay}</strong>`];
+      if (point.is_locked) metaExtra.push(`<span style="color:#c4b5fd">Đã chốt sổ</span>`);
+      if (point.is_excluded && point.exclude_reason) {
+        metaExtra.push(`<span style="color:#fde68a">Lý do: ${escapeHtml(point.exclude_reason)}</span>`);
+      }
 
-  const actorDisplay = escapeHtml(point.actor_name?.trim() || "—");
+      return `
+        <div style="padding:3px 0;border-top:1px solid #1e293b">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:1px">
+            <span style="display:inline-flex;align-items:center;gap:5px;font-weight:700">
+              <span style="display:inline-block;width:8px;height:8px;border-radius:999px;background:${lvlColor};border:1px solid #fff"></span>
+              <span>Mức ${levelNo}</span>
+              <span style="color:#94a3b8">·</span>
+              <span style="font-family:monospace;color:#e2e8f0;font-weight:600">${escapeHtml(lotNumber)}</span>
+            </span>
+            <span style="display:inline-flex;align-items:center;gap:4px">${statusPill}${exclPill}</span>
+          </div>
+          ${metricsHtml}
+          ${violationsHtml}
+          <div style="margin-top:1px;font-size:11px;color:#cbd5e1;display:flex;flex-wrap:wrap;gap:2px 8px">${metaExtra.join(" · ")}</div>
+        </div>
+      `;
+    })
+    .join("");
+
+  const footerHint = isViewer
+    ? "Nhấn vào điểm để xem chi tiết"
+    : hasCapaModule
+      ? "Nhấn vào điểm để mở chi tiết / ghi chú / SKPH"
+      : "Nhấn vào điểm để mở chi tiết / ghi chú";
 
   return `
-    <div style="min-width:200px;max-width:290px;line-height:1.5;white-space:normal">
-      <div style="font-weight:700;margin-bottom:4px;border-bottom:1px solid #334155;padding-bottom:4px">
-        ${escapeHtml(formatDateTimeVn(point.measured_at))} · Mức ${point.level_no}
+    <div style="min-width:220px;max-width:350px;line-height:1.36;white-space:normal">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-weight:700;margin-bottom:2px">
+        <span>${headerTime}</span>
+        ${countBadge}
       </div>
-      <div>Lô QC: <span style="font-family:monospace">${escapeHtml(lotNumber)}</span></div>
-      <div>Giá trị: <strong>${measuredDisplay}</strong></div>
-      ${zLine}
-      ${targetLine}
-      <div style="margin-top:3px">Đánh giá: <span style="color:${statusColor};font-weight:700">${escapeHtml(statusMeta.label)} (${escapeHtml(statusKey)})</span></div>
-      ${violationsHtml}
-      <div style="margin-top:3px">Người thực hiện: <strong>${actorDisplay}</strong></div>
-      ${excludedHtml}
-      ${lockedHtml}
-      ${noteHtml}
-      <div style="margin-top:5px;font-size:10px;color:#94a3b8">Nhấn vào điểm để mở chi tiết</div>
+      ${blocks}
+      <div style="margin-top:3px;padding-top:3px;border-top:1px solid #1e293b;font-size:10px;color:#94a3b8">
+        ${footerHint}
+      </div>
     </div>
   `;
+}
+
+function buildVerticalMarkLines(
+  dividers: DividerMarker[],
+  totalSlots: number,
+  isCompact: boolean,
+): NonNullable<MarkLineComponentOption["data"]> {
+  const minGap = Math.max(2, Math.round(totalSlots * (isCompact ? 0.22 : 0.12)));
+  const lastTierSlot = [-999, -999];
+
+  return dividers.map((div) => {
+    const color = div.kind === "lot" ? "#0f4c81" : "#6d28d9";
+    let showLabel = true;
+    let tier = 0;
+
+    if (div.slotIdx - lastTierSlot[0] >= minGap) {
+      tier = 0;
+      lastTierSlot[0] = div.slotIdx;
+    } else if (!isCompact && div.slotIdx - lastTierSlot[1] >= minGap) {
+      tier = 1;
+      lastTierSlot[1] = div.slotIdx;
+    } else {
+      showLabel = false;
+    }
+
+    const labelText = isCompact ? div.compactLabel : div.label;
+    return {
+      xAxis: div.slotIdx,
+      lineStyle: {
+        color,
+        width: 1.4,
+        type: "dashed",
+      },
+      label: {
+        show: showLabel,
+        formatter: () => labelText,
+        position: "insideEndTop",
+        distance: tier === 0 ? 4 : 22,
+        color,
+        fontSize: 10,
+        fontWeight: 600,
+        backgroundColor: "rgba(255,255,255,0.94)",
+        borderColor: color,
+        borderWidth: 0.6,
+        padding: [2, 4],
+        borderRadius: 3,
+      },
+    };
+  });
 }
 
 export function IqcChartsCanvas({
   chartMode,
   ljScale,
+  stepScale,
   title,
   unit,
-  points,
+  seriesList,
+  stepCompatibility,
   fallbackTarget,
-  height = 410,
+  hiddenSeries,
+  onHiddenSeriesChange,
+  isViewer = false,
+  hasCapaModule = false,
+  height = 430,
   onSelectPoint,
 }: IqcChartsCanvasProps) {
   const containerRef = React.useRef<HTMLDivElement | null>(null);
   const chartRef = React.useRef<echarts.ECharts | null>(null);
   const onSelectRef = React.useRef(onSelectPoint);
   onSelectRef.current = onSelectPoint;
+  const onHiddenChangeRef = React.useRef(onHiddenSeriesChange);
+  onHiddenChangeRef.current = onHiddenSeriesChange;
 
   const [containerWidth, setContainerWidth] = React.useState<number>(900);
   const isCompact = containerWidth < 560;
 
-  // Khởi tạo instance ECharts 1 lần + ResizeObserver
   React.useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -216,6 +310,16 @@ export function IqcChartsCanvas({
       if (dataObj?.plottedItem) {
         onSelectRef.current?.(dataObj.plottedItem);
       }
+    });
+
+    chart.on("legendselectchanged", (rawParams: unknown) => {
+      const params = rawParams as { selected?: Record<string, boolean> } | undefined;
+      if (!params?.selected) return;
+      const nextHidden = new Set<string>();
+      for (const [name, visible] of Object.entries(params.selected)) {
+        if (!visible) nextHidden.add(name);
+      }
+      onHiddenChangeRef.current?.(nextHidden);
     });
 
     const ro = new ResizeObserver((entries) => {
@@ -234,270 +338,552 @@ export function IqcChartsCanvas({
     };
   }, []);
 
-  // Cập nhật option mỗi khi dữ liệu / chế độ / kích thước thay đổi
+  const totalPoints = React.useMemo(
+    () => seriesList.reduce((acc, s) => acc + s.points.length, 0),
+    [seriesList],
+  );
+
   React.useEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
 
-    const showZoom = points.length > (isCompact ? 12 : 24);
+    const visibleSeries = seriesList.filter((s) => !hiddenSeries.has(s.seriesName));
+    const { slots, dividers, lotBridges } = buildChartTimeline(visibleSeries);
+    const categories =
+      slots.length > 0
+        ? slots.map((s) =>
+            isCompact
+              ? formatCompactDayVn(s.measuredAt)
+              : formatShortAxisDateVn(s.measuredAt),
+          )
+        : [""];
+    const showZoom = slots.length > (isCompact ? 12 : 26);
 
-    if (chartMode === "step") {
-      // =======================================================================
-      // STEP CHART (SEMI_QUANT / QUAL)
-      // =======================================================================
-      const activeStepTarget =
-        fallbackTarget?.step_target ??
-        points[points.length - 1]?.target?.step_target ??
-        null;
-
-      // Neo thứ tự thang bậc theo mục tiêu hiệu lực mới nhất trước để giữ đúng thứ tự tăng dần
-      const orderedLevels: string[] = [];
-      const appendLevels = (lvls?: string[]) => {
-        if (!lvls) return;
-        for (const l of lvls) {
-          if (!orderedLevels.includes(l)) orderedLevels.push(l);
-        }
+    const legendSelected: Record<string, boolean> = {};
+    const legendData = seriesList.map((s) => {
+      legendSelected[s.seriesName] = !hiddenSeries.has(s.seriesName);
+      return {
+        name: s.seriesName,
+        icon: s.lotStyle.symbol,
+        itemStyle: {
+          color: s.levelStyle.stroke,
+          borderColor: "#ffffff",
+          borderWidth: 1,
+        },
+        lineStyle: {
+          color: s.levelStyle.stroke,
+          width: 2,
+          type: s.lotStyle.lineType,
+        },
       };
-      appendLevels(activeStepTarget?.levels);
-      for (const item of points) {
-        appendLevels(item.target?.step_target?.levels);
-      }
-      for (const item of points) {
-        if (item.point.qual_value && !orderedLevels.includes(item.point.qual_value)) {
-          orderedLevels.push(item.point.qual_value);
+    });
+
+    const verticalMarkLines = buildVerticalMarkLines(
+      dividers,
+      slots.length,
+      isCompact,
+    );
+
+    const sharedTooltip: TooltipComponentOption = {
+      trigger: "axis",
+      axisPointer: {
+        type: "line",
+        lineStyle: { color: "#64748b", width: 1, type: "dashed" },
+      },
+      confine: true,
+      backgroundColor: "#0f172a",
+      borderColor: "#1e293b",
+      textStyle: { color: "#f8fafc", fontSize: 12 },
+      extraCssText:
+        "max-width: min(360px, calc(100vw - 24px)); max-height: min(420px, 82vh); overflow-y: auto; white-space: normal;",
+      formatter: (rawParams: unknown) => {
+        const arr = Array.isArray(rawParams) ? rawParams : [rawParams];
+        const byId = new Map<string, PlottedIqcPoint>();
+        for (const entry of arr) {
+          const item = (entry as { data?: { plottedItem?: PlottedIqcPoint } })
+            ?.data?.plottedItem;
+          if (item && !byId.has(item.point.id)) {
+            byId.set(item.point.id, item);
+          }
+        }
+        return buildAxisTooltipHtml(
+          Array.from(byId.values()),
+          chartMode,
+          unit,
+          fallbackTarget,
+          isViewer,
+          hasCapaModule,
+        );
+      },
+    };
+
+    const sharedLegend: LegendComponentOption = {
+      show: seriesList.length > 0,
+      type: "scroll",
+      top: 0,
+      left: 4,
+      right: 4,
+      itemGap: isCompact ? 10 : 14,
+      itemWidth: 18,
+      itemHeight: 10,
+      pageIconSize: 11,
+      textStyle: {
+        color: "#334155",
+        fontSize: isCompact ? 11 : 12,
+        fontWeight: 500,
+      },
+      selected: legendSelected,
+      data: legendData,
+    };
+
+    const sharedDataZoom: DataZoomComponentOption[] = showZoom
+      ? [
+          {
+            type: "inside",
+            start: Math.max(
+              0,
+              Math.round(
+                ((slots.length - (isCompact ? 12 : 24)) /
+                  Math.max(1, slots.length)) *
+                  100,
+              ),
+            ),
+            end: 100,
+          },
+          {
+            type: "slider",
+            height: 18,
+            bottom: 8,
+            borderColor: "#cbd5e1",
+            fillerColor: "rgba(15, 76, 129, 0.12)",
+          },
+        ]
+      : [];
+
+    // Đếm tổng số điểm vi phạm để tránh chồng nhãn trên màn hình nhiều điểm
+    const totalViolatedPoints = visibleSeries.reduce(
+      (sum, s) =>
+        sum +
+        s.points.filter(
+          (p) => !p.point.is_excluded && p.point.violations.length > 0,
+        ).length,
+      0,
+    );
+    const showRuleLabels = !isCompact && totalViolatedPoints <= 18;
+
+    // =========================================================================
+    // 1. STEP CHART (SEMI_QUANT / QUAL) — ĐA MỨC & ĐA LÔ (RAW | DELTA)
+    // =========================================================================
+    if (chartMode === "step") {
+      const effectiveStepScale: "raw" | "delta" =
+        stepScale === "raw" && stepCompatibility.canUseRawScale
+          ? "raw"
+          : "delta";
+      const orderedLevels = stepCompatibility.orderedLevels;
+
+      const slotIndexByPointId = new Map<string, number>();
+      for (const slot of slots) {
+        for (const item of slot.items) {
+          slotIndexByPointId.set(item.point.id, slot.slotIdx);
         }
       }
-      if (orderedLevels.length === 0) {
-        orderedLevels.push("Âm tính", "Dương tính");
-      }
 
-      const categories: string[] = [];
-      const seriesData: Array<
-        | null
-        | {
-            value: number;
-            plottedItem: PlottedIqcPoint;
-            symbol: string;
-            symbolSize: number;
-            itemStyle: Record<string, unknown>;
-            label: Record<string, unknown>;
-          }
-      > = [];
-      const verticalMarkLines: NonNullable<MarkLineComponentOption["data"]> = [];
-
-      points.forEach((item, idx) => {
-        if (idx > 0 && item.breakLineBefore) {
-          const gapIdx = categories.length;
-          categories.push("");
-          seriesData.push(null);
-          if (item.dividerLabel) {
-            const labelText = item.dividerLabel;
-            verticalMarkLines.push({
-              xAxis: gapIdx,
-              lineStyle: {
-                color: item.dividerKind === "lot" ? "#0f4c81" : "#6d28d9",
-                width: 1.5,
-                type: "dashed",
-              },
-              label: {
-                show: true,
-                formatter: () => labelText,
-                position: "insideEndTop",
-                color: item.dividerKind === "lot" ? "#0f4c81" : "#6d28d9",
-                fontSize: 10,
-                fontWeight: 600,
-                backgroundColor: "rgba(255,255,255,0.92)",
-                padding: [2, 4],
-                borderRadius: 3,
-              },
-            });
-          }
-        } else if (idx > 0 && item.dividerLabel) {
-          const labelText = item.dividerLabel;
-          verticalMarkLines.push({
-            xAxis: categories.length,
-            lineStyle: {
-              color: item.dividerKind === "lot" ? "#0f4c81" : "#6d28d9",
-              width: 1.5,
-              type: "dashed",
-            },
-            label: {
-              show: true,
-              formatter: () => labelText,
-              position: "insideEndTop",
-              color: item.dividerKind === "lot" ? "#0f4c81" : "#6d28d9",
-              fontSize: 10,
-              fontWeight: 600,
-              backgroundColor: "rgba(255,255,255,0.92)",
-              padding: [2, 4],
-              borderRadius: 3,
-            },
-          });
+      const resolveStepY = (item: PlottedIqcPoint): number | null => {
+        if (effectiveStepScale === "delta") {
+          const d = computeStepDelta(item, fallbackTarget?.step_target);
+          return d ? d.delta : null;
         }
-
-        const catLabel = isCompact
-          ? formatCompactDayVn(item.point.measured_at)
-          : formatShortAxisDateVn(item.point.measured_at);
-        categories.push(catLabel);
-
-        const levelIdx =
+        if (
           item.point.qual_value != null &&
           orderedLevels.includes(item.point.qual_value)
-            ? orderedLevels.indexOf(item.point.qual_value)
-            : typeof item.point.value === "number" && Number.isFinite(item.point.value)
-              ? Math.max(0, Math.min(orderedLevels.length - 1, Math.round(item.point.value)))
-              : 0;
+        ) {
+          return orderedLevels.indexOf(item.point.qual_value);
+        }
+        if (
+          typeof item.point.value === "number" &&
+          Number.isFinite(item.point.value)
+        ) {
+          return Math.max(
+            0,
+            Math.min(orderedLevels.length - 1, Math.round(item.point.value)),
+          );
+        }
+        return null;
+      };
 
-        const color = pointStatusColor(item.point.status);
-        const isExcl = item.point.is_excluded;
-
-        seriesData.push({
-          value: levelIdx,
-          plottedItem: item,
-          symbol: pointSymbolFor(item.point.status, isExcl),
-          symbolSize: isExcl ? 16 : normalizeRunStatus(item.point.status) === "REJECT" ? 13 : 10,
-          itemStyle: {
-            color: isExcl ? "#ffffff" : color,
-            borderColor: isExcl ? color : "#ffffff",
-            borderWidth: 2,
-          },
-          label: isExcl
-            ? {
-                show: !isCompact,
-                position: "top",
-                formatter: "/!\\",
-                fontSize: 10,
-                fontWeight: 700,
-                color,
-              }
-            : item.point.violations.length > 0 && !isCompact
-              ? {
-                  show: true,
-                  position: "top",
-                  formatter: "Lệch bậc",
-                  fontSize: 10,
-                  fontWeight: 600,
-                  color,
-                  backgroundColor: "rgba(255,255,255,0.92)",
-                  borderColor: color,
-                  borderWidth: 1,
-                  borderRadius: 3,
-                  padding: [1, 4],
-                }
-              : { show: false },
-        });
-      });
-
-      const expectedIdx =
-        activeStepTarget && orderedLevels.includes(activeStepTarget.expected)
-          ? orderedLevels.indexOf(activeStepTarget.expected)
-          : -1;
-      const tolerance = activeStepTarget?.tolerance_steps ?? 0;
+      let minDelta = -Math.max(2, stepCompatibility.maxTolerance + 1);
+      let maxDelta = Math.max(2, stepCompatibility.maxTolerance + 1);
+      if (effectiveStepScale === "delta") {
+        for (const s of visibleSeries) {
+          for (const item of s.points) {
+            const y = resolveStepY(item);
+            if (y === null) continue;
+            minDelta = Math.min(minDelta, y - 1);
+            maxDelta = Math.max(maxDelta, y + 1);
+          }
+        }
+      }
 
       const horizontalMarkLines: NonNullable<MarkLineComponentOption["data"]> = [];
       const markAreas: NonNullable<MarkAreaComponentOption["data"]> = [];
+      let maxRightLabelLen = 6;
 
-      if (expectedIdx >= 0) {
-        const expectedLabel = isCompact
-          ? "Đích"
-          : `Đích: ${activeStepTarget?.expected ?? ""}`;
+      if (effectiveStepScale === "delta") {
+        const zeroLabel = isCompact ? "Đích (0)" : "Đích (0 bậc)";
+        maxRightLabelLen = Math.max(maxRightLabelLen, zeroLabel.length);
         horizontalMarkLines.push({
-          yAxis: expectedIdx,
+          yAxis: 0,
           lineStyle: { color: "#16a34a", width: 2, type: "solid" },
           label: {
-            formatter: () => expectedLabel,
+            formatter: () => zeroLabel,
             color: "#15803d",
             fontSize: 11,
             fontWeight: 700,
           },
         });
 
-        const bandLow = Math.max(0, expectedIdx - tolerance);
-        const bandHigh = Math.min(orderedLevels.length - 1, expectedIdx + tolerance);
-        markAreas.push([
-          {
-            yAxis: orderedLevels[bandLow],
-            itemStyle: { color: "rgba(22, 163, 74, 0.10)" },
-          },
-          { yAxis: orderedLevels[bandHigh] },
-        ]);
-
-        if (tolerance > 0) {
-          if (expectedIdx + tolerance <= orderedLevels.length - 1) {
-            horizontalMarkLines.push({
-              yAxis: expectedIdx + tolerance,
-              lineStyle: { color: "#d97706", width: 1.2, type: "dashed" },
-              label: {
-                formatter: isCompact ? "+1" : `+${tolerance} bậc`,
-                color: "#b45309",
-                fontSize: 10,
-              },
+        const tol = stepCompatibility.maxTolerance;
+        if (tol > 0) {
+          markAreas.push([
+            { yAxis: -tol, itemStyle: { color: "rgba(22, 163, 74, 0.09)" } },
+            { yAxis: tol },
+          ]);
+          const tolSuffix =
+            stepCompatibility.commonTolerance === null ? " (tối đa)" : "";
+          const posLabel = isCompact ? `+${tol}` : `+${tol} bậc${tolSuffix}`;
+          const negLabel = isCompact ? `-${tol}` : `-${tol} bậc${tolSuffix}`;
+          maxRightLabelLen = Math.max(maxRightLabelLen, posLabel.length);
+          horizontalMarkLines.push({
+            yAxis: tol,
+            lineStyle: { color: "#d97706", width: 1.2, type: "dashed" },
+            label: {
+              formatter: () => posLabel,
+              color: "#b45309",
+              fontSize: 10,
+            },
+          });
+          horizontalMarkLines.push({
+            yAxis: -tol,
+            lineStyle: { color: "#d97706", width: 1.2, type: "dashed" },
+            label: {
+              formatter: () => negLabel,
+              color: "#b45309",
+              fontSize: 10,
+            },
+          });
+        }
+      } else {
+        // Thang bậc gốc: gom theo cùng vị trí bậc (idx) để không vẽ chồng 2 đường trùng Y
+        const expectedByIdx = new Map<
+          number,
+          { idx: number; expected: string; tolerance: number; levels: number[] }
+        >();
+        for (const s of visibleSeries.length > 0 ? visibleSeries : seriesList) {
+          const st =
+            s.targets[s.targets.length - 1]?.step_target ??
+            s.chain.target?.step_target ??
+            fallbackTarget?.step_target ??
+            null;
+          if (!st) continue;
+          const idx = orderedLevels.indexOf(st.expected);
+          if (idx < 0) continue;
+          const existing = expectedByIdx.get(idx);
+          if (existing) {
+            if (!existing.levels.includes(s.chain.level_no)) {
+              existing.levels.push(s.chain.level_no);
+              existing.levels.sort((a, b) => a - b);
+            }
+            existing.tolerance = Math.max(existing.tolerance, st.tolerance_steps);
+          } else {
+            expectedByIdx.set(idx, {
+              idx,
+              expected: st.expected,
+              tolerance: st.tolerance_steps,
+              levels: [s.chain.level_no],
             });
           }
-          if (expectedIdx - tolerance >= 0) {
+        }
+
+        const targetsList = Array.from(expectedByIdx.values());
+        if (targetsList.length === 1) {
+          const single = targetsList[0];
+          const lbl = isCompact ? "Đích" : `Đích: ${single.expected}`;
+          maxRightLabelLen = Math.max(maxRightLabelLen, lbl.length);
+          horizontalMarkLines.push({
+            yAxis: single.idx,
+            lineStyle: { color: "#16a34a", width: 2, type: "solid" },
+            label: {
+              position: isCompact ? "insideEndTop" : "end",
+              formatter: () => lbl,
+              color: "#15803d",
+              fontSize: 11,
+              fontWeight: 700,
+              backgroundColor: isCompact ? "rgba(255,255,255,0.9)" : undefined,
+              padding: isCompact ? [1, 3] : undefined,
+              borderRadius: isCompact ? 3 : undefined,
+            },
+          });
+          const bandLow = Math.max(0, single.idx - single.tolerance);
+          const bandHigh = Math.min(
+            orderedLevels.length - 1,
+            single.idx + single.tolerance,
+          );
+          markAreas.push([
+            {
+              yAxis: orderedLevels[bandLow],
+              itemStyle: { color: "rgba(22, 163, 74, 0.10)" },
+            },
+            { yAxis: orderedLevels[bandHigh] },
+          ]);
+          if (single.tolerance > 0) {
+            if (single.idx + single.tolerance <= orderedLevels.length - 1) {
+              const pLbl = isCompact
+                ? `+${single.tolerance}`
+                : `+${single.tolerance} bậc`;
+              maxRightLabelLen = Math.max(maxRightLabelLen, pLbl.length);
+              horizontalMarkLines.push({
+                yAxis: single.idx + single.tolerance,
+                lineStyle: { color: "#d97706", width: 1.2, type: "dashed" },
+                label: {
+                  formatter: () => pLbl,
+                  color: "#b45309",
+                  fontSize: 10,
+                },
+              });
+            }
+            if (single.idx - single.tolerance >= 0) {
+              const nLbl = isCompact
+                ? `-${single.tolerance}`
+                : `-${single.tolerance} bậc`;
+              maxRightLabelLen = Math.max(maxRightLabelLen, nLbl.length);
+              horizontalMarkLines.push({
+                yAxis: single.idx - single.tolerance,
+                lineStyle: { color: "#d97706", width: 1.2, type: "dashed" },
+                label: {
+                  formatter: () => nLbl,
+                  color: "#b45309",
+                  fontSize: 10,
+                },
+              });
+            }
+          }
+        } else {
+          for (const tgt of targetsList) {
+            const primaryLvl = tgt.levels[0] as 1 | 2 | 3;
+            const strokeColor = LEVEL_STYLES[primaryLvl].stroke;
+            const lvlPrefix = tgt.levels.map((l) => `L${l}`).join("/");
+            const lbl = isCompact
+              ? `${lvlPrefix}: ${tgt.expected}`
+              : `Đích ${lvlPrefix}: ${tgt.expected}`;
             horizontalMarkLines.push({
-              yAxis: expectedIdx - tolerance,
-              lineStyle: { color: "#d97706", width: 1.2, type: "dashed" },
+              yAxis: tgt.idx,
+              lineStyle: { color: strokeColor, width: 1.6, type: "dashed" },
               label: {
-                formatter: isCompact ? "-1" : `-${tolerance} bậc`,
-                color: "#b45309",
+                position: "insideEndTop",
+                formatter: () => lbl,
+                color: strokeColor,
                 fontSize: 10,
+                fontWeight: 600,
+                backgroundColor: "rgba(255,255,255,0.92)",
+                padding: [1, 4],
+                borderRadius: 3,
               },
             });
           }
         }
       }
 
-      const maxLabelLen = orderedLevels.reduce((m, s) => Math.max(m, s.length), 4);
-      const yLeftPad = isCompact
-        ? Math.min(72, Math.max(46, maxLabelLen * 6 + 14))
-        : Math.min(116, Math.max(66, maxLabelLen * 7 + 18));
-
-      const option: IqcChartOption = {
-        animationDuration: 260,
-        grid: {
-          top: 32,
-          right: isCompact ? 46 : 92,
-          bottom: showZoom ? 72 : 44,
-          left: yLeftPad,
-        },
-        dataZoom: showZoom
-          ? [
-              {
-                type: "inside",
-                start: Math.max(
-                  0,
-                  Math.round(
-                    ((categories.length - (isCompact ? 12 : 24)) /
-                      Math.max(1, categories.length)) *
-                      100,
-                  ),
-                ),
-                end: 100,
-              },
-              {
-                type: "slider",
-                height: 18,
-                bottom: 8,
-                borderColor: "#cbd5e1",
-                fillerColor: "rgba(15, 76, 129, 0.12)",
-              },
-            ]
-          : [],
-        tooltip: {
-          trigger: "item",
-          confine: true,
-          backgroundColor: "#0f172a",
-          borderColor: "#1e293b",
-          textStyle: { color: "#f8fafc", fontSize: 12 },
-          extraCssText:
-            "max-width: min(300px, calc(100vw - 24px)); white-space: normal;",
-          formatter: (params: unknown) => {
-            const p = params as { data?: { plottedItem?: PlottedIqcPoint } } | undefined;
-            if (!p?.data?.plottedItem) return "";
-            return buildTooltipHtml(p.data.plottedItem, "step", unit);
+      const seriesOptions: Array<LineSeriesOption | ScatterSeriesOption> = [
+        {
+          name: "__iqc_reference_frame",
+          type: "line",
+          silent: true,
+          symbol: "none",
+          tooltip: { show: false },
+          z: 1,
+          data: [],
+          markArea:
+            markAreas.length > 0 ? { silent: true, data: markAreas } : undefined,
+          markLine: {
+            silent: true,
+            symbol: ["none", "none"],
+            animation: false,
+            data: [...horizontalMarkLines, ...verticalMarkLines],
           },
         },
+      ];
+
+      // Cầu nối qua lô khi reset_on_lot_change = false
+      for (const link of lotBridges) {
+        const yFrom = resolveStepY(link.fromItem);
+        const yTo = resolveStepY(link.toItem);
+        if (yFrom === null || yTo === null) continue;
+        seriesOptions.push({
+          name: `__bridge_${link.levelNo}_${link.fromSlot}_${link.toSlot}`,
+          type: "line",
+          step: "middle",
+          symbol: "none",
+          silent: true,
+          z: 2,
+          tooltip: { show: false },
+          lineStyle: {
+            color: LEVEL_STYLES[link.levelNo].stroke,
+            width: 1.5,
+            type: "dashed",
+            opacity: 0.65,
+          },
+          data: [
+            [link.fromSlot, yFrom],
+            [link.toSlot, yTo],
+          ],
+        });
+      }
+
+      for (const s of seriesList) {
+        const lineData: Array<Record<string, unknown>> = [];
+        const excludedData: Array<Record<string, unknown>> = [];
+
+        const orderedPts = [...s.points].sort((a, b) => {
+          const sa = slotIndexByPointId.get(a.point.id) ?? 0;
+          const sb = slotIndexByPointId.get(b.point.id) ?? 0;
+          return sa - sb;
+        });
+
+        for (const item of orderedPts) {
+          const slotIdx = slotIndexByPointId.get(item.point.id);
+          if (slotIdx === undefined) continue;
+          const yVal = resolveStepY(item);
+          if (yVal === null) {
+            lineData.push({ value: [slotIdx, null] });
+            continue;
+          }
+          const statusKey = normalizeRunStatus(item.point.status);
+          const isReject = statusKey === "REJECT";
+          const isWarn = statusKey === "WARNING";
+
+          if (item.point.is_excluded) {
+            lineData.push({ value: [slotIdx, null] });
+            const borderColor = isReject
+              ? "#dc2626"
+              : isWarn
+                ? "#d97706"
+                : s.levelStyle.stroke;
+            excludedData.push({
+              value: [slotIdx, yVal],
+              plottedItem: item,
+              symbol: s.lotStyle.symbol,
+              symbolSize: 12,
+              itemStyle: {
+                color: "#ffffff",
+                borderColor,
+                borderWidth: 2.2,
+              },
+              label: !isCompact
+                ? {
+                    show: true,
+                    position: "top",
+                    formatter: "/!\\",
+                    fontSize: 9,
+                    fontWeight: 700,
+                    color: "#b45309",
+                  }
+                : { show: false },
+            });
+          } else {
+            lineData.push({
+              value: [slotIdx, yVal],
+              plottedItem: item,
+              symbol: s.lotStyle.symbol,
+              symbolSize: isReject ? 12 : isWarn ? 11 : 8.5,
+              itemStyle: isReject
+                ? {
+                    color: s.levelStyle.stroke,
+                    borderColor: "#dc2626",
+                    borderWidth: 3.2,
+                    shadowColor: "rgba(220, 38, 38, 0.58)",
+                    shadowBlur: 10,
+                  }
+                : isWarn
+                  ? {
+                      color: s.levelStyle.stroke,
+                      borderColor: "#d97706",
+                      borderWidth: 2.8,
+                      shadowColor: "rgba(217, 119, 6, 0.52)",
+                      shadowBlur: 9,
+                    }
+                  : {
+                      color: s.levelStyle.stroke,
+                      borderColor: "#ffffff",
+                      borderWidth: 1.5,
+                    },
+              label:
+                showRuleLabels && item.point.violations.length > 0
+                  ? {
+                      show: true,
+                      position: "top",
+                      formatter: "Lệch bậc",
+                      fontSize: 9,
+                      fontWeight: 600,
+                      color: "#dc2626",
+                      backgroundColor: "rgba(255,255,255,0.92)",
+                      borderColor: "#dc2626",
+                      borderWidth: 1,
+                      borderRadius: 3,
+                      padding: [1, 3],
+                    }
+                  : { show: false },
+            });
+          }
+        }
+
+        seriesOptions.push({
+          name: s.seriesName,
+          type: "line",
+          step: "middle",
+          connectNulls: false,
+          z: 3,
+          symbol: s.lotStyle.symbol,
+          lineStyle: {
+            color: s.levelStyle.stroke,
+            width: 2,
+            type: s.lotStyle.lineType,
+          },
+          itemStyle: { color: s.levelStyle.stroke },
+          data: lineData,
+        });
+
+        if (excludedData.length > 0) {
+          seriesOptions.push({
+            name: s.seriesName,
+            type: "scatter",
+            z: 4,
+            data: excludedData,
+          });
+        }
+      }
+
+      const maxLabelLen =
+        effectiveStepScale === "delta"
+          ? 8
+          : orderedLevels.reduce((m, s) => Math.max(m, s.length), 4);
+      const yLeftPad = isCompact
+        ? Math.min(74, Math.max(50, maxLabelLen * 6 + 12))
+        : Math.min(120, Math.max(70, maxLabelLen * 7 + 16));
+      const yRightPad = isCompact
+        ? Math.min(64, Math.max(40, maxRightLabelLen * 6 + 10))
+        : Math.min(148, Math.max(88, maxRightLabelLen * 7 + 16));
+
+      const option: IqcChartOption = {
+        animationDuration: 240,
+        legend: sharedLegend,
+        grid: {
+          top: isCompact ? 44 : 56,
+          right: yRightPad,
+          bottom: showZoom ? 72 : 42,
+          left: yLeftPad,
+        },
+        dataZoom: sharedDataZoom,
+        tooltip: sharedTooltip,
         xAxis: {
           type: "category",
           data: categories,
@@ -509,37 +895,53 @@ export function IqcChartsCanvas({
             hideOverlap: true,
           },
         },
-        yAxis: {
-          type: "category",
-          data: orderedLevels,
-          boundaryGap: true,
-          axisLine: { show: true, lineStyle: { color: "#cbd5e1" } },
-          axisTick: { show: true, lineStyle: { color: "#cbd5e1" } },
-          splitLine: { show: true, lineStyle: { color: "#e2e8f0", type: "dotted" } },
-          axisLabel: {
-            color: "#334155",
-            fontSize: isCompact ? 11 : 12,
-            fontWeight: 600,
-          },
-        },
-        series: [
-          {
-            name: title,
-            type: "line",
-            step: "middle",
-            connectNulls: false,
-            data: seriesData,
-            lineStyle: { color: "#0f4c81", width: 2 },
-            markArea:
-              markAreas.length > 0 ? { silent: true, data: markAreas } : undefined,
-            markLine: {
-              silent: true,
-              symbol: ["none", "none"],
-              animation: false,
-              data: [...horizontalMarkLines, ...verticalMarkLines],
-            },
-          },
-        ],
+        yAxis:
+          effectiveStepScale === "delta"
+            ? {
+                type: "value",
+                min: minDelta,
+                max: maxDelta,
+                interval: 1,
+                name: isCompact ? undefined : "Độ lệch (Δ bậc)",
+                nameGap: 10,
+                nameTextStyle: {
+                  color: "#475569",
+                  fontSize: 11,
+                  fontWeight: 500,
+                },
+                axisLine: { show: true, lineStyle: { color: "#cbd5e1" } },
+                axisTick: { show: true, lineStyle: { color: "#cbd5e1" } },
+                splitLine: {
+                  show: true,
+                  lineStyle: { color: "#e2e8f0", type: "dotted" },
+                },
+                axisLabel: {
+                  color: "#334155",
+                  fontSize: isCompact ? 10 : 11,
+                  fontWeight: 600,
+                  formatter: (val: number) =>
+                    val === 0
+                      ? "0 (Đích)"
+                      : `${val > 0 ? "+" : ""}${Math.round(val)}`,
+                },
+              }
+            : {
+                type: "category",
+                data: orderedLevels,
+                boundaryGap: true,
+                axisLine: { show: true, lineStyle: { color: "#cbd5e1" } },
+                axisTick: { show: true, lineStyle: { color: "#cbd5e1" } },
+                splitLine: {
+                  show: true,
+                  lineStyle: { color: "#e2e8f0", type: "dotted" },
+                },
+                axisLabel: {
+                  color: "#334155",
+                  fontSize: isCompact ? 11 : 12,
+                  fontWeight: 600,
+                },
+              },
+        series: seriesOptions,
       };
 
       chart.setOption(option, true);
@@ -547,23 +949,93 @@ export function IqcChartsCanvas({
     }
 
     // =========================================================================
-    // LEVEY-JENNINGS CHART (QUANT)
+    // 2. LEVEY-JENNINGS CHART (QUANT) — ĐA MỨC & ĐA LÔ (SDI | GIÁ TRỊ THỰC)
     // =========================================================================
-    const primaryTarget =
-      points[points.length - 1]?.target ?? fallbackTarget ?? null;
+    const visibleLevels = new Set(seriesList.map((s) => s.chain.level_no));
+    const activeVisibleSeries =
+      visibleSeries.length > 0 ? visibleSeries : seriesList;
 
-    // Kiểm tra có thể vẽ theo giá trị thực không (cần mốc có Mean & SD > 0)
-    const distinctTargetShapes = new Set<string>();
-    for (const item of points) {
-      if (item.target?.target_mean != null && item.target?.target_sd != null) {
-        distinctTargetShapes.add(
-          `${item.target.target_mean}:${item.target.target_sd}`,
-        );
+    // Ưu tiên mục tiêu của điểm thực tế mới nhất đang hiển thị (tránh lệch đường chuẩn khi lô/mốc mới chưa có điểm)
+    let latestPlottedTarget: IqcTargetDto | null = null;
+    for (let i = slots.length - 1; i >= 0 && !latestPlottedTarget; i--) {
+      const slotItems = slots[i].items;
+      for (let j = slotItems.length - 1; j >= 0; j--) {
+        const tgt = slotItems[j].target;
+        if (
+          tgt?.target_mean != null &&
+          tgt?.target_sd != null &&
+          Number.isFinite(tgt.target_mean) &&
+          Number.isFinite(tgt.target_sd) &&
+          tgt.target_sd > 0
+        ) {
+          latestPlottedTarget = tgt;
+          break;
+        }
       }
     }
-    const hasMultipleQuantTargets = distinctTargetShapes.size > 1;
+
+    const activeChainFallbackTarget =
+      activeVisibleSeries.find((s) => (s.chain.is_active_on_day ?? true) && s.chain.target)
+        ?.chain.target ??
+      activeVisibleSeries[activeVisibleSeries.length - 1]?.targets.slice(-1)[0] ??
+      activeVisibleSeries[activeVisibleSeries.length - 1]?.chain.target ??
+      fallbackTarget ??
+      null;
+
+    const primaryTarget = latestPlottedTarget ?? activeChainFallbackTarget;
+
+    // Phân đoạn bậc thang đường chuẩn theo từng slot hiển thị (dùng trước để xác định có >1 phân đoạn thực tế không)
+    interface LimitSegment {
+      startIdx: number;
+      endIdx: number;
+      mean: number;
+      sd: number;
+    }
+    const segments: LimitSegment[] = [];
+    slots.forEach((slot) => {
+      const targetHolder = [...slot.items]
+        .reverse()
+        .find(
+          (it) =>
+            it.target?.target_mean != null &&
+            it.target?.target_sd != null &&
+            it.target.target_sd > 0,
+        );
+      if (
+        !targetHolder ||
+        targetHolder.target?.target_mean == null ||
+        targetHolder.target?.target_sd == null
+      ) {
+        return;
+      }
+      const m = targetHolder.target.target_mean;
+      const sd = targetHolder.target.target_sd;
+      const prev = segments[segments.length - 1];
+      if (
+        prev &&
+        prev.mean === m &&
+        prev.sd === sd &&
+        prev.endIdx === slot.slotIdx - 1
+      ) {
+        prev.endIdx = slot.slotIdx;
+      } else {
+        segments.push({
+          startIdx: slot.slotIdx,
+          endIdx: slot.slotIdx,
+          mean: m,
+          sd,
+        });
+      }
+    });
+
+    const distinctSegmentShapes = new Set(
+      segments.map((seg) => `${seg.mean}:${seg.sd}`),
+    );
+    const hasSteppedValueTargets =
+      segments.length > 1 && distinctSegmentShapes.size > 1;
 
     const canPlotValue =
+      visibleLevels.size === 1 &&
       ljScale === "value" &&
       primaryTarget?.target_mean != null &&
       primaryTarget?.target_sd != null &&
@@ -571,195 +1043,46 @@ export function IqcChartsCanvas({
       Number.isFinite(primaryTarget.target_sd) &&
       primaryTarget.target_sd > 0;
 
-    // Tính dải trục Y (nếu chế độ Giá trị thực có nhiều mốc khác nhau, mở rộng bao trùm mọi mốc ±4SD)
     let center = 0;
     let step = 1;
     let yMin = -4;
     let yMax = 4;
 
-    if (canPlotValue && primaryTarget?.target_mean != null && primaryTarget?.target_sd != null) {
-      center = primaryTarget.target_mean;
-      step = primaryTarget.target_sd;
+    if (canPlotValue) {
+      const baseSeg = segments.length === 1 ? segments[0] : null;
+      center = baseSeg?.mean ?? primaryTarget!.target_mean!;
+      step = baseSeg?.sd ?? primaryTarget!.target_sd!;
       yMin = center - 4 * step;
       yMax = center + 4 * step;
 
-      if (hasMultipleQuantTargets) {
-        for (const item of points) {
-          const m = item.target?.target_mean;
-          const s = item.target?.target_sd;
-          if (m != null && s != null && s > 0) {
-            yMin = Math.min(yMin, m - 4 * s);
-            yMax = Math.max(yMax, m + 4 * s);
-          }
-          if (item.point.value != null && Number.isFinite(item.point.value)) {
-            yMin = Math.min(yMin, item.point.value);
-            yMax = Math.max(yMax, item.point.value);
-          }
+      if (hasSteppedValueTargets) {
+        // Giữ khung trục Y bám đúng ±4SD của mọi phân đoạn mục tiêu (không để 1 lỗi nhập/điểm loại trừ bóp dẹt đồ thị)
+        yMin = Infinity;
+        yMax = -Infinity;
+        for (const seg of segments) {
+          yMin = Math.min(yMin, seg.mean - 4 * seg.sd);
+          yMax = Math.max(yMax, seg.mean + 4 * seg.sd);
         }
-        const pad = Math.max((yMax - yMin) * 0.05, step * 0.5);
+        const pad = Math.max((yMax - yMin) * 0.04, step * 0.35);
         yMin -= pad;
         yMax += pad;
       }
     }
 
-    const categories: string[] = [];
-    const seriesData: Array<
-      | null
-      | {
-          value: number;
-          plottedItem: PlottedIqcPoint;
-          symbol: string;
-          symbolSize: number;
-          itemStyle: Record<string, unknown>;
-          label: Record<string, unknown>;
-        }
-    > = [];
-    const verticalMarkLines: NonNullable<MarkLineComponentOption["data"]> = [];
-
-    // Lưu các phân đoạn theo control_limit_id để vẽ đường Mean/±SD theo từng mốc CLSI C24
-    interface LimitSegment {
-      startIdx: number;
-      endIdx: number;
-      mean: number;
-      sd: number;
-      effectiveFrom: string;
+    const slotIndexByPointId = new Map<string, number>();
+    for (const slot of slots) {
+      for (const item of slot.items) {
+        slotIndexByPointId.set(item.point.id, slot.slotIdx);
+      }
     }
-    const segments: LimitSegment[] = [];
 
-    points.forEach((item, idx) => {
-      if (idx > 0 && item.breakLineBefore) {
-        const gapIdx = categories.length;
-        categories.push("");
-        seriesData.push(null);
-        if (item.dividerLabel) {
-          const labelText = item.dividerLabel;
-          verticalMarkLines.push({
-            xAxis: gapIdx,
-            lineStyle: {
-              color: item.dividerKind === "lot" ? "#0f4c81" : "#6d28d9",
-              width: 1.5,
-              type: "dashed",
-            },
-            label: {
-              show: true,
-              formatter: () => labelText,
-              position: "insideEndTop",
-              color: item.dividerKind === "lot" ? "#0f4c81" : "#6d28d9",
-              fontSize: 10,
-              fontWeight: 600,
-              backgroundColor: "rgba(255,255,255,0.92)",
-              padding: [2, 4],
-              borderRadius: 3,
-            },
-          });
-        }
-      } else if (idx > 0 && item.dividerLabel) {
-        const labelText = item.dividerLabel;
-        verticalMarkLines.push({
-          xAxis: categories.length,
-          lineStyle: {
-            color: item.dividerKind === "lot" ? "#0f4c81" : "#6d28d9",
-            width: 1.5,
-            type: "dashed",
-          },
-          label: {
-            show: true,
-            formatter: () => labelText,
-            position: "insideEndTop",
-            color: item.dividerKind === "lot" ? "#0f4c81" : "#6d28d9",
-            fontSize: 10,
-            fontWeight: 600,
-            backgroundColor: "rgba(255,255,255,0.92)",
-            padding: [2, 4],
-            borderRadius: 3,
-          },
-        });
-      }
+    const resolveLjY = (item: PlottedIqcPoint): number | null => {
+      const rawY = canPlotValue ? item.point.value : item.point.z_score;
+      if (rawY === null || !Number.isFinite(rawY)) return null;
+      return Math.max(yMin, Math.min(yMax, rawY));
+    };
 
-      const catIdx = categories.length;
-      const catLabel = isCompact
-        ? formatCompactDayVn(item.point.measured_at)
-        : formatShortAxisDateVn(item.point.measured_at);
-      categories.push(catLabel);
-
-      if (
-        item.target?.target_mean != null &&
-        item.target?.target_sd != null &&
-        item.target.target_sd > 0
-      ) {
-        const prevSeg = segments[segments.length - 1];
-        if (
-          prevSeg &&
-          !item.breakLineBefore &&
-          prevSeg.mean === item.target.target_mean &&
-          prevSeg.sd === item.target.target_sd &&
-          prevSeg.endIdx === catIdx - 1
-        ) {
-          prevSeg.endIdx = catIdx;
-        } else {
-          segments.push({
-            startIdx: catIdx,
-            endIdx: catIdx,
-            mean: item.target.target_mean,
-            sd: item.target.target_sd,
-            effectiveFrom: item.target.effective_from,
-          });
-        }
-      }
-
-      const rawY = canPlotValue
-        ? (item.point.value ?? center)
-        : (item.point.z_score ?? 0);
-      const clampedY = Math.max(yMin, Math.min(yMax, rawY));
-      const color = pointStatusColor(item.point.status);
-      const isExcl = item.point.is_excluded;
-      const statusKey = normalizeRunStatus(item.point.status);
-      const ruleCodes = item.point.violations.map((v) =>
-        v.scope === "ACROSS_LEVEL" ? `${v.rule_code}*` : v.rule_code,
-      );
-
-      seriesData.push({
-        value: clampedY,
-        plottedItem: item,
-        symbol: pointSymbolFor(item.point.status, isExcl),
-        symbolSize: isExcl
-          ? 16
-          : statusKey === "REJECT"
-            ? 13
-            : statusKey === "WARNING"
-              ? 12
-              : 9,
-        itemStyle: {
-          color: isExcl ? "#ffffff" : color,
-          borderColor: isExcl ? color : "#ffffff",
-          borderWidth: 2,
-        },
-        label: isExcl
-          ? {
-              show: !isCompact,
-              position: (item.point.z_score ?? 0) >= 0 ? "top" : "bottom",
-              formatter: "/!\\",
-              fontSize: 10,
-              fontWeight: 700,
-              color,
-            }
-          : ruleCodes.length > 0 && !isCompact
-            ? {
-                show: true,
-                position: (item.point.z_score ?? 0) >= 0 ? "top" : "bottom",
-                formatter: ruleCodes.slice(0, 2).join(", "),
-                fontSize: 10,
-                fontWeight: 600,
-                color,
-                backgroundColor: "rgba(255,255,255,0.92)",
-                borderColor: color,
-                borderWidth: 1,
-                borderRadius: 3,
-                padding: [1, 4],
-              }
-            : { show: false },
-      });
-    });
+    const valueDecimals = step < 0.01 ? 4 : step < 0.1 ? 3 : 2;
 
     const formatRefLabel = (k: number, m: number, s: number): string => {
       const prefix = k === 0 ? "Mean" : `${k > 0 ? "+" : ""}${k}SD`;
@@ -767,112 +1090,58 @@ export function IqcChartsCanvas({
         return isCompact ? prefix : k === 0 ? "Mean (0 SD)" : prefix;
       }
       if (isCompact) return prefix;
-      return `${prefix} (${roundHalfUp(m + k * s, 2)})`;
+      return `${prefix} (${formatClinicalNumber(m + k * s, valueDecimals, Math.max(3, valueDecimals))})`;
     };
+
+    const sdSpecs: Array<{
+      k: number;
+      color: string;
+      width: number;
+      type: "solid" | "dashed" | "dotted";
+      labelColor: string;
+      bold?: boolean;
+    }> = [
+      { k: 3, color: "#dc2626", width: 1.4, type: "solid", labelColor: "#dc2626", bold: true },
+      { k: 2, color: "#d97706", width: 1.2, type: "dashed", labelColor: "#b45309", bold: true },
+      { k: 1, color: "#64748b", width: 0.9, type: "dotted", labelColor: "#475569" },
+      { k: 0, color: "#16a34a", width: 1.9, type: "solid", labelColor: "#15803d", bold: true },
+      { k: -1, color: "#64748b", width: 0.9, type: "dotted", labelColor: "#475569" },
+      { k: -2, color: "#d97706", width: 1.2, type: "dashed", labelColor: "#b45309", bold: true },
+      { k: -3, color: "#dc2626", width: 1.4, type: "solid", labelColor: "#dc2626", bold: true },
+    ];
 
     const refLines: NonNullable<MarkLineComponentOption["data"]> = [];
-    const buildSdLinesForRange = (
-      m: number,
-      s: number,
-      range: [number, number] | null,
-      showLabel: boolean,
-    ) => {
-      const specs: Array<{
-        k: number;
-        color: string;
-        width: number;
-        type: "solid" | "dashed" | "dotted";
-        labelColor: string;
-        bold?: boolean;
-      }> = [
-        { k: 3, color: "#dc2626", width: 1.5, type: "solid", labelColor: "#dc2626", bold: true },
-        { k: 2, color: "#d97706", width: 1.25, type: "dashed", labelColor: "#b45309", bold: true },
-        { k: 1, color: "#64748b", width: 1, type: "dotted", labelColor: "#475569" },
-        { k: 0, color: "#16a34a", width: 2, type: "solid", labelColor: "#15803d", bold: true },
-        { k: -1, color: "#64748b", width: 1, type: "dotted", labelColor: "#475569" },
-        { k: -2, color: "#d97706", width: 1.25, type: "dashed", labelColor: "#b45309", bold: true },
-        { k: -3, color: "#dc2626", width: 1.5, type: "solid", labelColor: "#dc2626", bold: true },
-      ];
-
-      for (const spec of specs) {
-        const yVal = m + spec.k * s;
-        const refText = formatRefLabel(spec.k, m, s);
-        if (range) {
-          refLines.push([
-            {
-              coord: [range[0], yVal],
-              lineStyle: { color: spec.color, width: spec.width, type: spec.type },
-            },
-            {
-              coord: [range[1], yVal],
-              label: showLabel
-                ? {
-                    show: true,
-                    formatter: () => refText,
-                    color: spec.labelColor,
-                    fontSize: isCompact ? 10 : 11,
-                    fontWeight: spec.bold ? 600 : 400,
-                  }
-                : { show: false },
-            },
-          ]);
-        } else {
-          refLines.push({
-            yAxis: yVal,
-            lineStyle: { color: spec.color, width: spec.width, type: spec.type },
-            label: {
-              show: showLabel,
-              formatter: () => refText,
-              color: spec.labelColor,
-              fontSize: isCompact ? 10 : 11,
-              fontWeight: spec.bold ? 600 : 400,
-            },
-          });
-        }
-      }
-    };
-
     const multiTargetRefSeries: LineSeriesOption[] = [];
-    const sdBandRatio = step / Math.max(1e-9, yMax - yMin);
-    const tightMultiTargetLabels = sdBandRatio < 0.06;
 
-    if (canPlotValue && hasMultipleQuantTargets && segments.length > 1) {
-      const specs: Array<{
-        k: number;
-        color: string;
-        width: number;
-        type: "solid" | "dashed" | "dotted";
-        labelColor: string;
-        bold?: boolean;
-      }> = [
-        { k: 3, color: "#dc2626", width: 1.4, type: "solid", labelColor: "#dc2626", bold: true },
-        { k: 2, color: "#d97706", width: 1.2, type: "dashed", labelColor: "#b45309", bold: true },
-        { k: 1, color: "#64748b", width: 0.9, type: "dotted", labelColor: "#475569" },
-        { k: 0, color: "#16a34a", width: 1.8, type: "solid", labelColor: "#15803d", bold: true },
-        { k: -1, color: "#64748b", width: 0.9, type: "dotted", labelColor: "#475569" },
-        { k: -2, color: "#d97706", width: 1.2, type: "dashed", labelColor: "#b45309", bold: true },
-        { k: -3, color: "#dc2626", width: 1.4, type: "solid", labelColor: "#dc2626", bold: true },
-      ];
+    if (canPlotValue && hasSteppedValueTargets) {
+      const lastSeg = segments[segments.length - 1];
+      const sdBandRatio = lastSeg.sd / Math.max(1e-9, yMax - yMin);
+      const tightMultiTargetLabels = sdBandRatio < 0.06;
 
-      // Ánh xạ mỗi category index sang (mean, sd) tương ứng của phân đoạn CLSI C24
-      const segByCatIdx = new Map<number, LimitSegment>();
+      const segBySlot = new Map<number, LimitSegment>();
       for (const seg of segments) {
         for (let i = seg.startIdx; i <= seg.endIdx; i++) {
-          segByCatIdx.set(i, seg);
+          segBySlot.set(i, seg);
         }
       }
-      const lastSeg = segments[segments.length - 1];
+      // Nếu slot thiếu target (rất hiếm), kế thừa phân đoạn gần nhất để đường bậc thang không bị đứt ẩn
+      let carrySeg = segments[0];
+      for (let i = 0; i < categories.length; i++) {
+        const found = segBySlot.get(i);
+        if (found) carrySeg = found;
+        else if (carrySeg) segBySlot.set(i, carrySeg);
+      }
 
-      for (const spec of specs) {
-        const lineData = categories.map((_, catIdx) => {
-          const seg = segByCatIdx.get(catIdx);
+      for (const spec of sdSpecs) {
+        const lineData = categories.map((_, slotIdx) => {
+          const seg = segBySlot.get(slotIdx);
           return seg ? seg.mean + spec.k * seg.sd : null;
         });
         const showEndLabel =
           !tightMultiTargetLabels || spec.k === 0 || Math.abs(spec.k) === 3;
         const endText = formatRefLabel(spec.k, lastSeg.mean, lastSeg.sd);
         multiTargetRefSeries.push({
-          name: `ref_${spec.k}`,
+          name: `__ref_${spec.k}`,
           type: "line",
           step: "middle",
           symbol: "none",
@@ -896,11 +1165,25 @@ export function IqcChartsCanvas({
         });
       }
     } else {
-      buildSdLinesForRange(center, step, null, true);
+      for (const spec of sdSpecs) {
+        const yVal = center + spec.k * step;
+        const refText = formatRefLabel(spec.k, center, step);
+        refLines.push({
+          yAxis: yVal,
+          lineStyle: { color: spec.color, width: spec.width, type: spec.type },
+          label: {
+            show: true,
+            formatter: () => refText,
+            color: spec.labelColor,
+            fontSize: isCompact ? 10 : 11,
+            fontWeight: spec.bold ? 600 : 400,
+          },
+        });
+      }
     }
 
     const markAreas: NonNullable<MarkAreaComponentOption["data"]> =
-      !canPlotValue || !hasMultipleQuantTargets
+      !canPlotValue || !hasSteppedValueTargets
         ? [
             [
               {
@@ -940,51 +1223,201 @@ export function IqcChartsCanvas({
           ]
         : [];
 
-    const option: IqcChartOption = {
-      animationDuration: 260,
-      grid: {
-        top: 30,
-        right: isCompact ? 50 : 112,
-        bottom: showZoom ? 72 : 44,
-        left: isCompact ? 46 : 66,
-      },
-      dataZoom: showZoom
-        ? [
-            {
-              type: "inside",
-              start: Math.max(
-                0,
-                Math.round(
-                  ((categories.length - (isCompact ? 12 : 24)) /
-                    Math.max(1, categories.length)) *
-                    100,
-                ),
-              ),
-              end: 100,
-            },
-            {
-              type: "slider",
-              height: 18,
-              bottom: 8,
-              borderColor: "#cbd5e1",
-              fillerColor: "rgba(15, 76, 129, 0.12)",
-            },
-          ]
-        : [],
-      tooltip: {
-        trigger: "item",
-        confine: true,
-        backgroundColor: "#0f172a",
-        borderColor: "#1e293b",
-        textStyle: { color: "#f8fafc", fontSize: 12 },
-        extraCssText:
-          "max-width: min(300px, calc(100vw - 24px)); white-space: normal;",
-        formatter: (params: unknown) => {
-          const p = params as { data?: { plottedItem?: PlottedIqcPoint } } | undefined;
-          if (!p?.data?.plottedItem) return "";
-          return buildTooltipHtml(p.data.plottedItem, "lj", unit);
+    const seriesOptions: Array<LineSeriesOption | ScatterSeriesOption> = [
+      {
+        name: "__iqc_reference_frame",
+        type: "line",
+        silent: true,
+        symbol: "none",
+        tooltip: { show: false },
+        z: 1,
+        data: [],
+        markArea:
+          markAreas.length > 0 ? { silent: true, data: markAreas } : undefined,
+        markLine: {
+          silent: true,
+          symbol: ["none", "none"],
+          animation: false,
+          data: [...refLines, ...verticalMarkLines],
         },
       },
+      ...multiTargetRefSeries,
+    ];
+
+    // Cầu nối qua lô khi reset_on_lot_change = false
+    for (const link of lotBridges) {
+      const yFrom = resolveLjY(link.fromItem);
+      const yTo = resolveLjY(link.toItem);
+      if (yFrom === null || yTo === null) continue;
+      seriesOptions.push({
+        name: `__bridge_${link.levelNo}_${link.fromSlot}_${link.toSlot}`,
+        type: "line",
+        symbol: "none",
+        silent: true,
+        z: 2,
+        tooltip: { show: false },
+        lineStyle: {
+          color: LEVEL_STYLES[link.levelNo].stroke,
+          width: 1.5,
+          type: "dashed",
+          opacity: 0.65,
+        },
+        data: [
+          [link.fromSlot, yFrom],
+          [link.toSlot, yTo],
+        ],
+      });
+    }
+
+    for (const s of seriesList) {
+      const lineData: Array<Record<string, unknown>> = [];
+      const excludedData: Array<Record<string, unknown>> = [];
+
+      const orderedPts = [...s.points].sort((a, b) => {
+        const sa = slotIndexByPointId.get(a.point.id) ?? 0;
+        const sb = slotIndexByPointId.get(b.point.id) ?? 0;
+        return sa - sb;
+      });
+
+      for (const item of orderedPts) {
+        const slotIdx = slotIndexByPointId.get(item.point.id);
+        if (slotIdx === undefined) continue;
+        const yVal = resolveLjY(item);
+        if (yVal === null) {
+          lineData.push({ value: [slotIdx, null] });
+          continue;
+        }
+        const statusKey = normalizeRunStatus(item.point.status);
+        const isReject = statusKey === "REJECT";
+        const isWarn = statusKey === "WARNING";
+        const ruleCodes = item.point.violations.map((v) =>
+          v.scope === "ACROSS_LEVEL" ? `${v.rule_code}*` : v.rule_code,
+        );
+
+        if (item.point.is_excluded) {
+          // Ngắt đường nối tại điểm loại trừ và vẽ rỗng trên lớp scatter cùng tên legend
+          lineData.push({ value: [slotIdx, null] });
+          const borderColor = isReject
+            ? "#dc2626"
+            : isWarn
+              ? "#d97706"
+              : s.levelStyle.stroke;
+          excludedData.push({
+            value: [slotIdx, yVal],
+            plottedItem: item,
+            symbol: s.lotStyle.symbol,
+            symbolSize: 12,
+            itemStyle: {
+              color: "#ffffff",
+              borderColor,
+              borderWidth: 2.2,
+            },
+            label: !isCompact
+              ? {
+                  show: true,
+                  position: (item.point.z_score ?? 0) >= 0 ? "top" : "bottom",
+                  formatter: "/!\\",
+                  fontSize: 9,
+                  fontWeight: 700,
+                  color: "#b45309",
+                }
+              : { show: false },
+          });
+        } else {
+          const labelColor = isReject ? "#dc2626" : "#b45309";
+          lineData.push({
+            value: [slotIdx, yVal],
+            plottedItem: item,
+            symbol: s.lotStyle.symbol,
+            symbolSize: isReject ? 12.5 : isWarn ? 11 : 8,
+            itemStyle: isReject
+              ? {
+                  color: s.levelStyle.stroke,
+                  borderColor: "#dc2626",
+                  borderWidth: 3.2,
+                  shadowColor: "rgba(220, 38, 38, 0.6)",
+                  shadowBlur: 11,
+                }
+              : isWarn
+                ? {
+                    color: s.levelStyle.stroke,
+                    borderColor: "#d97706",
+                    borderWidth: 2.8,
+                    shadowColor: "rgba(217, 119, 6, 0.52)",
+                    shadowBlur: 9,
+                  }
+                : {
+                    color: s.levelStyle.stroke,
+                    borderColor: "#ffffff",
+                    borderWidth: 1.5,
+                  },
+            label:
+              showRuleLabels && ruleCodes.length > 0
+                ? {
+                    show: true,
+                    position: (item.point.z_score ?? 0) >= 0 ? "top" : "bottom",
+                    formatter: ruleCodes.slice(0, 2).join(", "),
+                    fontSize: 9,
+                    fontWeight: 600,
+                    color: labelColor,
+                    backgroundColor: "rgba(255,255,255,0.92)",
+                    borderColor: labelColor,
+                    borderWidth: 1,
+                    borderRadius: 3,
+                    padding: [1, 3],
+                  }
+                : { show: false },
+          });
+        }
+      }
+
+      seriesOptions.push({
+        name: s.seriesName,
+        type: "line",
+        connectNulls: false,
+        smooth: false,
+        z: 3,
+        symbol: s.lotStyle.symbol,
+        lineStyle: {
+          color: s.levelStyle.stroke,
+          width: 2,
+          type: s.lotStyle.lineType,
+        },
+        itemStyle: { color: s.levelStyle.stroke },
+        data: lineData,
+      });
+
+      if (excludedData.length > 0) {
+        seriesOptions.push({
+          name: s.seriesName,
+          type: "scatter",
+          z: 4,
+          data: excludedData,
+        });
+      }
+    }
+
+    const maxYTickLen = canPlotValue
+      ? Math.max(
+          formatClinicalNumber(yMin, valueDecimals, valueDecimals).length,
+          formatClinicalNumber(yMax, valueDecimals, valueDecimals).length,
+        )
+      : 4;
+    const ljLeftPad = isCompact
+      ? Math.min(72, Math.max(46, maxYTickLen * 6.5 + 14))
+      : Math.min(84, Math.max(66, maxYTickLen * 7 + 16));
+
+    const option: IqcChartOption = {
+      animationDuration: 240,
+      legend: sharedLegend,
+      grid: {
+        top: isCompact ? 44 : 56,
+        right: isCompact ? 50 : 122,
+        bottom: showZoom ? 72 : 42,
+        left: ljLeftPad,
+      },
+      dataZoom: sharedDataZoom,
+      tooltip: sharedTooltip,
       xAxis: {
         type: "category",
         data: categories,
@@ -998,14 +1431,15 @@ export function IqcChartsCanvas({
       },
       yAxis: {
         type: "value",
-        min: Number(yMin.toFixed(4)),
-        max: Number(yMax.toFixed(4)),
-        interval: hasMultipleQuantTargets && canPlotValue ? undefined : step,
+        min: Number(yMin.toPrecision(8)),
+        max: Number(yMax.toPrecision(8)),
+        interval: hasSteppedValueTargets && canPlotValue ? undefined : step,
         name: isCompact
           ? undefined
           : canPlotValue
             ? `${unit ? unit : title}`
             : "Z-score (SD)",
+        nameGap: 10,
         nameTextStyle: {
           color: "#475569",
           fontSize: 11,
@@ -1018,60 +1452,46 @@ export function IqcChartsCanvas({
           fontSize: isCompact ? 10 : 11,
           formatter: (val: number) =>
             canPlotValue
-              ? roundHalfUp(val, 2)
+              ? formatClinicalNumber(val, valueDecimals, valueDecimals)
               : `${val > 0 ? "+" : ""}${roundHalfUp(val, 0)}SD`,
         },
         splitLine: { show: false },
       },
-      series: [
-        ...multiTargetRefSeries,
-        {
-          name: title,
-          type: "line",
-          connectNulls: false,
-          smooth: false,
-          z: 3,
-          data: seriesData,
-          lineStyle: { color: "#0f4c81", width: 2 },
-          markArea:
-            markAreas.length > 0 ? { silent: true, data: markAreas } : undefined,
-          markLine: {
-            silent: true,
-            symbol: ["none", "none"],
-            animation: false,
-            data: [...refLines, ...verticalMarkLines],
-          },
-        },
-      ],
+      series: seriesOptions,
     };
 
     chart.setOption(option, true);
   }, [
     chartMode,
     ljScale,
+    stepScale,
     title,
     unit,
-    points,
+    seriesList,
+    stepCompatibility,
     fallbackTarget,
+    hiddenSeries,
+    isViewer,
+    hasCapaModule,
     isCompact,
   ]);
 
   const ariaLabel =
     chartMode === "step"
-      ? `Biểu đồ Step Chart theo bậc cho ${title} (${points.length} điểm)`
-      : `Biểu đồ Levey-Jennings cho ${title} với các đường chuẩn Mean, ±1SD, ±2SD, ±3SD (${points.length} điểm)`;
+      ? `Biểu đồ Step Chart đa mức cho ${title} (${seriesList.length} chuỗi, ${totalPoints} điểm)`
+      : `Biểu đồ Levey-Jennings đa mức cho ${title} (${seriesList.length} chuỗi, ${totalPoints} điểm)`;
 
   return (
     <div className="min-w-0 w-full overflow-hidden">
       <div
         ref={containerRef}
-        style={{ height: isCompact ? Math.min(height, 340) : height }}
+        style={{ height: isCompact ? Math.min(height, 360) : height }}
         className="w-full"
         role="img"
         aria-label={ariaLabel}
         data-testid={chartMode === "step" ? "iqc-step-chart" : "iqc-lj-chart"}
       />
-      {points.length === 0 && fallbackTarget ? (
+      {totalPoints === 0 && fallbackTarget ? (
         <p className="mt-1 text-center text-[11px] text-muted-foreground">
           Chưa có điểm chạy trong khoảng ngày chọn — biểu đồ đang hiển thị sẵn khung mục
           tiêu hiệu lực từ {formatDateVn(fallbackTarget.effective_from)}.

@@ -2068,3 +2068,361 @@ async fn verify_staging(
         );
     }
 }
+
+/// Kiểm thử Gói mở rộng Tab 2: đọc biểu đồ đa Mức + đa Lô trong 1 request,
+/// quyền chỉ đọc VIEWER, phát hiện lô lịch sử theo khoảng ngày và chặn IDOR chéo tenant (gồm hỗn hợp ID).
+#[tokio::test]
+async fn iqc_multi_series_chart_viewer_and_cross_tenant_idor() {
+    let (app, state) = test_env();
+    let staff_a = login(&app, "LABA-KTV").await;
+    let viewer_a = login(&app, "LABA-VWR").await;
+    let admin_b = login(&app, "LABB-ADM").await;
+    let fx = fixture(&state, "QUANT").await;
+
+    let day = vietnam_today() - Duration::days(1);
+    let from = day - Duration::days(10);
+    let start = local_midnight(day);
+
+    // Tạo thêm lô thứ 2 đang hoạt động (reset_on_lot_change = false) và lô lịch sử đã hết hạn cho Mức 1
+    let mut tx = state.db.begin().await.unwrap();
+    let lot1_b: Uuid = sqlx::query_scalar(
+        "INSERT INTO public.qc_lots (tenant_id,lot_number,name,department,level,closed_expiry_date)
+         VALUES ($1,$2,'Lô 2 Mức 1',$3,'L1',$4) RETURNING id",
+    )
+    .bind(fx.tenant)
+    .bind(format!("LOT-1B-{}", &fx.test.simple().to_string()[..6]))
+    .bind(&fx.department)
+    .bind(day + Duration::days(60))
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let chain1_b: Uuid = sqlx::query_scalar(
+        "INSERT INTO public.iqc_chains (tenant_id,equipment_id,test_id,qc_lot_id,level_no)
+         VALUES ($1,$2,$3,$4,1) RETURNING id",
+    )
+    .bind(fx.tenant)
+    .bind(fx.equipment)
+    .bind(fx.test)
+    .bind(lot1_b)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO public.iqc_westgard_configs
+         (tenant_id,chain_id,rules_json,across_level_enabled,reset_on_lot_change,auto_sigma_mode)
+         VALUES ($1,$2,'{\"1-2s\":true,\"1-3s\":true,\"2-2s\":true,\"R-4s\":true}'::jsonb,true,false,false)",
+    )
+    .bind(fx.tenant)
+    .bind(chain1_b)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+
+    let lot1_old: Uuid = sqlx::query_scalar(
+        "INSERT INTO public.qc_lots (tenant_id,lot_number,name,department,level,closed_expiry_date)
+         VALUES ($1,$2,'Lô cũ Mức 1',$3,'L1',$4) RETURNING id",
+    )
+    .bind(fx.tenant)
+    .bind(format!("LOT-1OLD-{}", &fx.test.simple().to_string()[..6]))
+    .bind(&fx.department)
+    .bind(day - Duration::days(1))
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let chain1_old: Uuid = sqlx::query_scalar(
+        "INSERT INTO public.iqc_chains (tenant_id,equipment_id,test_id,qc_lot_id,level_no)
+         VALUES ($1,$2,$3,$4,1) RETURNING id",
+    )
+    .bind(fx.tenant)
+    .bind(fx.equipment)
+    .bind(fx.test)
+    .bind(lot1_old)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+
+    // Thiết lập mục tiêu cho 3 mức gốc + lô 2 + lô cũ
+    for (cid, mean, sd) in [
+        (fx.chain[0], 5.0_f64, 0.2_f64),
+        (fx.chain[1], 10.0_f64, 0.5_f64),
+        (fx.chain[2], 20.0_f64, 1.0_f64),
+        (chain1_b, 5.4_f64, 0.25_f64),
+        (chain1_old, 4.9_f64, 0.2_f64),
+    ] {
+        sqlx::query(
+            "INSERT INTO public.iqc_control_limits
+             (tenant_id,chain_id,effective_from,target_mean,target_sd,tea_percent,source_type)
+             VALUES ($1,$2,$3,$4,$5,10,'LAB_ESTABLISHED')",
+        )
+        .bind(fx.tenant)
+        .bind(cid)
+        .bind(from - Duration::days(30))
+        .bind(mean)
+        .bind(sd)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+
+    // Tạo 1 chuỗi thật ở Lab B để thử tấn công hỗn hợp chain_ids (1 của Lab B + 1 của Lab A)
+    let tenant_b: Uuid =
+        sqlx::query_scalar("SELECT tenant_id FROM public.users WHERE employee_code = 'LABB-ADM'")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    let eq_b: Uuid = sqlx::query_scalar(
+        "SELECT id FROM public.equipment WHERE tenant_id = $1 AND NOT is_deleted LIMIT 1",
+    )
+    .bind(tenant_b)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let test_b: Uuid = sqlx::query_scalar(
+        "SELECT id FROM public.test_catalogs WHERE tenant_id = $1 AND is_active LIMIT 1",
+    )
+    .bind(tenant_b)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let lot_b: Uuid = sqlx::query_scalar(
+        "INSERT INTO public.qc_lots (tenant_id,lot_number,name,department,level,closed_expiry_date)
+         VALUES ($1,$2,'Lô Lab B','BIOCHEMISTRY','L1',$3) RETURNING id",
+    )
+    .bind(tenant_b)
+    .bind(format!("LOT-B-{}", &fx.test.simple().to_string()[..6]))
+    .bind(day + Duration::days(60))
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let chain_b: Uuid = sqlx::query_scalar(
+        "INSERT INTO public.iqc_chains (tenant_id,equipment_id,test_id,qc_lot_id,level_no)
+         VALUES ($1,$2,$3,$4,1) RETURNING id",
+    )
+    .bind(tenant_b)
+    .bind(eq_b)
+    .bind(test_b)
+    .bind(lot_b)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    // Ghi 1 lượt lịch sử cho lô cũ vào day - 5 (còn hạn tại ngày chạy)
+    let (st_old, old_body) = run(
+        &app,
+        &staff_a,
+        local_midnight(day - Duration::days(5)) + Duration::hours(8),
+        json!([{ "chain_id": chain1_old, "value": 4.95 }]),
+        false,
+    )
+    .await;
+    assert_eq!(st_old, StatusCode::CREATED, "{old_body}");
+
+    // Ghi 1 lượt đa mức (L1 +2.5SD, L2 -2.2SD -> R-4s ACROSS_LEVEL, L3 +0.2SD)
+    let (st_multi, multi_body) = run(
+        &app,
+        &staff_a,
+        start + Duration::hours(8),
+        json!([
+            { "chain_id": fx.chain[0], "value": 5.50 },
+            { "chain_id": fx.chain[1], "value": 8.90 },
+            { "chain_id": fx.chain[2], "value": 20.20 }
+        ]),
+        true,
+    )
+    .await;
+    assert_eq!(st_multi, StatusCode::CREATED, "{multi_body}");
+    let shared_batch_id = multi_body["data"]["batch_id"].as_str().unwrap().to_string();
+
+    // Ghi 1 lượt trên lô thứ 2 của Mức 1
+    let (st_b2, b2_body) = run(
+        &app,
+        &staff_a,
+        start + Duration::hours(10),
+        json!([{ "chain_id": chain1_b, "value": 5.45 }]),
+        false,
+    )
+    .await;
+    assert_eq!(st_b2, StatusCode::CREATED, "{b2_body}");
+
+    // 1) GET /chains không có `from` (Tab 1) KHÔNG trả lô hết hạn; có `from` (Tab 2) CÓ trả lô hết hạn có điểm trong khoảng ngày
+    let (st_no_from, no_from) = request(
+        &app,
+        Method::GET,
+        &format!(
+            "{BASE}/chains?equipment_id={}&test_id={}&on={day}",
+            fx.equipment, fx.test
+        ),
+        Some(&viewer_a),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(st_no_from, StatusCode::OK, "{no_from}");
+    let ids_no_from: Vec<&str> = no_from["data"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|c| c["id"].as_str())
+        .collect();
+    assert!(!ids_no_from.contains(&chain1_old.to_string().as_str()));
+
+    let (st_with_from, with_from) = request(
+        &app,
+        Method::GET,
+        &format!(
+            "{BASE}/chains?equipment_id={}&test_id={}&on={day}&from={from}",
+            fx.equipment, fx.test
+        ),
+        Some(&viewer_a),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(st_with_from, StatusCode::OK, "{with_from}");
+    let old_chain_entry = with_from["data"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"].as_str() == Some(&chain1_old.to_string()))
+        .expect("Lô cũ có điểm trong [from, on] phải xuất hiện cho Tab 2");
+    assert_eq!(old_chain_entry["is_active_on_day"], false);
+
+    // 2) VIEWER đọc đa chuỗi trong 1 lần gọi bằng `chain_ids`
+    let chain_ids_param = format!(
+        "{},{},{},{}",
+        fx.chain[0], fx.chain[1], fx.chain[2], chain1_b
+    );
+    let (st_chart, chart_body) = request(
+        &app,
+        Method::GET,
+        &format!("{BASE}/chart?chain_ids={chain_ids_param}&from={from}&to={day}"),
+        Some(&viewer_a),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(st_chart, StatusCode::OK, "{chart_body}");
+    let series = chart_body["data"]["series"]
+        .as_array()
+        .expect("series phải là mảng");
+    assert_eq!(series.len(), 4);
+    let s_l1 = series
+        .iter()
+        .find(|s| s["chain_id"].as_str() == Some(&fx.chain[0].to_string()))
+        .unwrap();
+    let s_l2 = series
+        .iter()
+        .find(|s| s["chain_id"].as_str() == Some(&fx.chain[1].to_string()))
+        .unwrap();
+    let s_l1_b = series
+        .iter()
+        .find(|s| s["chain_id"].as_str() == Some(&chain1_b.to_string()))
+        .unwrap();
+    assert_eq!(s_l1["level_no"], 1);
+    assert_eq!(s_l1["reset_on_lot_change"], true);
+    assert_eq!(s_l1_b["reset_on_lot_change"], false);
+    assert_eq!(s_l1["points"][0]["batch_id"], shared_batch_id);
+    assert_eq!(s_l2["points"][0]["batch_id"], shared_batch_id);
+    assert!(
+        s_l1["points"][0]["violations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v["rule_code"] == "R-4s" && v["scope"] == "ACROSS_LEVEL"),
+        "Phải trả về luật liên mức R-4s trong chuỗi L1: {s_l1}"
+    );
+    assert_eq!(
+        s_l1["points"][0]["actor_name"].as_str(),
+        Some("Ky thuat vien Lab A")
+    );
+
+    // 3) VIEWER lọc theo equipment_id + test_id + levels + qc_lot_ids trong 1 request
+    let (st_filter, filter_body) = request(
+        &app,
+        Method::GET,
+        &format!(
+            "{BASE}/chart?equipment_id={}&test_id={}&levels=1,2&qc_lot_ids={},{}&from={from}&to={day}",
+            fx.equipment, fx.test, fx.lots[0], fx.lots[1]
+        ),
+        Some(&viewer_a),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(st_filter, StatusCode::OK, "{filter_body}");
+    let filtered = filter_body["data"]["series"].as_array().unwrap();
+    assert_eq!(filtered.len(), 2);
+
+    // 4) Chặn IDOR chéo tenant (toàn bộ foreign, hỗn hợp own + foreign, và chế độ lọc)
+    let (st_idor_all, _) = request(
+        &app,
+        Method::GET,
+        &format!(
+            "{BASE}/chart?chain_ids={},{}&from={from}&to={day}",
+            fx.chain[0], fx.chain[1]
+        ),
+        Some(&admin_b),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(st_idor_all, StatusCode::NOT_FOUND);
+
+    let (st_idor_mixed_b, _) = request(
+        &app,
+        Method::GET,
+        &format!(
+            "{BASE}/chart?chain_ids={chain_b},{}&from={from}&to={day}",
+            fx.chain[0]
+        ),
+        Some(&admin_b),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(st_idor_mixed_b, StatusCode::NOT_FOUND);
+
+    let (st_idor_mixed_a, _) = request(
+        &app,
+        Method::GET,
+        &format!(
+            "{BASE}/chart?chain_ids={},{chain_b}&from={from}&to={day}",
+            fx.chain[0]
+        ),
+        Some(&viewer_a),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(st_idor_mixed_a, StatusCode::NOT_FOUND);
+
+    let (st_idor_filter, idor_filter) = request(
+        &app,
+        Method::GET,
+        &format!(
+            "{BASE}/chart?equipment_id={}&test_id={}&levels=1,2&from={from}&to={day}",
+            fx.equipment, fx.test
+        ),
+        Some(&admin_b),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(st_idor_filter, StatusCode::OK, "{idor_filter}");
+    assert_eq!(idor_filter["data"]["series"].as_array().unwrap().len(), 0);
+
+    // 5) Kiểm tra tham số sai bị chặn 422
+    for bad_uri in [
+        format!(
+            "{BASE}/chart?chain_id={}&chain_ids={}&from={from}&to={day}",
+            fx.chain[0], fx.chain[1]
+        ),
+        format!("{BASE}/chart?chain_ids=not-a-uuid&from={from}&to={day}"),
+        format!("{BASE}/chart?chain_ids=&from={from}&to={day}"),
+        format!(
+            "{BASE}/chart?equipment_id={}&test_id={}&levels=1,4&from={from}&to={day}",
+            fx.equipment, fx.test
+        ),
+        format!("{BASE}/chart?from={from}&to={day}"),
+    ] {
+        let (code, body) = request(&app, Method::GET, &bad_uri, Some(&viewer_a), Value::Null).await;
+        assert_eq!(
+            code,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "uri={bad_uri} body={body}"
+        );
+    }
+}

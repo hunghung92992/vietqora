@@ -1035,6 +1035,7 @@ export const apiClient = {
       test_id?: string;
       qc_lot_id?: string;
       on?: string;
+      from?: string;
       historical_id?: string;
     } = {},
   ) =>
@@ -1044,6 +1045,7 @@ export const apiClient = {
         test_id: params.test_id,
         qc_lot_id: params.qc_lot_id,
         on: params.on,
+        from: params.from,
         historical_id: params.historical_id,
       })}`,
     ),
@@ -1120,6 +1122,33 @@ export const apiClient = {
         to: params.to,
         after_at: params.after_at,
         after_id: params.after_id,
+        limit: params.limit,
+      })}`,
+    ),
+
+  getIqcChartSeries: (params: {
+    chain_ids?: string[];
+    equipment_id?: string;
+    test_id?: string;
+    levels?: number[];
+    qc_lot_ids?: string[];
+    from: string;
+    to: string;
+    limit?: number;
+  }) =>
+    apiRequest<IqcChartResponse>(
+      `/iqc/chart${toQuery({
+        chain_ids: params.chain_ids?.length
+          ? params.chain_ids.join(",")
+          : undefined,
+        equipment_id: params.equipment_id,
+        test_id: params.test_id,
+        levels: params.levels?.length ? params.levels.join(",") : undefined,
+        qc_lot_ids: params.qc_lot_ids?.length
+          ? params.qc_lot_ids.join(",")
+          : undefined,
+        from: params.from,
+        to: params.to,
         limit: params.limit,
       })}`,
     ),

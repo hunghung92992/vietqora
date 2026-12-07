@@ -1819,6 +1819,7 @@ export interface IqcOperationalChainDto {
   reset_on_lot_change: boolean;
   auto_sigma_mode: boolean;
   has_run_today: boolean;
+  is_active_on_day?: boolean;
 }
 
 export interface IqcActiveChainsResponse {
@@ -1985,13 +1986,33 @@ export interface IqcChartCursorDto {
   after_id: string;
 }
 
-export interface IqcChartResponse {
+export interface IqcChartSeriesDto {
   chain_id: string;
+  equipment_id: string;
+  equipment_name: string;
+  test_id: string;
+  test_code: string;
+  test_name: string;
+  method_name: string | null;
+  qc_lot_id: string;
+  lot_number: string;
+  level_no: 1 | 2 | 3;
   data_type: TestDataType;
+  unit: string | null;
+  reset_on_lot_change: boolean;
+  targets: IqcTargetDto[];
+  points: IqcChartPointDto[];
+  next_cursor: IqcChartCursorDto | null;
+}
+
+export interface IqcChartResponse {
+  chain_id: string | null;
+  data_type: TestDataType | "";
   unit: string | null;
   targets: IqcTargetDto[];
   points: IqcChartPointDto[];
   next_cursor: IqcChartCursorDto | null;
+  series?: IqcChartSeriesDto[];
 }
 
 export interface UpdateIqcNoteRequest {
