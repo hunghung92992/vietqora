@@ -13,6 +13,7 @@ export interface ConfirmDialogProps {
   confirmLabel?: string;
   cancelLabel?: string;
   destructive?: boolean;
+  focusCancel?: boolean;
   busy?: boolean;
   children?: React.ReactNode;
 }
@@ -26,9 +27,11 @@ export function ConfirmDialog({
   confirmLabel = "Xác nhận",
   cancelLabel = "Hủy bỏ",
   destructive = false,
+  focusCancel = false,
   busy = false,
   children,
 }: ConfirmDialogProps) {
+  const focusSafeAction = destructive || focusCancel;
   return (
     <ModalDialog
       open={open}
@@ -53,6 +56,7 @@ export function ConfirmDialog({
             type="button"
             variant="outline"
             size="sm"
+            data-dialog-autofocus={focusSafeAction ? "" : undefined}
             onClick={onClose}
             disabled={busy}
           >

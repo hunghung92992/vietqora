@@ -1,5 +1,6 @@
 use chrono::{DateTime, Utc};
 use serde::Serialize;
+use serde_json::{Value, json};
 use uuid::Uuid;
 use vietqora_calc_engine::iqc::{sdi, sigma_selection, westgard, westgard_ext};
 use vietqora_db::TenantTx;
@@ -71,6 +72,21 @@ pub(super) struct GradedPoint {
 }
 
 impl GradedPoint {
+    pub(super) fn review_payload(&self) -> Value {
+        json!({
+            "chain_id": self.chain_id,
+            "target": self.target,
+            "value": self.value,
+            "qual_value": self.qual_value,
+            "z_score": self.z_score,
+            "status": self.status,
+            "violations": self.violations.iter().map(|v| (v.rule_code, v.scope, v.severity))
+                .collect::<Vec<_>>(),
+            "enabled_rules": self.enabled_rules,
+            "sigma_frequency_warning": self.sigma_frequency_warning,
+        })
+    }
+
     pub(super) fn status(&self) -> Status {
         self.status
     }

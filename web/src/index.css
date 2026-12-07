@@ -79,9 +79,58 @@
 }
 
 @media (forced-colors: active) {
+  :focus-visible {
+    outline: 2px solid Highlight !important;
+    outline-offset: 2px;
+  }
+
   [aria-current="page"] {
     outline: 2px solid Highlight;
     forced-color-adjust: auto;
+  }
+}
+
+/* Horizontal tablist scrollability fade edges (modern-web-guidance: tabs & scrollability-affordance-hints) */
+@property --fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@supports (animation-timeline: scroll(self inline)) {
+  .tablist-scroll-fade {
+    --fade-size: 2.25rem;
+    scroll-padding-inline: var(--fade-size);
+    scrollbar-width: none;
+    mask:
+      linear-gradient(black, black) no-clip subtract,
+      linear-gradient(to right, black, transparent) 0 0 / var(--fade-start) 100% no-repeat no-clip,
+      linear-gradient(to right, transparent, black) 100% 0 / var(--fade-end) 100% no-repeat no-clip;
+    animation: tablist-reveal-start linear both, tablist-hide-end linear both;
+    animation-timeline: scroll(self inline);
+    animation-range: 0 var(--fade-size), calc(100% - var(--fade-size)) 100%;
+  }
+
+  .tablist-scroll-fade::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@keyframes tablist-reveal-start {
+  to {
+    --fade-start: var(--fade-size);
+  }
+}
+
+@keyframes tablist-hide-end {
+  from {
+    --fade-end: var(--fade-size);
   }
 }
 

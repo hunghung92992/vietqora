@@ -469,6 +469,24 @@ async fn iqc_entry_chart_capa_and_period_invariants() {
     .await
     .unwrap();
     assert_eq!(linked, 5);
+    let ticket_code = a["data"]["ticket_code"].as_str().unwrap();
+    let (status, chart_after_capa) =
+        request(&app, Method::GET, &chart, Some(&viewer), Value::Null).await;
+    assert_eq!(status, StatusCode::OK, "{chart_after_capa}");
+    let chart_pts = chart_after_capa["data"]["points"].as_array().unwrap();
+    assert_eq!(chart_pts[0]["actor_name"], "Ky thuat vien Lab A");
+    let linked_pt = chart_pts
+        .iter()
+        .find(|p| p["id"] == point_id)
+        .expect("violating point in chart");
+    assert!(
+        linked_pt["violations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|v| v["capa_ticket_id"] == capa_id && v["capa_ticket_code"] == ticket_code),
+        "{linked_pt}"
+    );
 
     let note_path = format!("{BASE}/runs/{point_id}");
     let note = json!({ "corrective_note": "Kiểm tra thuốc thử" });
@@ -607,6 +625,31 @@ async fn check_trend_and_sigma(state: &AppState, app: &Router, staff: &str, day:
         .into_iter()
         .enumerate()
     {
+        if second == 6 {
+            let before = iqc_write_snapshot(state, f.tenant).await;
+            let (status, preview) = request(
+                app,
+                Method::POST,
+                &format!("{BASE}/runs/preview"),
+                Some(staff),
+                json!({
+                    "measured_at": start + Duration::seconds(second as i64),
+                    "points": [{"chain_id": trend, "value": value}],
+                }),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{preview}");
+            assert!(
+                preview["data"]["points"][0]["violations"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|finding| finding["rule_code"] == "7T"
+                        && finding["scope"] == "WITHIN_LEVEL"),
+                "{preview}"
+            );
+            assert_eq!(iqc_write_snapshot(state, f.tenant).await, before);
+        }
         let (status, body) = run(
             app,
             staff,
@@ -1679,4 +1722,349 @@ async fn iqc_cross_tenant_idor_and_catalogs_interop() {
     .await;
     assert_eq!(st_dept, StatusCode::CONFLICT, "{dept_body}");
     assert_eq!(dept_body["code"], "RECORD_LOCKED");
+}
+
+#[tokio::test]
+async fn iqc_previews_atomic_worklist_and_reviews_real_sources() {
+    let (app, state) = test_env();
+    let staff = login(&app, "LABA-KTV").await;
+    let admin = login(&app, "LABA-ADM").await;
+    let viewer = login(&app, "LABA-VWR").await;
+    let other = login(&app, "LABB-ADM").await;
+    let day = prev_month_first_day();
+    let measured = local_midnight(day) + Duration::hours(8);
+    let fixtures = [
+        fixture(&state, "QUANT").await,
+        fixture(&state, "QUANT").await,
+        fixture(&state, "QUANT").await,
+    ];
+    let tenant = fixtures[0].tenant;
+    for sample in &fixtures {
+        for id in sample.chain {
+            sqlx::query(
+                "INSERT INTO public.iqc_control_limits
+                  (tenant_id, chain_id, effective_from, target_mean, target_sd)
+                 VALUES ($1, $2, $3, 100, 2)",
+            )
+            .bind(tenant)
+            .bind(id)
+            .bind(day)
+            .execute(&state.db)
+            .await
+            .unwrap();
+        }
+    }
+
+    let runs = vec![
+        json!({"measured_at": measured, "source": "MANUAL", "points": [
+            {"chain_id": fixtures[0].chain[0], "value": 100.0}
+        ]}),
+        json!({"measured_at": measured, "source": "EXCEL", "points": [
+            {"chain_id": fixtures[1].chain[0], "value": 104.5},
+            {"chain_id": fixtures[1].chain[1], "value": 105.0}
+        ]}),
+        json!({"measured_at": measured, "source": "MANUAL", "points": [
+            {"chain_id": fixtures[2].chain[0], "value": 107.0},
+            {"chain_id": fixtures[2].chain[1], "value": 93.0},
+            {"chain_id": fixtures[2].chain[2], "value": 100.0}
+        ]}),
+    ];
+    let before = iqc_write_snapshot(&state, tenant).await;
+    let (code, single) = request(
+        &app,
+        Method::POST,
+        &format!("{BASE}/runs/preview"),
+        Some(&staff),
+        runs[0].clone(),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{single}");
+    assert_eq!(single["data"]["status"], "PASS");
+    let (code, preview) = request(
+        &app,
+        Method::POST,
+        &format!("{BASE}/runs/batch/preview"),
+        Some(&staff),
+        json!({"runs": runs}),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{preview}");
+    let graded = preview["data"].as_array().unwrap();
+    assert_eq!(graded.len(), 3);
+    assert_eq!(
+        graded[0]["result"]["review_key"],
+        single["data"]["review_key"]
+    );
+    for (index, rule) in [(1, "2-2s"), (2, "R-4s")] {
+        let point = &graded[index]["result"]["points"][0];
+        assert_eq!(point["status"], "REJECT", "{point}");
+        assert!(
+            point["violations"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|finding| finding["rule_code"] == rule && finding["scope"] == "ACROSS_LEVEL"),
+            "{point}"
+        );
+    }
+    assert_eq!(iqc_write_snapshot(&state, tenant).await, before);
+
+    for (path, body) in [
+        ("runs/preview", runs[0].clone()),
+        ("runs/batch/preview", json!({"runs": runs})),
+        ("runs/batch", json!({"runs": runs})),
+    ] {
+        let (code, _) = request(
+            &app,
+            Method::POST,
+            &format!("{BASE}/{path}"),
+            Some(&viewer),
+            body,
+        )
+        .await;
+        assert_eq!(code, StatusCode::FORBIDDEN, "{path}");
+    }
+    let (code, _) = request(
+        &app,
+        Method::POST,
+        &format!("{BASE}/runs/preview"),
+        Some(&other),
+        runs[0].clone(),
+    )
+    .await;
+    assert_eq!(code, StatusCode::NOT_FOUND);
+
+    let mut reviewed = runs.clone();
+    for (run, grade) in reviewed.iter_mut().zip(graded) {
+        run["review_key"] = grade["result"]["review_key"].clone();
+    }
+    let mut invalid = reviewed.clone();
+    invalid[2]["points"][0]["value"] = json!(100.0);
+    let (code, _) = request(
+        &app,
+        Method::POST,
+        &format!("{BASE}/runs/batch"),
+        Some(&staff),
+        json!({"runs": invalid}),
+    )
+    .await;
+    assert_eq!(code, StatusCode::CONFLICT);
+    assert_eq!(iqc_write_snapshot(&state, tenant).await, before);
+    let (code, _) = request(
+        &app,
+        Method::POST,
+        &format!("{BASE}/runs/batch"),
+        Some(&staff),
+        json!({"runs": runs}),
+    )
+    .await;
+    assert_eq!(code, StatusCode::CONFLICT);
+    sqlx::query(
+        "UPDATE public.iqc_chains SET method_name = 'Phương pháp mới' WHERE tenant_id=$1 AND id=$2",
+    )
+    .bind(tenant)
+    .bind(fixtures[0].chain[0])
+    .execute(&state.db)
+    .await
+    .unwrap();
+    let (code, _) = request(
+        &app,
+        Method::POST,
+        &format!("{BASE}/runs/batch"),
+        Some(&staff),
+        json!({"runs": reviewed}),
+    )
+    .await;
+    assert_eq!(code, StatusCode::CONFLICT);
+    assert_eq!(iqc_write_snapshot(&state, tenant).await, before);
+    sqlx::query("UPDATE public.iqc_chains SET method_name = NULL WHERE tenant_id=$1 AND id=$2")
+        .bind(tenant)
+        .bind(fixtures[0].chain[0])
+        .execute(&state.db)
+        .await
+        .unwrap();
+    let (code, saved) = request(
+        &app,
+        Method::POST,
+        &format!("{BASE}/runs/batch"),
+        Some(&staff),
+        json!({"runs": reviewed}),
+    )
+    .await;
+    assert_eq!(code, StatusCode::CREATED, "{saved}");
+    for (index, expected) in graded.iter().enumerate() {
+        let actual = &saved["data"][index];
+        assert_eq!(actual["review_key"], expected["result"]["review_key"]);
+        assert_eq!(actual["status"], expected["result"]["status"]);
+        assert_eq!(actual["points"].as_array().unwrap().len(), index + 1);
+    }
+
+    let history_path = format!(
+        "{BASE}/runs?from={day}&to={day}&equipment_id={}&test_id={}&qc_lot_id={}&source=EXCEL&status=REJECT",
+        fixtures[1].equipment, fixtures[1].test, fixtures[1].lots[1],
+    );
+    let (code, history) =
+        request(&app, Method::GET, &history_path, Some(&viewer), Value::Null).await;
+    assert_eq!(code, StatusCode::OK, "{history}");
+    let items = history["data"]["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["batch_id"], saved["data"][1]["batch_id"]);
+    assert_eq!(items[0]["points"].as_array().unwrap().len(), 2);
+    assert_eq!(items[0]["points"][0]["z_score"], 2.25);
+    assert!(items[0]["created_at"].is_string());
+    assert!(items[0]["actor_name"].is_string());
+    assert_eq!(items[0]["points"][0]["is_excluded"], false);
+    assert_eq!(items[0]["points"][0]["is_locked"], false);
+    let (code, cross) = request(&app, Method::GET, &history_path, Some(&other), Value::Null).await;
+    assert_eq!(code, StatusCode::OK, "{cross}");
+    assert_eq!(cross["data"]["items"], json!([]));
+
+    verify_staging(
+        &app,
+        &state,
+        &fixtures[0],
+        [&staff, &admin, &viewer, &other],
+        measured,
+    )
+    .await;
+}
+
+async fn iqc_write_snapshot(state: &AppState, tenant: Uuid) -> (i64, i64, i64, Option<String>) {
+    sqlx::query_as(
+        "SELECT (SELECT count(*) FROM public.iqc_runs WHERE tenant_id = $1),
+                (SELECT count(*) FROM public.iqc_violations WHERE tenant_id = $1),
+                (SELECT count(*) FROM public.audit_logs WHERE tenant_id = $1),
+                (SELECT current_hash::text FROM public.audit_logs WHERE tenant_id = $1 ORDER BY id DESC LIMIT 1)",
+    )
+    .bind(tenant).fetch_one(&state.db).await.unwrap()
+}
+
+async fn verify_staging(
+    app: &Router,
+    state: &AppState,
+    fixture: &Fixture,
+    tokens: [&str; 4],
+    measured: DateTime<Utc>,
+) {
+    let [staff, admin, viewer, other] = tokens;
+    for (index, source, stored) in [(1, "LIS_AUTO", "LIS"), (2, "ANALYZER_AUTO", "EDGE")] {
+        let stage = Uuid::new_v4();
+        let message: Uuid = sqlx::query_scalar(
+            "INSERT INTO public.lis_device_messages (tenant_id,equipment_id,raw_payload)
+             VALUES ($1,$2,'QC integration') RETURNING id",
+        )
+        .bind(fixture.tenant)
+        .bind(fixture.equipment)
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO public.iqc_staged_points
+              (tenant_id,batch_id,chain_id,source,source_message_id,measured_at,value)
+              VALUES ($1,$2,$3,$4,$5,$6,100)",
+        )
+        .bind(fixture.tenant)
+        .bind(stage)
+        .bind(fixture.chain[index])
+        .bind(source)
+        .bind(message)
+        .bind(measured)
+        .execute(&state.db)
+        .await
+        .unwrap();
+        let list = format!(
+            "{BASE}/staging?source={source}&equipment_id={}",
+            fixture.equipment
+        );
+        let preview_path = format!("{BASE}/staging/{stage}/preview");
+        let approve_path = format!("{BASE}/staging/{stage}/approve");
+        let (code, inbox) = request(app, Method::GET, &list, Some(staff), Value::Null).await;
+        assert_eq!(code, StatusCode::OK, "{inbox}");
+        assert_eq!(inbox["data"]["items"][0]["id"], stage.to_string());
+        assert_eq!(inbox["data"]["items"][0]["source"], source);
+        let (code, _) = request(app, Method::GET, &list, Some(viewer), Value::Null).await;
+        assert_eq!(code, StatusCode::FORBIDDEN);
+        for (token, expected) in [
+            (viewer, StatusCode::FORBIDDEN),
+            (other, StatusCode::NOT_FOUND),
+        ] {
+            let (code, _) =
+                request(app, Method::POST, &preview_path, Some(token), Value::Null).await;
+            assert_eq!(code, expected);
+            let (code, _) = request(
+                app,
+                Method::POST,
+                &approve_path,
+                Some(token),
+                json!({"review_key": "unreviewed"}),
+            )
+            .await;
+            assert_eq!(code, expected);
+        }
+        let before = iqc_write_snapshot(state, fixture.tenant).await;
+        let (code, preview) =
+            request(app, Method::POST, &preview_path, Some(staff), Value::Null).await;
+        assert_eq!(code, StatusCode::OK, "{preview}");
+        assert_eq!(iqc_write_snapshot(state, fixture.tenant).await, before);
+        let approval = json!({"review_key": preview["data"]["review_key"]});
+        let (code, _) = request(
+            app,
+            Method::POST,
+            &approve_path,
+            Some(staff),
+            approval.clone(),
+        )
+        .await;
+        assert_eq!(code, StatusCode::FORBIDDEN);
+        let (code, saved) = request(
+            app,
+            Method::POST,
+            &approve_path,
+            Some(admin),
+            approval.clone(),
+        )
+        .await;
+        assert_eq!(code, StatusCode::CREATED, "{saved}");
+        let (code, _) = request(app, Method::POST, &approve_path, Some(admin), approval).await;
+        assert_eq!(code, StatusCode::CONFLICT);
+        let db_source: String = sqlx::query_scalar(
+            "SELECT r.source FROM public.iqc_staged_points s
+             JOIN public.iqc_runs r ON (r.tenant_id,r.id)=(s.tenant_id,s.approved_run_id)
+             WHERE s.tenant_id=$1 AND s.batch_id=$2",
+        )
+        .bind(fixture.tenant)
+        .bind(stage)
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
+        assert_eq!(db_source, stored);
+        let audited_message: String = sqlx::query_scalar(
+            "SELECT after_json #>> '{staging_origin,source_message_id}'
+             FROM public.audit_logs WHERE tenant_id=$1 AND action='IQC_RECORD_RUN'
+               AND after_json #>> '{staging_origin,batch_id}' = $2",
+        )
+        .bind(fixture.tenant)
+        .bind(stage.to_string())
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
+        assert_eq!(audited_message, message.to_string());
+        let day = (measured + Duration::hours(7)).date_naive();
+        let (code, history) = request(
+            app,
+            Method::GET,
+            &format!(
+                "{BASE}/runs?from={day}&to={day}&source={source}&equipment_id={}",
+                fixture.equipment
+            ),
+            Some(viewer),
+            Value::Null,
+        )
+        .await;
+        assert_eq!(code, StatusCode::OK, "{history}");
+        assert_eq!(
+            history["data"]["items"][0]["batch_id"],
+            saved["data"]["batch_id"]
+        );
+    }
 }

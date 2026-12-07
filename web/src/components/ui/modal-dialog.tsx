@@ -45,6 +45,12 @@ export function ModalDialog({
 
     if (open && !dialog.open && dialog.isConnected) {
       dialog.showModal();
+      const autoFocusTarget = dialog.querySelector<HTMLElement>(
+        "[data-dialog-autofocus]:not(:disabled)",
+      );
+      if (autoFocusTarget) {
+        autoFocusTarget.focus();
+      }
     } else if (!open && dialog.open) {
       dialog.close();
     }

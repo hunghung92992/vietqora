@@ -26,6 +26,7 @@ import type {
   CreateLisMapRequest,
   CreateMaintenanceLogRequest,
   CreateQcLotRequest,
+  CreateStepTargetRequest,
   CreateStockTransactionRequest,
   CreateStockTransactionResponse,
   CreateSuperLabRequest,
@@ -45,7 +46,18 @@ import type {
   InventoryItemDto,
   InventoryLotDto,
   InventorySummaryDto,
+  IqcActiveChainsResponse,
+  IqcAutoSource,
+  IqcCapaLinkDto,
   IqcChainDto,
+  IqcChartResponse,
+  IqcHistoryQuery,
+  IqcHistoryResponse,
+  IqcInboxResponse,
+  IqcRunResultDto,
+  IqcSharedFilters,
+  IqcTargetDto,
+  IqcWorklistPreviewDto,
   LabSettingsResponse,
   LabStatusSummary,
   LisDeviceTestMapDto,
@@ -60,6 +72,7 @@ import type {
   PushToQcLotRequest,
   PushToQcLotResponse,
   QcLotDto,
+  RecordIqcRunRequest,
   RegisterLabRequest,
   RegisterLabResponse,
   Setup2faResponse,
@@ -76,6 +89,8 @@ import type {
   UpdateInventoryItemRequest,
   UpdateInventoryLotRequest,
   UpdateIqcChainRequest,
+  UpdateIqcNoteRequest,
+  UpdateIqcNoteResponse,
   UpdateLabSettingsRequest,
   UpdateLabStatusRequest,
   UpdateLabUserRequest,
@@ -1012,6 +1027,118 @@ export const apiClient = {
       method: "POST",
       body,
     }),
+
+  // MOD-003 — Vận hành Nội kiểm IQC (Gói 1A / 1B)
+  listActiveIqcChains: (
+    params: {
+      equipment_id?: string;
+      test_id?: string;
+      qc_lot_id?: string;
+      on?: string;
+      historical_id?: string;
+    } = {},
+  ) =>
+    apiRequest<IqcActiveChainsResponse>(
+      `/iqc/chains${toQuery({
+        equipment_id: params.equipment_id,
+        test_id: params.test_id,
+        qc_lot_id: params.qc_lot_id,
+        on: params.on,
+        historical_id: params.historical_id,
+      })}`,
+    ),
+
+  createIqcStepTarget: (chainId: string, body: CreateStepTargetRequest) =>
+    apiRequest<IqcTargetDto>(
+      `/iqc/chains/${encodeURIComponent(chainId)}/step-targets`,
+      {
+        method: "POST",
+        body,
+      },
+    ),
+
+  /** @deprecated Tab Nhập liệu dùng recordIqcWorklist và review_key từ API preview. */
+  recordIqcRun: (body: RecordIqcRunRequest) =>
+    apiRequest<IqcRunResultDto>("/iqc/runs", {
+      method: "POST",
+      body,
+    }),
+
+  previewIqcWorklist: (runs: RecordIqcRunRequest[], signal?: AbortSignal) =>
+    apiRequest<IqcWorklistPreviewDto[]>("/iqc/runs/batch/preview", {
+      method: "POST",
+      body: { runs },
+      signal,
+    }),
+
+  recordIqcWorklist: (runs: RecordIqcRunRequest[]) =>
+    apiRequest<IqcRunResultDto[]>("/iqc/runs/batch", {
+      method: "POST",
+      body: { runs },
+    }),
+
+  getIqcHistory: (params: IqcHistoryQuery) =>
+    apiRequest<IqcHistoryResponse>(`/iqc/runs${toQuery({ ...params })}`),
+
+  getIqcInbox: (source: IqcAutoSource, filters: IqcSharedFilters, cursor: IqcInboxResponse["next_cursor"]) =>
+    apiRequest<IqcInboxResponse>(`/iqc/staging${toQuery({ source, ...filters, ...cursor })}`),
+
+  previewIqcStagedRun: (id: string) =>
+    apiRequest<IqcRunResultDto>(`/iqc/staging/${encodeURIComponent(id)}/preview`, {
+      method: "POST",
+    }),
+
+  approveIqcStagedRun: (id: string, reviewKey: string) =>
+    apiRequest<IqcRunResultDto>(`/iqc/staging/${encodeURIComponent(id)}/approve`, {
+      method: "POST",
+      body: { review_key: reviewKey },
+    }),
+
+  updateIqcRunNote: (runId: string, body: UpdateIqcNoteRequest) =>
+    apiRequest<UpdateIqcNoteResponse>(
+      `/iqc/runs/${encodeURIComponent(runId)}`,
+      {
+        method: "PATCH",
+        body,
+      },
+    ),
+
+  getIqcChart: (params: {
+    chain_id: string;
+    level_no?: number;
+    from: string;
+    to: string;
+    after_at?: string;
+    after_id?: string;
+    limit?: number;
+  }) =>
+    apiRequest<IqcChartResponse>(
+      `/iqc/chart${toQuery({
+        chain_id: params.chain_id,
+        level_no: params.level_no,
+        from: params.from,
+        to: params.to,
+        after_at: params.after_at,
+        after_id: params.after_id,
+        limit: params.limit,
+      })}`,
+    ),
+
+  createIqcCapaFromRun: (runId: string) =>
+    apiRequest<IqcCapaLinkDto>(
+      `/iqc/runs/${encodeURIComponent(runId)}/capa`,
+      {
+        method: "POST",
+      },
+    ),
+
+  createIqcCapaFromViolation: (violationId: string) =>
+    apiRequest<IqcCapaLinkDto>(
+      `/iqc/violations/${encodeURIComponent(violationId)}/capa`,
+      {
+        method: "POST",
+      },
+    ),
 
   // MOD-011 — Sự cố, SKPH & CAPA
   getCapaSummary: () => apiRequest<CapaSummaryDto>("/capa/summary"),

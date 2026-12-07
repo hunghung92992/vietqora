@@ -10,7 +10,7 @@ select plan(10);
 -- 1) Đúng 43 bảng nghiệp vụ trong schema public.
 select is(
   (select count(*)::integer from pg_tables where schemaname = 'public'),
-  47,
+  48,
   'Schema public bao gom cac bang XN.QTQL.020 va XN.QTQL.017'
 );
 
@@ -46,6 +46,7 @@ select is(
     'iqc_runs',
     'iqc_schedules',
     'iqc_sigma_snapshots',
+    'iqc_staged_points',
     'iqc_violations',
     'iqc_westgard_configs',
     'iso2429_cabinets',

@@ -99,7 +99,6 @@ export const NAV_GROUPS: NavGroupDef[] = [
         label: "Nội kiểm IQC",
         moduleCode: "MOD-003",
         icon: Activity,
-        phase: "GĐ 2",
       },
       {
         to: "/eqa",

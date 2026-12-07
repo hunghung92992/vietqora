@@ -1774,3 +1774,243 @@ export interface UpdateCapaActionRequest {
   due_date?: string | null;
   completed?: boolean;
 }
+
+// =============================================================================
+// MOD-003 (/iqc) — Vận hành Nội kiểm IQC (Gói 1A / 1B)
+// =============================================================================
+
+export type IqcAutoSource = "LIS_AUTO" | "ANALYZER_AUTO";
+export type IqcRunSource = "MANUAL" | "EXCEL" | IqcAutoSource;
+export type IqcRunStatus = "PASS" | "WARNING" | "REJECT";
+export type IqcViolationSeverity = "WARNING" | "REJECT";
+export type IqcViolationScope = "WITHIN_LEVEL" | "ACROSS_LEVEL";
+
+export interface IqcStepTargetDto {
+  levels: string[];
+  expected: string;
+  tolerance_steps: number;
+}
+
+export interface IqcTargetDto {
+  id: string;
+  effective_from: string;
+  effective_to: string | null;
+  target_mean: number | null;
+  target_sd: number | null;
+  tea_percent: number | null;
+  step_target: IqcStepTargetDto | null;
+}
+
+export interface IqcOperationalChainDto {
+  id: string;
+  equipment_id: string;
+  equipment_name: string;
+  test_id: string;
+  test_code: string;
+  test_name: string;
+  data_type: TestDataType;
+  unit: string | null;
+  qc_lot_id: string;
+  lot_number: string;
+  level_no: 1 | 2 | 3;
+  method_name: string | null;
+  target: IqcTargetDto | null;
+  across_level_enabled: boolean;
+  reset_on_lot_change: boolean;
+  auto_sigma_mode: boolean;
+  has_run_today: boolean;
+}
+
+export interface IqcActiveChainsResponse {
+  on: string;
+  items: IqcOperationalChainDto[];
+}
+
+export interface RecordIqcRunPointInput {
+  chain_id: string;
+  value?: number;
+  qual_value?: string;
+}
+
+export interface RecordIqcRunRequest {
+  measured_at?: string;
+  source?: "MANUAL" | "EXCEL";
+  across_level?: boolean;
+  points: RecordIqcRunPointInput[];
+  review_key?: string;
+}
+
+export interface IqcGradedViolationDto {
+  id: string;
+  rule_code: string;
+  severity: IqcViolationSeverity;
+  scope: IqcViolationScope;
+}
+
+export interface IqcGradedPointDto {
+  id: string;
+  chain_id: string;
+  level_no: number;
+  target: IqcTargetDto;
+  value: number | null;
+  qual_value: string | null;
+  z_score: number | null;
+  status: IqcRunStatus;
+  violations: IqcGradedViolationDto[];
+  sigma_frequency_warning: boolean;
+}
+
+export interface IqcRunResultDto {
+  batch_id: string;
+  status: IqcRunStatus;
+  measured_at: string;
+  points: IqcGradedPointDto[];
+  review_key: string;
+}
+
+export type IqcWorklistPreviewDto = { result: IqcRunResultDto } | { error: string };
+
+export interface IqcFilterChainDto {
+  equipment_id: string;
+  equipment_name: string;
+  test_id: string;
+  test_code: string;
+  test_name: string;
+  qc_lot_id: string;
+  lot_number: string;
+}
+
+export interface IqcSharedFilters {
+  equipment_id?: string;
+  test_id?: string;
+  qc_lot_id?: string;
+}
+
+export interface IqcHistoryQuery extends IqcSharedFilters {
+  from: string;
+  to: string;
+  source?: IqcRunSource;
+  status?: IqcRunStatus;
+  before_at?: string;
+  before_id?: string;
+}
+
+export interface IqcHistoryPointDto {
+  id: string;
+  chain_id: string;
+  qc_lot_id: string;
+  lot_number: string;
+  level_no: 1 | 2 | 3;
+  value: number | null;
+  qual_value: string | null;
+  z_score: number | null;
+  status: IqcRunStatus;
+  is_excluded: boolean;
+  is_locked: boolean;
+  is_hard_locked: boolean;
+  violations: IqcChartViolationDto[];
+}
+
+export interface IqcHistoryBatchDto {
+  batch_id: string;
+  created_at: string;
+  measured_at: string;
+  equipment_id: string;
+  equipment_name: string;
+  test_id: string;
+  test_code: string;
+  test_name: string;
+  method_name: string | null;
+  data_type: IqcOperationalChainDto["data_type"];
+  source: string;
+  status: IqcRunStatus;
+  actor_name: string | null;
+  points: IqcHistoryPointDto[];
+}
+
+export interface IqcHistoryResponse {
+  items: IqcHistoryBatchDto[];
+  filter_chains: IqcFilterChainDto[];
+  next_cursor: { before_at: string; before_id: string } | null;
+}
+
+export interface IqcStagedBatchDto {
+  id: string;
+  source: IqcAutoSource;
+  equipment_name: string;
+  test_code: string;
+  test_name: string;
+  method_name: string | null;
+  measured_at: string;
+  points: Pick<IqcHistoryPointDto,
+    "chain_id" | "level_no" | "lot_number" | "value" | "qual_value">[];
+}
+
+export interface IqcInboxResponse {
+  connected: boolean;
+  items: IqcStagedBatchDto[];
+  next_cursor: { after_at: string; after_id: string } | null;
+}
+
+export interface IqcChartViolationDto {
+  id: string;
+  rule_code: string;
+  severity: IqcViolationSeverity;
+  scope: IqcViolationScope;
+  capa_ticket_id: string | null;
+  capa_ticket_code: string | null;
+}
+
+export interface IqcChartPointDto {
+  id: string;
+  batch_id: string;
+  control_limit_id: string;
+  level_no: number;
+  value: number | null;
+  qual_value: string | null;
+  z_score: number | null;
+  status: string;
+  source: string;
+  measured_at: string;
+  actor_name: string | null;
+  is_excluded: boolean;
+  exclude_reason: string | null;
+  corrective_note: string | null;
+  is_locked: boolean;
+  violations: IqcChartViolationDto[];
+}
+
+export interface IqcChartCursorDto {
+  after_at: string;
+  after_id: string;
+}
+
+export interface IqcChartResponse {
+  chain_id: string;
+  data_type: TestDataType;
+  unit: string | null;
+  targets: IqcTargetDto[];
+  points: IqcChartPointDto[];
+  next_cursor: IqcChartCursorDto | null;
+}
+
+export interface UpdateIqcNoteRequest {
+  corrective_note: string;
+}
+
+export interface UpdateIqcNoteResponse {
+  id: string;
+  corrective_note: string;
+}
+
+export interface IqcCapaLinkDto {
+  id: string;
+  ticket_code: string;
+  iqc_batch_id: string;
+}
+
+export interface CreateStepTargetRequest {
+  effective_from: string;
+  effective_to?: string | null;
+  target: IqcStepTargetDto;
+}

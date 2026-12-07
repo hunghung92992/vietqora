@@ -38,6 +38,11 @@ const CatalogsPage = lazy(() =>
     default: m.CatalogsPage,
   })),
 );
+const IqcPage = lazy(() =>
+  import("@/pages/IqcPage").then((m) => ({
+    default: m.IqcPage,
+  })),
+);
 const CapaPage = lazy(() =>
   import("@/pages/CapaPage").then((m) => ({
     default: m.CapaPage,
@@ -97,18 +102,7 @@ export function App() {
                 {/* Giai đoạn 2 — Thiết bị/Kho FEFO, Danh mục, IQC & Cầu nối LIS */}
                 <Route path="/equipment-inventory" element={<EquipmentInventoryPage />} />
                 <Route path="/catalogs" element={<CatalogsPage />} />
-                <Route
-                  path="/iqc"
-                  element={
-                    <ModulePlaceholderPage
-                      moduleCode="MOD-003"
-                      phase="Giai đoạn 2 · Bước 2.3"
-                      title="Nội kiểm IQC Nâng cao"
-                      description="Nhập liệu 1–3 mức, biểu đồ Levey-Jennings / Step Chart, 12 quy tắc Westgard + 7T + Across-Level, Six Sigma, CUSUM, Youden, OPSpecs và cơ chế Hard-Lock."
-                      plannedEndpoint="/api/v1/iqc/runs, /api/v1/iqc/hard-lock/unlock, /api/v1/iqc/months/lock"
-                    />
-                  }
-                />
+                <Route path="/iqc" element={<IqcPage />} />
                 <Route
                   path="/lis-bridge"
                   element={

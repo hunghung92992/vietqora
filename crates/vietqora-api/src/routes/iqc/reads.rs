@@ -4,7 +4,7 @@ use axum::extract::{Extension, Query, State};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sqlx::types::Json as DbJson;
+use sqlx::{Row, postgres::PgRow, types::Json as DbJson};
 use uuid::Uuid;
 use vietqora_db::TenantTx;
 use vietqora_domain::{ApiError, ApiResponse, TenantContext};
@@ -25,6 +25,7 @@ pub(super) struct ChainsQuery {
     test_id: Option<Uuid>,
     qc_lot_id: Option<Uuid>,
     on: Option<NaiveDate>,
+    historical_id: Option<Uuid>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -58,6 +59,7 @@ pub(super) struct Chain {
     pub across_level_enabled: bool,
     pub reset_on_lot_change: bool,
     pub auto_sigma_mode: bool,
+    has_run_today: bool,
 }
 
 #[derive(Serialize)]
@@ -74,13 +76,15 @@ pub(super) async fn list_chains(
     let day = req.on.unwrap_or_else(vietnam_today);
     validate_clinical_date(day)?;
     let mut tx = begin(&state, &ctx).await?;
-    let items = active_chains(
+    let ids = req.historical_id.map(|id| [id]);
+    let items = load_chains(
         &mut tx,
         day,
         req.equipment_id,
         req.test_id,
         req.qc_lot_id,
-        None,
+        ids.as_ref().map(|ids| ids.as_slice()),
+        req.historical_id.is_some(),
     )
     .await?;
     tx.commit().await?;
@@ -95,6 +99,18 @@ pub(super) async fn active_chains(
     lot: Option<Uuid>,
     ids: Option<&[Uuid]>,
 ) -> Result<Vec<Chain>, ApiError> {
+    load_chains(tx, day, equipment, test, lot, ids, false).await
+}
+
+async fn load_chains(
+    tx: &mut TenantTx<'_>,
+    day: NaiveDate,
+    equipment: Option<Uuid>,
+    test: Option<Uuid>,
+    lot: Option<Uuid>,
+    ids: Option<&[Uuid]>,
+    historical: bool,
+) -> Result<Vec<Chain>, ApiError> {
     let rows: Vec<DbJson<Chain>> = sqlx::query_scalar(
         "SELECT jsonb_build_object(
              'id', c.id, 'equipment_id', c.equipment_id, 'equipment_name', e.name,
@@ -104,7 +120,16 @@ pub(super) async fn active_chains(
              'target', to_jsonb(target), 'rules_json', w.rules_json,
              'across_level_enabled', coalesce(w.across_level_enabled, true),
              'reset_on_lot_change', coalesce(w.reset_on_lot_change, true),
-             'auto_sigma_mode', coalesce(w.auto_sigma_mode, false)
+             'auto_sigma_mode', coalesce(w.auto_sigma_mode, false),
+             'has_run_today', NOT $7 AND EXISTS (
+                SELECT 1 FROM public.iqc_runs r
+                WHERE (r.tenant_id, r.chain_id) = (c.tenant_id, c.id)
+                  AND r.status <> 'PENDING'
+                  AND r.measured_at >= (date_trunc('day', now() AT TIME ZONE 'Asia/Ho_Chi_Minh')
+                    AT TIME ZONE 'Asia/Ho_Chi_Minh')
+                  AND r.measured_at < ((date_trunc('day', now() AT TIME ZONE 'Asia/Ho_Chi_Minh')
+                    + interval '1 day') AT TIME ZONE 'Asia/Ho_Chi_Minh')
+             )
          )
          FROM public.iqc_chains c
          JOIN public.test_catalogs t ON (t.tenant_id, t.id) = (c.tenant_id, c.test_id)
@@ -119,10 +144,10 @@ pub(super) async fn active_chains(
            ORDER BY m.effective_from DESC, m.created_at DESC, m.id DESC
            LIMIT 1
          ) AS target ON true
-         WHERE c.tenant_id = $1 AND c.is_active AND NOT c.is_deleted AND t.is_active
+         WHERE c.tenant_id = $1 AND ($7 OR (c.is_active AND NOT c.is_deleted AND t.is_active
            AND NOT e.is_deleted AND e.status = 'ACTIVE' AND l.is_active AND NOT l.is_deleted
            AND $2 <= l.closed_expiry_date AND (l.open_expiry_date IS NULL OR $2 <= l.open_expiry_date)
-           AND (l.open_date IS NULL OR l.open_date <= $2)
+           AND (l.open_date IS NULL OR l.open_date <= $2)))
            AND ($3::uuid IS NULL OR c.equipment_id = $3)
            AND ($4::uuid IS NULL OR c.test_id = $4)
            AND ($5::uuid IS NULL OR c.qc_lot_id = $5)
@@ -135,6 +160,7 @@ pub(super) async fn active_chains(
     .bind(test)
     .bind(lot)
     .bind(ids)
+    .bind(historical)
     .fetch_all(tx.tx_mut().as_mut())
     .await
     .map_err(database_error)?;
@@ -159,6 +185,8 @@ pub(super) struct ChartViolation {
     severity: String,
     scope: String,
     capa_ticket_id: Option<Uuid>,
+    #[serde(default)]
+    capa_ticket_code: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -173,6 +201,7 @@ pub(super) struct ChartPoint {
     status: String,
     source: String,
     measured_at: DateTime<Utc>,
+    actor_name: Option<String>,
     is_excluded: bool,
     exclude_reason: Option<String>,
     corrective_note: Option<String>,
@@ -195,24 +224,6 @@ pub(super) struct ChartResponse {
     points: Vec<ChartPoint>,
     next_cursor: Option<ChartCursor>,
 }
-
-type ChartPointRow = (
-    Uuid,
-    Uuid,
-    Uuid,
-    i16,
-    Option<f64>,
-    Option<String>,
-    Option<f64>,
-    String,
-    String,
-    DateTime<Utc>,
-    bool,
-    Option<String>,
-    Option<String>,
-    Option<DateTime<Utc>>,
-    DbJson<Vec<ChartViolation>>,
-);
 
 type TargetRow = (
     Uuid,
@@ -294,7 +305,7 @@ pub(super) async fn chart(
     .into_iter()
     .collect();
 
-    let mut rows: Vec<ChartPointRow> = sqlx::query_as(
+    let mut rows: Vec<PgRow> = sqlx::query(
         "SELECT
            r.id,
            coalesce(r.batch_id, r.id) AS batch_id,
@@ -306,18 +317,22 @@ pub(super) async fn chart(
            r.status,
            r.source,
            r.measured_at,
+           u.full_name AS actor_name,
            r.is_excluded,
            r.exclude_reason,
            r.corrective_note,
            r.month_locked_at,
            coalesce(v.items, '[]'::jsonb) AS violations
          FROM public.iqc_runs r
+         LEFT JOIN public.users u ON (u.tenant_id, u.id) = (r.tenant_id, r.actor_id)
          LEFT JOIN LATERAL (
            SELECT jsonb_agg(jsonb_build_object(
              'id', x.id, 'rule_code', x.rule_code, 'severity', x.severity, 'scope', x.scope,
-             'capa_ticket_id', x.capa_ticket_id
+             'capa_ticket_id', x.capa_ticket_id, 'capa_ticket_code', ct.ticket_code
            ) ORDER BY x.rule_code, x.scope, x.id) AS items
-           FROM public.iqc_violations x WHERE (x.tenant_id, x.run_id) = (r.tenant_id, r.id)
+           FROM public.iqc_violations x
+           LEFT JOIN public.capa_tickets ct ON (ct.tenant_id, ct.id) = (x.tenant_id, x.capa_ticket_id)
+           WHERE (x.tenant_id, x.run_id) = (r.tenant_id, r.id)
          ) AS v ON true
          WHERE r.tenant_id = $1 AND r.chain_id = $2
            AND ($7::smallint IS NULL OR r.level_no = $7)
@@ -345,46 +360,33 @@ pub(super) async fn chart(
 
     let points: Vec<ChartPoint> = rows
         .into_iter()
-        .map(
-            |(
-                id,
-                batch_id,
-                control_limit_id,
-                level_no,
-                value,
-                qual_value,
-                z_score,
-                status,
-                source,
+        .map(|row| -> Result<ChartPoint, sqlx::Error> {
+            let measured_at: DateTime<Utc> = row.try_get("measured_at")?;
+            let month_locked_at: Option<DateTime<Utc>> = row.try_get("month_locked_at")?;
+            let violations: DbJson<Vec<ChartViolation>> = row.try_get("violations")?;
+            let is_locked = month_locked_at.is_some()
+                || locked_periods.contains(&vietnam_period_ym(measured_at));
+            Ok(ChartPoint {
+                id: row.try_get("id")?,
+                batch_id: row.try_get("batch_id")?,
+                control_limit_id: row.try_get("control_limit_id")?,
+                level_no: row.try_get("level_no")?,
+                value: row.try_get("value")?,
+                qual_value: row.try_get("qual_value")?,
+                z_score: row.try_get("z_score")?,
+                status: row.try_get("status")?,
+                source: row.try_get("source")?,
                 measured_at,
-                is_excluded,
-                exclude_reason,
-                corrective_note,
-                month_locked_at,
-                violations,
-            )| {
-                let is_locked = month_locked_at.is_some()
-                    || locked_periods.contains(&vietnam_period_ym(measured_at));
-                ChartPoint {
-                    id,
-                    batch_id,
-                    control_limit_id,
-                    level_no,
-                    value,
-                    qual_value,
-                    z_score,
-                    status,
-                    source,
-                    measured_at,
-                    is_excluded,
-                    exclude_reason,
-                    corrective_note,
-                    is_locked,
-                    violations: violations.0,
-                }
-            },
-        )
-        .collect();
+                actor_name: row.try_get("actor_name")?,
+                is_excluded: row.try_get("is_excluded")?,
+                exclude_reason: row.try_get("exclude_reason")?,
+                corrective_note: row.try_get("corrective_note")?,
+                is_locked,
+                violations: violations.0,
+            })
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(database_error)?;
 
     let next_cursor = if has_more {
         points.last().map(|p| ChartCursor {

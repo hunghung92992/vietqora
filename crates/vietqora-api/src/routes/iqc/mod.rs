@@ -1,7 +1,9 @@
 //! Gói 1A — Nhập và tra cứu kết quả nội kiểm, chuyển SKPH.
 
 mod evaluation;
+mod history;
 mod reads;
+mod staging;
 
 use std::collections::HashSet;
 
@@ -12,6 +14,7 @@ use axum::{Json, Router};
 use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use sqlx::types::Json as DbJson;
 use uuid::Uuid;
 use vietqora_db::{TenantTx, append_audit_log};
@@ -39,7 +42,13 @@ pub fn router() -> Router<AppState> {
             "/api/v1/iqc/chains/{id}/step-targets",
             post(create_step_target),
         )
-        .route("/api/v1/iqc/runs", post(record_run))
+        .route("/api/v1/iqc/runs", get(history::list).post(record_run))
+        .route("/api/v1/iqc/runs/preview", post(preview_run))
+        .route("/api/v1/iqc/runs/batch", post(record_worklist))
+        .route("/api/v1/iqc/runs/batch/preview", post(preview_worklist))
+        .route("/api/v1/iqc/staging", get(staging::list))
+        .route("/api/v1/iqc/staging/{id}/preview", post(staging::preview))
+        .route("/api/v1/iqc/staging/{id}/approve", post(staging::approve))
         .route("/api/v1/iqc/runs/{id}", patch(update_note))
         .route("/api/v1/iqc/chart", get(chart))
         .route("/api/v1/iqc/runs/{id}/capa", post(capa_from_point))
@@ -58,18 +67,31 @@ struct RecordRun {
     #[serde(default = "default_across")]
     across_level: bool,
     points: Vec<InputPoint>,
+    review_key: Option<String>,
+    #[serde(skip)]
+    staging_origin: Option<StagingOrigin>,
+}
+
+#[derive(Serialize)]
+struct StagingOrigin {
+    batch_id: Uuid,
+    source_message_id: Uuid,
 }
 
 fn default_across() -> bool {
     true
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Clone, Copy, Default, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 enum Source {
     #[default]
     Manual,
     Excel,
+    #[serde(skip_deserializing)]
+    LisAuto,
+    #[serde(skip_deserializing)]
+    AnalyzerAuto,
 }
 
 impl Source {
@@ -77,6 +99,8 @@ impl Source {
         match self {
             Self::Manual => "MANUAL",
             Self::Excel => "EXCEL",
+            Self::LisAuto => "LIS",
+            Self::AnalyzerAuto => "EDGE",
         }
     }
 }
@@ -150,6 +174,7 @@ struct RunResult {
     status: Status,
     measured_at: DateTime<Utc>,
     points: Vec<GradedPoint>,
+    review_key: String,
 }
 
 #[derive(Serialize)]
@@ -170,6 +195,16 @@ fn validate_clinical_date(day: NaiveDate) -> Result<(), ApiError> {
 async fn begin<'a>(state: &'a AppState, ctx: &TenantContext) -> Result<TenantTx<'a>, ApiError> {
     ensure_lab_read_access(ctx)?;
     let mut tx = TenantTx::begin(&state.db, ctx).await?;
+    ensure_module_enabled(&mut tx, ctx, "MOD-003").await?;
+    Ok(tx)
+}
+
+async fn begin_read<'a>(
+    state: &'a AppState,
+    ctx: &TenantContext,
+) -> Result<TenantTx<'a>, ApiError> {
+    ensure_lab_read_access(ctx)?;
+    let mut tx = TenantTx::begin_repeatable_read(&state.db, ctx).await?;
     ensure_module_enabled(&mut tx, ctx, "MOD-003").await?;
     Ok(tx)
 }
@@ -258,65 +293,260 @@ async fn audit(
     Ok(())
 }
 
+/// Route tương thích Gói 1A. Luồng nhập Tab 1 dùng batch với review_key bắt buộc.
 async fn record_run(
     State(state): State<AppState>,
     Extension(ctx): Extension<TenantContext>,
     headers: HeaderMap,
     Json(req): Json<RecordRun>,
 ) -> Result<(StatusCode, ApiResponse<RunResult>), ApiError> {
+    let mut results = record_runs(&state, &ctx, &headers, vec![req], false).await?;
+    let result = results.pop().ok_or_else(ApiError::internal)?;
+    Ok((StatusCode::CREATED, ApiResponse::ok(result)))
+}
+
+async fn preview_run(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<TenantContext>,
+    Json(req): Json<RecordRun>,
+) -> Result<ApiResponse<RunResult>, ApiError> {
     require_write(&ctx)?;
+    let run = PreparedRun::new(req, Utc::now())?;
+    let mut tx = begin_read(&state, &ctx).await?;
+    let evaluated = evaluate_run(&mut tx, &run, false).await?;
+    tx.commit().await?;
+    Ok(ApiResponse::ok(evaluated.result))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Worklist {
+    runs: Vec<RecordRun>,
+}
+
+fn prepare_worklist(runs: Vec<RecordRun>) -> Result<Vec<PreparedRun>, ApiError> {
+    if !(1..=250).contains(&runs.len()) {
+        return Err(ApiError::validation("Mỗi mẻ cần từ 1 đến 250 lượt IQC."));
+    }
     let now = Utc::now();
-    let measured_at = req.measured_at.unwrap_or(now);
-    let measured_at = DateTime::from_timestamp_micros(measured_at.timestamp_micros())
-        .filter(|t| *t <= now)
-        .ok_or_else(|| ApiError::validation("Thời điểm chạy IQC không hợp lệ hoặc ở tương lai."))?;
-    let day = (measured_at + Duration::hours(7)).date_naive();
-    validate_clinical_date(day)?;
-    let mut ids: Vec<_> = req.points.iter().map(|p| p.chain_id).collect();
+    runs.into_iter()
+        .map(|run| PreparedRun::new(run, now))
+        .collect()
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum PreviewRow {
+    Graded { result: Box<RunResult> },
+    Invalid { error: String },
+}
+
+async fn preview_worklist(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<TenantContext>,
+    Json(req): Json<Worklist>,
+) -> Result<ApiResponse<Vec<PreviewRow>>, ApiError> {
+    require_write(&ctx)?;
+    let runs = prepare_worklist(req.runs)?;
+    let mut tx = begin_read(&state, &ctx).await?;
+    let mut items = Vec::with_capacity(runs.len());
+    let mut streams = HashSet::new();
+    for run in &runs {
+        let result = evaluate_run(&mut tx, run, false)
+            .await
+            .and_then(|evaluated| {
+                register_streams(&mut streams, &evaluated.chains)?;
+                Ok(evaluated.result)
+            });
+        items.push(match result {
+            Ok(result) => PreviewRow::Graded {
+                result: Box::new(result),
+            },
+            Err(error) if matches!(error.status, 404 | 409 | 422 | 423) => PreviewRow::Invalid {
+                error: error.detail,
+            },
+            Err(error) => return Err(error),
+        });
+    }
+    tx.commit().await?;
+    Ok(ApiResponse::ok(items))
+}
+
+async fn record_worklist(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<TenantContext>,
+    headers: HeaderMap,
+    Json(req): Json<Worklist>,
+) -> Result<(StatusCode, ApiResponse<Vec<RunResult>>), ApiError> {
+    let results = record_runs(&state, &ctx, &headers, req.runs, true).await?;
+    Ok((StatusCode::CREATED, ApiResponse::ok(results)))
+}
+
+async fn record_runs(
+    state: &AppState,
+    ctx: &TenantContext,
+    headers: &HeaderMap,
+    requests: Vec<RecordRun>,
+    require_review: bool,
+) -> Result<Vec<RunResult>, ApiError> {
+    require_write(ctx)?;
+    let runs = prepare_worklist(requests)?;
+    let mut tx = begin(state, ctx).await?;
+    lock_operations(&mut tx).await?;
+    let mut ids: Vec<_> = runs
+        .iter()
+        .flat_map(|run| run.ids.iter().copied())
+        .collect();
     ids.sort_unstable();
     ids.dedup();
-    if !(1..=3).contains(&ids.len()) || ids.len() != req.points.len() {
+    lock_chain_rows(&mut tx, &ids).await?;
+    let mut results = Vec::with_capacity(runs.len());
+    let mut streams = HashSet::new();
+    for run in &runs {
+        let evaluated = evaluate_run(&mut tx, run, true).await?;
+        register_streams(&mut streams, &evaluated.chains)?;
+        ensure_review(run, &evaluated.result, require_review)?;
+        persist_run(&mut tx, headers, run, &evaluated).await?;
+        results.push(evaluated.result);
+    }
+    tx.commit().await?;
+    Ok(results)
+}
+
+type LevelStream = (Uuid, Uuid, Option<String>, i16);
+
+fn register_streams(streams: &mut HashSet<LevelStream>, chains: &[Chain]) -> Result<(), ApiError> {
+    let keys = chains.iter().map(|chain| {
+        (
+            chain.equipment_id,
+            chain.test_id,
+            chain.method_name.clone(),
+            chain.level_no,
+        )
+    });
+    if keys.clone().any(|key| streams.contains(&key)) {
         return Err(ApiError::validation(
-            "Mỗi lượt cần từ 1 đến 3 chuỗi IQC khác nhau.",
+            "Một mẻ không thể lặp cùng máy, xét nghiệm, phương pháp và mức.",
         ));
     }
+    streams.extend(keys);
+    Ok(())
+}
 
-    let mut tx = begin(&state, &ctx).await?;
-    lock_operations(&mut tx).await?;
-    lock_chain_rows(&mut tx, &ids).await?;
-    lock_effective_limits(&mut tx, &ids, day).await?;
-    let chains = active_chains(&mut tx, day, None, None, None, Some(&ids)).await?;
-    validate_batch(&chains, ids.len())?;
+struct PreparedRun {
+    req: RecordRun,
+    measured_at: DateTime<Utc>,
+    day: NaiveDate,
+    ids: Vec<Uuid>,
+}
+
+impl PreparedRun {
+    fn new(req: RecordRun, now: DateTime<Utc>) -> Result<Self, ApiError> {
+        let measured_at = req.measured_at.unwrap_or(now);
+        let measured_at = DateTime::from_timestamp_micros(measured_at.timestamp_micros())
+            .filter(|t| *t <= now)
+            .ok_or_else(|| {
+                ApiError::validation("Thời điểm chạy IQC không hợp lệ hoặc ở tương lai.")
+            })?;
+        let day = (measured_at + Duration::hours(7)).date_naive();
+        validate_clinical_date(day)?;
+        let mut ids: Vec<_> = req.points.iter().map(|p| p.chain_id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        if !(1..=3).contains(&ids.len()) || ids.len() != req.points.len() {
+            return Err(ApiError::validation(
+                "Mỗi lượt cần từ 1 đến 3 chuỗi IQC khác nhau.",
+            ));
+        }
+        Ok(Self {
+            req,
+            measured_at,
+            day,
+            ids,
+        })
+    }
+}
+
+struct EvaluatedRun {
+    chains: Vec<Chain>,
+    result: RunResult,
+}
+
+async fn evaluate_run(
+    tx: &mut TenantTx<'_>,
+    run: &PreparedRun,
+    lock_targets: bool,
+) -> Result<EvaluatedRun, ApiError> {
+    if lock_targets {
+        lock_effective_limits(tx, &run.ids, run.day).await?;
+    }
+    let chains = active_chains(tx, run.day, None, None, None, Some(&run.ids)).await?;
+    validate_batch(&chains, run.ids.len())?;
 
     let mut points = Vec::with_capacity(chains.len());
     for chain in &chains {
         let target = chain.target.as_ref().ok_or_else(|| {
             ApiError::conflict("Chuỗi IQC chưa có mục tiêu hiệu lực tại ngày chạy.")
         })?;
-        check_write_date(&mut tx, chain, measured_at).await?;
-        let input = req
+        check_write_date(tx, chain, run.measured_at).await?;
+        let input = run
+            .req
             .points
             .iter()
             .find(|p| p.chain_id == chain.id)
             .ok_or_else(ApiError::internal)?;
-        points.push(grade(&mut tx, chain, target, measured_at, input).await?);
+        points.push(grade(tx, chain, target, run.measured_at, input).await?);
     }
-    if req.across_level {
+    if run.req.across_level {
         grade_across_levels(&mut points);
     }
 
+    let review_payload = json!({
+        "tenant": tx.tenant_id(), "measured_at": run.measured_at,
+        "source": run.req.source.code(), "across_level": run.req.across_level,
+        "staging_origin": run.req.staging_origin,
+        "points": chains.iter().zip(&points).map(|(chain, point)| json!({
+            "equipment_id": chain.equipment_id, "test_id": chain.test_id,
+            "qc_lot_id": chain.qc_lot_id, "level_no": chain.level_no, "method_name": chain.method_name,
+            "across_level_enabled": chain.across_level_enabled,
+            "reset_on_lot_change": chain.reset_on_lot_change,
+            "auto_sigma_mode": chain.auto_sigma_mode,
+            "evaluation": point.review_payload(),
+        })).collect::<Vec<_>>(),
+    });
     let result = RunResult {
         batch_id: Uuid::new_v4(),
         status: points
             .iter()
-            .map(|p| p.status())
+            .map(GradedPoint::status)
             .max()
             .unwrap_or(Status::Pass),
-        measured_at,
+        measured_at: run.measured_at,
+        review_key: hex::encode(Sha256::digest(review_payload.to_string())),
         points,
     };
+    Ok(EvaluatedRun { chains, result })
+}
+
+fn ensure_review(run: &PreparedRun, result: &RunResult, required: bool) -> Result<(), ApiError> {
+    match run.req.review_key.as_deref() {
+        Some(key) if key == result.review_key => Ok(()),
+        None if !required => Ok(()),
+        _ => Err(ApiError::conflict(
+            "Đánh giá IQC đã thay đổi hoặc chưa được xác nhận. Hãy kiểm tra lại trước khi lưu.",
+        )),
+    }
+}
+
+async fn persist_run(
+    tx: &mut TenantTx<'_>,
+    headers: &HeaderMap,
+    run: &PreparedRun,
+    evaluated: &EvaluatedRun,
+) -> Result<(), ApiError> {
+    let EvaluatedRun { chains, result } = evaluated;
     for (chain, point) in chains.iter().zip(&result.points) {
-        save_point(&mut tx, chain, point, &result, &req.source).await?;
+        save_point(tx, chain, point, result, &run.req.source).await?;
     }
     let policies: Vec<_> = chains
         .iter()
@@ -333,20 +563,19 @@ async fn record_run(
         .collect();
     let first = chains.first().ok_or_else(ApiError::internal)?;
     audit(
-        &mut tx,
-        &headers,
+        tx,
+        headers,
         "IQC_RECORD_RUN",
         None,
         json!({
-            "run": result, "source": req.source.code(),
+            "run": result, "source": run.req.source.code(),
             "equipment_id": first.equipment_id, "test_id": first.test_id,
-            "across_level_requested": req.across_level,
+            "across_level_requested": run.req.across_level,
+        "staging_origin": run.req.staging_origin,
             "evaluation_policies": policies,
         }),
     )
-    .await?;
-    tx.commit().await?;
-    Ok((StatusCode::CREATED, ApiResponse::ok(result)))
+    .await
 }
 
 async fn lock_chain_rows(tx: &mut TenantTx<'_>, ids: &[Uuid]) -> Result<(), ApiError> {
@@ -357,6 +586,18 @@ async fn lock_chain_rows(tx: &mut TenantTx<'_>, ids: &[Uuid]) -> Result<(), ApiE
          JOIN public.qc_lots l ON (l.tenant_id, l.id) = (c.tenant_id, c.qc_lot_id)
          WHERE c.tenant_id = $1 AND c.id = ANY($2)
          ORDER BY c.id FOR UPDATE OF c FOR SHARE OF t, e, l",
+    )
+    .bind(tx.tenant_id())
+    .bind(ids)
+    .fetch_all(tx.tx_mut().as_mut())
+    .await
+    .map_err(database_error)?;
+    // Cấu hình Westgard hiện hữu có thể được sửa độc lập với dòng chuỗi.
+    // Giữ cấu hình mà đánh giá đã đọc cho tới khi hoàn thành giao dịch lưu.
+    sqlx::query(
+        "SELECT id FROM public.iqc_westgard_configs
+         WHERE tenant_id = $1 AND chain_id = ANY($2)
+         ORDER BY chain_id FOR SHARE",
     )
     .bind(tx.tenant_id())
     .bind(ids)
