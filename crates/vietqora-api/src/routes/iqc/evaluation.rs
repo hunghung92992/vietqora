@@ -127,7 +127,7 @@ impl GradedPoint {
 }
 
 // M05 stores clinical notation; catalog config uses the enum's canonical keys.
-fn rule_code(rule: Rule) -> &'static str {
+pub(super) fn rule_code(rule: Rule) -> &'static str {
     match rule {
         Rule::R1_2s => "1-2s",
         Rule::R1_3s => "1-3s",

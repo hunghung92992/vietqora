@@ -1,8 +1,14 @@
-//! Gói 1A — Nhập và tra cứu kết quả nội kiểm, chuyển SKPH.
+//! Gói 1A + Gói 2A — Lõi vận hành MOD-003 (/iqc): Nhập/tra cứu, Biểu đồ,
+//! Thống kê chuyên sâu (Six Sigma/CUSUM/Youden/OPSpecs), Chốt sổ tháng, Lịch & Hard-Lock,
+//! Tách chiết mẫu nội kiểm (Aliquoting) & Đánh giá IQC Định tính (Vạch C/T).
 
+mod analytics;
 mod evaluation;
 mod history;
+mod monthly_lock;
+mod qualitative;
 mod reads;
+mod schedule_lock;
 mod staging;
 
 use std::collections::HashSet;
@@ -55,6 +61,88 @@ pub fn router() -> Router<AppState> {
         .route(
             "/api/v1/iqc/violations/{id}/capa",
             post(capa_from_violation),
+        )
+        // Gói 2A — Tab 3: Thống kê chuyên sâu & Chốt sổ tháng
+        .route("/api/v1/iqc/analytics/six-sigma", get(analytics::six_sigma))
+        .route("/api/v1/iqc/analytics/cusum", get(analytics::cusum_chart))
+        .route("/api/v1/iqc/analytics/youden", get(analytics::youden_plot))
+        .route(
+            "/api/v1/iqc/analytics/opspecs",
+            get(analytics::opspecs_chart),
+        )
+        .route("/api/v1/iqc/months/preview", get(monthly_lock::preview))
+        .route("/api/v1/iqc/months/locks", get(monthly_lock::list_locks))
+        .route("/api/v1/iqc/months/qa-check", post(monthly_lock::qa_check))
+        .route("/api/v1/iqc/months/lock", post(monthly_lock::lock_month))
+        .route(
+            "/api/v1/iqc/months/reopen",
+            post(monthly_lock::reopen_month),
+        )
+        // Gói 2A — Tab 4: Lịch chạy IQC & Hard-Lock
+        .route(
+            "/api/v1/iqc/schedules",
+            get(schedule_lock::list_schedules).post(schedule_lock::create_schedule),
+        )
+        .route(
+            "/api/v1/iqc/schedules/compliance",
+            get(schedule_lock::compliance),
+        )
+        .route(
+            "/api/v1/iqc/schedules/{id}",
+            patch(schedule_lock::update_schedule).delete(schedule_lock::delete_schedule),
+        )
+        .route(
+            "/api/v1/iqc/hard-locks",
+            get(schedule_lock::list_hard_locks),
+        )
+        .route(
+            "/api/v1/iqc/hard-locks/lock",
+            post(schedule_lock::manual_lock),
+        )
+        .route(
+            "/api/v1/iqc/hard-locks/evaluate-overdue",
+            post(schedule_lock::evaluate_overdue),
+        )
+        .route(
+            "/api/v1/iqc/hard-lock/unlock",
+            post(schedule_lock::unlock_hard_lock),
+        )
+        // Gói 2A — Tách chiết mẫu nội kiểm (Aliquoting) & IQC Định tính (Vạch C/T)
+        .route(
+            "/api/v1/iqc/aliquot-batches",
+            get(qualitative::list_aliquot_batches).post(qualitative::create_aliquot_batch),
+        )
+        .route(
+            "/api/v1/iqc/aliquot-batches/{id}",
+            get(qualitative::get_aliquot_batch).patch(qualitative::update_aliquot_batch),
+        )
+        .route(
+            "/api/v1/iqc/aliquot-batches/{id}/generate-tubes",
+            post(qualitative::generate_aliquot_tubes),
+        )
+        .route(
+            "/api/v1/iqc/aliquot-tubes",
+            get(qualitative::list_aliquot_tubes),
+        )
+        .route(
+            "/api/v1/iqc/aliquot-tubes/{id}/status",
+            patch(qualitative::update_aliquot_tube_status),
+        )
+        .route(
+            "/api/v1/iqc/qualitative",
+            get(qualitative::list_qualitative).post(qualitative::create_qualitative),
+        )
+        .route(
+            "/api/v1/iqc/qualitative/{id}",
+            get(qualitative::get_qualitative).patch(qualitative::update_qualitative),
+        )
+        .route(
+            "/api/v1/iqc/qualitative/{id}/approve",
+            post(qualitative::approve_qualitative),
+        )
+        .route(
+            "/api/v1/iqc/qualitative/{id}/capa",
+            post(qualitative::capa_from_qualitative),
         )
 }
 
@@ -192,6 +280,89 @@ fn validate_clinical_date(day: NaiveDate) -> Result<(), ApiError> {
     Ok(())
 }
 
+fn validate_period_ym(period: &str) -> Result<(NaiveDate, NaiveDate), ApiError> {
+    let bytes = period.as_bytes();
+    if bytes.len() != 7
+        || bytes[4] != b'-'
+        || !bytes[0..4].iter().all(u8::is_ascii_digit)
+        || !bytes[5..7].iter().all(u8::is_ascii_digit)
+    {
+        return Err(ApiError::validation(
+            "Kỳ tháng (period_ym) phải đúng định dạng YYYY-MM.",
+        ));
+    }
+    let year: i32 = period[0..4]
+        .parse()
+        .map_err(|_| ApiError::validation("Năm trong period_ym không hợp lệ."))?;
+    let month: u32 = period[5..7]
+        .parse()
+        .map_err(|_| ApiError::validation("Tháng trong period_ym không hợp lệ."))?;
+    if !(MIN_CLINICAL_YEAR..=MAX_CLINICAL_YEAR).contains(&year) || !(1..=12).contains(&month) {
+        return Err(ApiError::validation(
+            "Kỳ tháng (period_ym) phải nằm trong 2000-01 đến 2100-12.",
+        ));
+    }
+    let first = NaiveDate::from_ymd_opt(year, month, 1)
+        .ok_or_else(|| ApiError::validation("Kỳ tháng (period_ym) không hợp lệ."))?;
+    let next_month = if month == 12 {
+        NaiveDate::from_ymd_opt(year + 1, 1, 1)
+    } else {
+        NaiveDate::from_ymd_opt(year, month + 1, 1)
+    }
+    .ok_or_else(|| ApiError::validation("Kỳ tháng (period_ym) không hợp lệ."))?;
+    let last = next_month
+        .pred_opt()
+        .ok_or_else(|| ApiError::validation("Kỳ tháng (period_ym) không hợp lệ."))?;
+    Ok((first, last))
+}
+
+fn validate_clean_text(
+    raw: &str,
+    label: &str,
+    min_chars: usize,
+    max_chars: usize,
+) -> Result<String, ApiError> {
+    let trimmed = raw.trim();
+    let len = trimmed.chars().count();
+    if len < min_chars || len > max_chars {
+        return Err(ApiError::validation(format!(
+            "{label} phải có từ {min_chars} đến {max_chars} ký tự."
+        )));
+    }
+    if trimmed
+        .chars()
+        .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+    {
+        return Err(ApiError::validation(format!(
+            "{label} chứa ký tự điều khiển không hợp lệ."
+        )));
+    }
+    ensure_capa_zero_pii_text(trimmed)?;
+    Ok(trimmed.to_owned())
+}
+
+fn validate_single_line_text(
+    raw: &str,
+    label: &str,
+    min_chars: usize,
+    max_chars: usize,
+) -> Result<String, ApiError> {
+    let trimmed = raw.trim();
+    let len = trimmed.chars().count();
+    if len < min_chars || len > max_chars {
+        return Err(ApiError::validation(format!(
+            "{label} phải có từ {min_chars} đến {max_chars} ký tự."
+        )));
+    }
+    if trimmed.chars().any(char::is_control) {
+        return Err(ApiError::validation(format!(
+            "{label} không được chứa ký tự điều khiển hoặc xuống dòng."
+        )));
+    }
+    ensure_capa_zero_pii_text(trimmed)?;
+    Ok(trimmed.to_owned())
+}
+
 async fn begin<'a>(state: &'a AppState, ctx: &TenantContext) -> Result<TenantTx<'a>, ApiError> {
     ensure_lab_read_access(ctx)?;
     let mut tx = TenantTx::begin(&state.db, ctx).await?;
@@ -225,6 +396,9 @@ fn database_error(error: sqlx::Error) -> ApiError {
                     || db.message().starts_with("Khong duoc doi khoa") =>
             {
                 return locked();
+            }
+            Some("P0001") if db.message().starts_with("Khong duoc tat lich IQC") => {
+                return ApiError::conflict("Không thể tắt lịch IQC khi đang bật Hard-Lock.");
             }
             Some("42501") if db.message().starts_with("Diem IQC thuoc ky thang da khoa") => {
                 return locked();
@@ -269,10 +443,12 @@ async fn lock_operations(tx: &mut TenantTx<'_>) -> Result<(), ApiError> {
     Ok(())
 }
 
-async fn audit(
+async fn audit_with_risk(
     tx: &mut TenantTx<'_>,
     headers: &HeaderMap,
     action: &str,
+    is_high_risk: bool,
+    reason: Option<String>,
     before_json: Option<Value>,
     after_json: Value,
 ) -> Result<(), ApiError> {
@@ -281,16 +457,26 @@ async fn audit(
         &AuditRecordInput {
             module_code: "MOD-003".into(),
             action: action.into(),
-            is_high_risk: false,
+            is_high_risk,
             before_json,
             after_json: Some(after_json),
-            reason: None,
+            reason,
             ip_addr: extract_client_ip(headers),
             created_at: Utc::now(),
         },
     )
     .await?;
     Ok(())
+}
+
+async fn audit(
+    tx: &mut TenantTx<'_>,
+    headers: &HeaderMap,
+    action: &str,
+    before_json: Option<Value>,
+    after_json: Value,
+) -> Result<(), ApiError> {
+    audit_with_risk(tx, headers, action, false, None, before_json, after_json).await
 }
 
 /// Route tương thích Gói 1A. Luồng nhập Tab 1 dùng batch với review_key bắt buộc.
@@ -547,6 +733,7 @@ async fn persist_run(
     let EvaluatedRun { chains, result } = evaluated;
     for (chain, point) in chains.iter().zip(&result.points) {
         save_point(tx, chain, point, result, &run.req.source).await?;
+        schedule_lock::maybe_auto_lock_on_reject(tx, headers, chain, point).await?;
     }
     let policies: Vec<_> = chains
         .iter()
