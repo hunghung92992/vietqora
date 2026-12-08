@@ -3,11 +3,10 @@ import { Link, useSearchParams } from "react-router-dom";
 import {
   Activity,
   ArrowRight,
-  BarChart3,
   Building2,
   ClipboardCheck,
-  Clock,
   Eye,
+  FlaskConical,
   Loader2,
   ShieldAlert,
   TrendingUp,
@@ -30,20 +29,36 @@ import { useAuth } from "@/contexts/auth-context";
 import { isSimplifiedRole } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 
-// Tách chunk lazy-load cho Tab 2 và toàn bộ thư viện ECharts
+// Tách chunk lazy-load cho Tab 2, Tab 3, Tab 4, Tab 5 và toàn bộ thư viện ECharts
 const IqcChartTab = React.lazy(() =>
   import("@/components/mod003_iqc/IqcChartTab").then((m) => ({
     default: m.IqcChartTab,
   })),
 );
+const IqcAnalyticsTab = React.lazy(() =>
+  import("@/components/mod003_iqc/IqcAnalyticsTab").then((m) => ({
+    default: m.IqcAnalyticsTab,
+  })),
+);
+const IqcScheduleLockTab = React.lazy(() =>
+  import("@/components/mod003_iqc/IqcScheduleLockTab").then((m) => ({
+    default: m.IqcScheduleLockTab,
+  })),
+);
+const IqcQualitativeTab = React.lazy(() =>
+  import("@/components/mod003_iqc/IqcQualitativeTab").then((m) => ({
+    default: m.IqcQualitativeTab,
+  })),
+);
 
-type IqcTabKey = "entry" | "charts" | "analytics" | "hardlock";
+type IqcTabKey = "entry" | "charts" | "analytics" | "hardlock" | "qualitative";
 
 const IQC_TAB_ORDER: readonly IqcTabKey[] = [
   "entry",
   "charts",
   "analytics",
   "hardlock",
+  "qualitative",
 ];
 
 const IQC_TABS: Record<
@@ -54,17 +69,22 @@ const IQC_TABS: Record<
   charts: { label: "Biểu đồ Levey-Jennings & Step Chart", Icon: Activity },
   analytics: { label: "Six Sigma, CUSUM, Youden & Chốt sổ", Icon: TrendingUp },
   hardlock: { label: "Lịch chạy IQC & Hard-Lock", Icon: ShieldAlert },
+  qualitative: { label: "Định tính & Tách chiết", Icon: FlaskConical },
 };
 
-function parseIqcTab(raw: string | null, showUpcomingTabs: boolean): IqcTabKey {
-  if (raw === "charts") return "charts";
-  if (showUpcomingTabs && (raw === "analytics" || raw === "hardlock")) {
+function parseIqcTab(raw: string | null): IqcTabKey {
+  if (
+    raw === "charts" ||
+    raw === "analytics" ||
+    raw === "hardlock" ||
+    raw === "qualitative"
+  ) {
     return raw;
   }
   return "entry";
 }
 
-function ChartTabLoadingFallback() {
+function LazyTabLoadingFallback({ label }: { label: string }) {
   return (
     <div
       className="flex min-h-[280px] items-center justify-center gap-2.5 rounded-md border border-border bg-card text-sm text-muted-foreground"
@@ -72,65 +92,13 @@ function ChartTabLoadingFallback() {
       aria-live="polite"
     >
       <Loader2 className="size-4 animate-spin text-primary" aria-hidden="true" />
-      <span>Đang tải phân hệ biểu đồ nội kiểm…</span>
+      <span>{label}</span>
     </div>
   );
 }
 
-function UpcomingTabPanel({
-  title,
-  clinicalDescription,
-  adminNote,
-  simplified,
-  isViewer,
-  Icon,
-}: {
-  title: string;
-  clinicalDescription: string;
-  adminNote: string;
-  simplified: boolean;
-  isViewer: boolean;
-  Icon: React.ComponentType<{ className?: string }>;
-}) {
-  return (
-    <Card>
-      <CardHeader className="border-b border-border pb-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Icon className="size-4 text-primary" aria-hidden="true" />
-            {title}
-          </CardTitle>
-          <Badge variant="outline" className="gap-1">
-            <Clock className="size-3" aria-hidden="true" />
-            {simplified ? "Sắp ra mắt" : "Khung chờ Gói 2"}
-          </Badge>
-        </div>
-        <CardDescription>{clinicalDescription}</CardDescription>
-      </CardHeader>
-      <CardContent className="p-4 text-xs text-muted-foreground">
-        {simplified ? (
-          <p>
-            Phân khu này đang được hoàn thiện cho bản cập nhật kế tiếp. Hiện bạn có thể
-            sử dụng đầy đủ{" "}
-            <strong className="text-foreground">
-              {isViewer ? "Tra cứu mục tiêu & lịch sử IQC" : "Nhập liệu IQC (1–3 mức)"}
-            </strong>{" "}
-            và{" "}
-            <strong className="text-foreground">
-              Biểu đồ Levey-Jennings &amp; Step Chart
-            </strong>
-            .
-          </p>
-        ) : (
-          <p>{adminNote}</p>
-        )}
-      </CardContent>
-    </Card>
-  );
-}
-
 export function IqcPage() {
-  const { me, isViewer, isSuperAdmin, canWrite } = useAuth();
+  const { me, isViewer, isSuperAdmin, canWrite, hasFlag } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const [sharedSelection, setSharedSelection] =
     React.useState<IqcSharedSelection | null>(null);
@@ -141,6 +109,7 @@ export function IqcPage() {
     charts: null,
     analytics: null,
     hardlock: null,
+    qualitative: null,
   });
 
   const simplified = isSimplifiedRole(me?.role);
@@ -152,27 +121,21 @@ export function IqcPage() {
       me?.role === "LAB_ADMIN" ||
       me?.role === "QA" ||
       me?.role === "TRUONG_KHOA");
+  const canReopenLockedPeriod =
+    canManageIqc && hasFlag("REOPEN_LOCKED_PERIOD");
+  const canEmergencyUnlockHardlock =
+    canManageIqc && hasFlag("EMERGENCY_UNLOCK_HARDLOCK");
   const enabledMods = me?.tenant.enabled_modules ?? [];
   const hasCapaModule = enabledMods.some(
     (m) => m.toUpperCase() === "MOD-011" || m.toUpperCase() === "MOD-012",
   );
-
-  const showUpcomingTabs = !simplified;
-  const visibleTabs = React.useMemo<readonly IqcTabKey[]>(
-    () => (showUpcomingTabs ? IQC_TAB_ORDER : ["entry", "charts"]),
-    [showUpcomingTabs],
+  const hasEquipmentModule = enabledMods.some(
+    (m) => m.toUpperCase() === "MOD-014",
   );
-  const rawTabParam = searchParams.get("tab");
-  const activeTab = parseIqcTab(rawTabParam, showUpcomingTabs);
 
-  React.useEffect(() => {
-    if (
-      !showUpcomingTabs &&
-      (rawTabParam === "analytics" || rawTabParam === "hardlock")
-    ) {
-      setSearchParams({ tab: "entry" }, { replace: true });
-    }
-  }, [rawTabParam, showUpcomingTabs, setSearchParams]);
+  const visibleTabs = IQC_TAB_ORDER;
+  const rawTabParam = searchParams.get("tab");
+  const activeTab = parseIqcTab(rawTabParam);
 
   // Tự cuộn riêng thanh tab khi tab chọn nằm ngoài vùng nhìn (không cuộn cả trang)
   React.useEffect(() => {
@@ -251,7 +214,7 @@ export function IqcPage() {
 
   return (
     <div className="min-w-0 space-y-4">
-      {/* Header chuẩn Clinical Compact & thanh 4 sub-tab nằm gọn trên 1 hàng */}
+      {/* Header chuẩn Clinical Compact & thanh 5 sub-tab nằm gọn trên 1 hàng */}
       <div className="min-w-0 space-y-3">
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="text-lg font-bold tracking-tight text-foreground">
@@ -332,7 +295,11 @@ export function IqcPage() {
           aria-labelledby="tab-iqc-charts"
           className="min-w-0"
         >
-          <React.Suspense fallback={<ChartTabLoadingFallback />}>
+          <React.Suspense
+            fallback={
+              <LazyTabLoadingFallback label="Đang tải phân hệ biểu đồ nội kiểm…" />
+            }
+          >
             <IqcChartTab
               isViewer={isViewer}
               canWrite={canWriteInLab}
@@ -345,41 +312,74 @@ export function IqcPage() {
         </div>
       ) : null}
 
-      {/* Tab 3: Khung chờ Gói 2 */}
-      {showUpcomingTabs && activeTab === "analytics" ? (
+      {/* Tab 3: Six Sigma, CUSUM, Youden, OPSpecs & Chốt sổ tháng (lazy-loaded chunk) */}
+      {activeTab === "analytics" ? (
         <div
           id="panel-iqc-analytics"
           role="tabpanel"
           aria-labelledby="tab-iqc-analytics"
           className="min-w-0"
         >
-          <UpcomingTabPanel
-            title="Six Sigma, CUSUM, Youden & Chốt sổ Tháng"
-            clinicalDescription="Phân tích năng lực quá trình (Six Sigma, OPSpecs, Tabular CUSUM, Youden Plot) và quy trình ký duyệt chốt sổ nội kiểm 3 bước cuối tháng."
-            adminNote="Gói 2 sẽ kết nối bảng tổng hợp Six Sigma tháng (kiểm tra an toàn mốc lịch sử có TEa = null trước khi gọi OPSpecs), biểu đồ CUSUM/Youden/OPSpecs, luồng ký duyệt 3 bước (Đang mở → QA kiểm tra → Trưởng khoa khóa tháng) và xuất Sổ IQC."
-            simplified={simplified}
-            isViewer={isViewer}
-            Icon={BarChart3}
-          />
+          <React.Suspense
+            fallback={
+              <LazyTabLoadingFallback label="Đang tải thống kê Six Sigma & Chốt sổ tháng…" />
+            }
+          >
+            <IqcAnalyticsTab
+              isViewer={isViewer}
+              canManageIqc={canManageIqc}
+              canReopenLockedPeriod={canReopenLockedPeriod}
+              simplified={simplified}
+              initialSelection={sharedSelection}
+            />
+          </React.Suspense>
         </div>
       ) : null}
 
-      {/* Tab 4: Khung chờ Gói 2 */}
-      {showUpcomingTabs && activeTab === "hardlock" ? (
+      {/* Tab 4: Lịch chạy IQC & Hard-Lock (lazy-loaded chunk) */}
+      {activeTab === "hardlock" ? (
         <div
           id="panel-iqc-hardlock"
           role="tabpanel"
           aria-labelledby="tab-iqc-hardlock"
           className="min-w-0"
         >
-          <UpcomingTabPanel
-            title="Lịch chạy IQC & Cơ chế Khóa cứng (Hard-Lock)"
-            clinicalDescription="Thiết lập lịch chạy nội kiểm theo ca trực, tự động khóa cứng thiết bị khi quá hạn hoặc vi phạm nghiêm trọng và mở khóa khi chạy lại đạt."
-            adminNote="Gói 2 sẽ triển khai cấu hình lịch chạy theo ca (iqc_schedules), trạng thái khóa cứng thiết bị theo thời gian thực và quy trình mở khóa khẩn cấp có điều kiện (cờ EMERGENCY_UNLOCK_HARDLOCK kèm lý do bắt buộc và vết kiểm toán đỏ)."
-            simplified={simplified}
-            isViewer={isViewer}
-            Icon={ShieldAlert}
-          />
+          <React.Suspense
+            fallback={
+              <LazyTabLoadingFallback label="Đang tải lịch chạy IQC & Hard-Lock…" />
+            }
+          >
+            <IqcScheduleLockTab
+              isViewer={isViewer}
+              canManageIqc={canManageIqc}
+              canEmergencyUnlockHardlock={canEmergencyUnlockHardlock}
+              hasCapaModule={hasCapaModule}
+            />
+          </React.Suspense>
+        </div>
+      ) : null}
+
+      {/* Tab 5: IQC Định tính (Vạch C/T) & Tách chiết mẫu nội kiểm (lazy-loaded chunk) */}
+      {activeTab === "qualitative" ? (
+        <div
+          id="panel-iqc-qualitative"
+          role="tabpanel"
+          aria-labelledby="tab-iqc-qualitative"
+          className="min-w-0"
+        >
+          <React.Suspense
+            fallback={
+              <LazyTabLoadingFallback label="Đang tải IQC Định tính & Tách chiết mẫu…" />
+            }
+          >
+            <IqcQualitativeTab
+              isViewer={isViewer}
+              canWrite={canWriteInLab}
+              canManageIqc={canManageIqc}
+              hasCapaModule={hasCapaModule}
+              hasEquipmentModule={hasEquipmentModule}
+            />
+          </React.Suspense>
         </div>
       ) : null}
     </div>

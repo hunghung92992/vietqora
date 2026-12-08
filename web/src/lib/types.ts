@@ -2035,3 +2035,919 @@ export interface CreateStepTargetRequest {
   effective_to?: string | null;
   target: IqcStepTargetDto;
 }
+
+// =============================================================================
+// MOD-003 (/iqc) — Gói 2A / 2B: Thống kê chuyên sâu, Chốt sổ, Lịch/Hard-Lock,
+// Tách chiết mẫu nội kiểm (Aliquoting) & Đánh giá IQC Định tính (Vạch C/T)
+// =============================================================================
+
+export type SigmaTier =
+  | "WORLD_CLASS"
+  | "EXCELLENT"
+  | "GOOD"
+  | "MARGINAL"
+  | "UNACCEPTABLE";
+
+export type SigmaReasonCode =
+  | "NON_QUANTITATIVE"
+  | "INSUFFICIENT_DATA_N_LT_2"
+  | "MISSING_TARGET_VALUE"
+  | "ZERO_TARGET_VALUE"
+  | "ZERO_OBSERVED_MEAN"
+  | "ZERO_CV"
+  | "MISSING_TEA"
+  | "NON_FINITE_RESULT"
+  | "CALCULATION_ERROR";
+
+export type SigmaConfidence = "STANDARD" | "PROVISIONAL";
+
+export interface SigmaRecommendationDto {
+  rules: string[];
+  qc_levels_per_run: [number, number] | null;
+  max_patient_samples_between_qc: number | null;
+  frequency_note: string;
+  confidence: SigmaConfidence;
+  method_inadequate: boolean;
+  missing_input: boolean;
+}
+
+export interface ChainSigmaMetricsDto {
+  chain_id: string;
+  equipment_id: string;
+  equipment_name: string;
+  test_id: string;
+  test_code: string;
+  test_name: string;
+  department: string;
+  unit: string | null;
+  qc_lot_id: string;
+  lot_number: string;
+  level_no: number;
+  method_name: string | null;
+  data_type: TestDataType | string;
+  n: number;
+  n_excluded: number;
+  n_warning: number;
+  n_reject: number;
+  low_n_warning: boolean;
+  insufficient_data: boolean;
+  target_mean: number | null;
+  target_sd: number | null;
+  observed_mean: number | null;
+  observed_sd: number | null;
+  cv_percent: number | null;
+  bias_abs: number | null;
+  bias_percent: number | null;
+  tea_percent: number | null;
+  te_percent: number | null;
+  meets_tea: boolean | null;
+  sigma: number | null;
+  sigma_tier: SigmaTier | null;
+  sigma_reason: SigmaReasonCode | string | null;
+  sigma_reason_message: string | null;
+  recommendation: SigmaRecommendationDto;
+}
+
+export interface SixSigmaSummaryDto {
+  total_chains: number;
+  evaluated_chains: number;
+  world_class: number;
+  excellent: number;
+  good: number;
+  marginal: number;
+  unacceptable: number;
+  uncomputable: number;
+}
+
+export interface SixSigmaQuery {
+  period_ym?: string;
+  from?: string;
+  to?: string;
+  department?: string;
+  equipment_id?: string;
+  test_id?: string;
+  qc_lot_id?: string;
+  chain_id?: string;
+}
+
+export interface SixSigmaResponse {
+  from: string;
+  to: string;
+  period_ym: string | null;
+  summary: SixSigmaSummaryDto;
+  items: ChainSigmaMetricsDto[];
+}
+
+export interface CusumQuery {
+  chain_id: string;
+  period_ym?: string;
+  from?: string;
+  to?: string;
+  k?: number;
+  h?: number;
+  limit?: number;
+}
+
+export type CusumSignal =
+  | "CUSUM_POS_SHIFT"
+  | "CUSUM_NEG_SHIFT"
+  | "CUSUM_BOTH_SHIFT";
+
+export interface CusumPointDto {
+  run_id: string;
+  measured_at: string;
+  value: number | null;
+  z_score: number;
+  s_h: number;
+  s_l: number;
+  pos_shift: boolean;
+  neg_shift: boolean;
+  signal: CusumSignal | null;
+}
+
+export interface CusumResponse {
+  chain_id: string;
+  equipment_name: string;
+  test_code: string;
+  test_name: string;
+  lot_number: string;
+  level_no: number;
+  from: string;
+  to: string;
+  period_ym: string | null;
+  k: number;
+  h: number;
+  total_points: number;
+  pos_shift_count: number;
+  neg_shift_count: number;
+  max_s_h: number;
+  max_s_l: number;
+  has_signal: boolean;
+  points: CusumPointDto[];
+}
+
+export type YoudenPairingMode = "AUTO" | "BATCH" | "DAY";
+export type YoudenDominantError = "NONE" | "SYSTEMATIC" | "RANDOM" | "MIXED";
+
+export interface YoudenQuery {
+  chain_x_id: string;
+  chain_y_id: string;
+  period_ym?: string;
+  from?: string;
+  to?: string;
+  pairing?: YoudenPairingMode;
+  limit?: number;
+}
+
+export interface YoudenChainInfoDto {
+  chain_id: string;
+  equipment_id: string;
+  equipment_name: string;
+  test_id: string;
+  test_code: string;
+  test_name: string;
+  lot_number: string;
+  level_no: number;
+}
+
+export interface YoudenPointDto {
+  run_x_id: string;
+  run_y_id: string;
+  batch_id: string | null;
+  measured_at: string;
+  pair_mode: "BATCH" | "DAY";
+  value_x: number | null;
+  value_y: number | null;
+  z_x: number;
+  z_y: number;
+  within_2sd: boolean;
+  within_3sd: boolean;
+  diagonal_distance: number;
+}
+
+export interface YoudenSummaryDto {
+  total_pairs: number;
+  within_2sd_count: number;
+  within_3sd_count: number;
+  outside_3sd_count: number;
+  mean_x: number | null;
+  mean_y: number | null;
+  mean_abs_diagonal_distance: number | null;
+  dominant_error: YoudenDominantError;
+}
+
+export interface YoudenResponse {
+  chain_x: YoudenChainInfoDto;
+  chain_y: YoudenChainInfoDto;
+  pairing: YoudenPairingMode;
+  from: string;
+  to: string;
+  period_ym: string | null;
+  summary: YoudenSummaryDto;
+  points: YoudenPointDto[];
+}
+
+export interface OpSpecsQuery {
+  chain_id: string;
+  period_ym?: string;
+  from?: string;
+  to?: string;
+}
+
+export interface OpSpecsLineDto {
+  sigma_level: number;
+  label: string;
+  cv_intercept: number;
+  bias_intercept: number;
+  points: [[number, number], [number, number]];
+}
+
+export interface OpSpecsPointDto {
+  cv_percent: number;
+  bias_abs_percent: number;
+  sigma: number;
+  sigma_tier: SigmaTier;
+  bias_limit_at_6_sigma: number;
+  within_6_sigma: boolean;
+}
+
+export interface OpSpecsResponse {
+  chain_id: string;
+  equipment_name: string;
+  test_code: string;
+  test_name: string;
+  lot_number: string;
+  level_no: number;
+  from: string;
+  to: string;
+  period_ym: string | null;
+  n: number;
+  n_excluded: number;
+  low_n_warning: boolean;
+  cv_percent: number | null;
+  bias_percent: number | null;
+  tea_percent: number | null;
+  sigma: number | null;
+  sigma_tier: SigmaTier | null;
+  sigma_reason: SigmaReasonCode | string | null;
+  sigma_reason_message: string | null;
+  axis_cv_max: number | null;
+  axis_bias_max: number | null;
+  operating_point: OpSpecsPointDto | null;
+  sigma_lines: OpSpecsLineDto[];
+  recommendation: SigmaRecommendationDto;
+}
+
+// Chốt sổ tháng bất biến
+export type MonthLockStatus = "OPEN" | "LOCKED" | "REOPENED";
+export type SnapshotApprovalStatus = "OPEN" | "QA_CHECKED" | "LOCKED";
+
+export interface MonthLockRecordDto {
+  id: string;
+  department: string;
+  period_ym: string;
+  status: MonthLockStatus;
+  qa_checked_by: string | null;
+  qa_checked_by_name: string | null;
+  qa_checked_at: string | null;
+  locked_by: string | null;
+  locked_by_name: string | null;
+  locked_at: string | null;
+  reopened_by: string | null;
+  reopened_by_name: string | null;
+  reopen_reason: string | null;
+  integrity_hash: string | null;
+  lock_note: string | null;
+  summary_snapshot: Record<string, unknown>;
+  updated_at: string;
+}
+
+export interface MonthPeriodSummaryDto {
+  total_chains: number;
+  total_runs: number;
+  total_excluded: number;
+  total_warning: number;
+  total_reject: number;
+  unresolved_reject_count: number;
+  pending_staging_count: number;
+  total_qualitative_records: number;
+  draft_qualitative_count: number;
+  sigma_breakdown: SixSigmaSummaryDto;
+}
+
+export interface MonthPreviewChainItemDto extends ChainSigmaMetricsDto {
+  snapshot_status: SnapshotApprovalStatus;
+  snapshot_id: string | null;
+}
+
+export interface MonthPreviewResponse {
+  department: string;
+  period_ym: string;
+  from: string;
+  to: string;
+  lock_status: MonthLockStatus;
+  lock_record: MonthLockRecordDto | null;
+  summary: MonthPeriodSummaryDto;
+  chains: MonthPreviewChainItemDto[];
+}
+
+export interface MonthLocksQuery {
+  department?: string;
+  year?: number;
+  status?: MonthLockStatus;
+  limit?: number;
+}
+
+export interface MonthLocksResponse {
+  items: MonthLockRecordDto[];
+}
+
+export interface QaCheckMonthRequest {
+  department: string;
+  period_ym: string;
+  note?: string;
+}
+
+export interface LockMonthRequest {
+  department: string;
+  period_ym: string;
+  lock_note?: string;
+}
+
+export interface ReopenMonthRequest {
+  department: string;
+  period_ym: string;
+  reason: string;
+}
+
+export interface MonthActionResponse {
+  lock_record: MonthLockRecordDto;
+  snapshots_count: number;
+  affected_runs_count: number;
+  summary: MonthPeriodSummaryDto;
+}
+
+// Tab 4 — Lịch chạy IQC & Hard-Lock
+export type IqcScheduleFrequency = "PER_SHIFT" | "DAILY" | "WEEKLY" | "CUSTOM";
+export type IqcComplianceStatus =
+  | "PASS"
+  | "WARNING"
+  | "REJECT"
+  | "OVERDUE"
+  | "PENDING";
+export type HardLockTrigger = "REJECT" | "MANUAL" | "OVERDUE";
+export type HardLockUnlockMode = "STANDARD" | "EMERGENCY";
+export type HardLockLastUnlockMode = "PASS_RERUN" | "CAPA_LINKED" | "EMERGENCY";
+export type HardLockEventType =
+  | "LOCKED_AUTO_REJECT"
+  | "LOCKED_MANUAL"
+  | "LOCKED_AUTO_OVERDUE"
+  | "UNLOCKED_PASS_RERUN"
+  | "UNLOCKED_CAPA"
+  | "UNLOCKED_EMERGENCY";
+
+export interface IqcShiftRuleDto {
+  shifts?: string[];
+  weekdays?: number[];
+}
+
+export interface IqcScheduleItemDto {
+  id: string;
+  equipment_id: string;
+  equipment_code: string;
+  equipment_name: string;
+  chain_id: string;
+  test_id: string;
+  test_code: string;
+  test_name: string;
+  department: string;
+  qc_lot_id: string;
+  lot_number: string;
+  level_no: number;
+  frequency: IqcScheduleFrequency;
+  shift_rule: IqcShiftRuleDto;
+  grace_minutes: number;
+  is_active: boolean;
+  hard_lock_enabled: boolean;
+  auto_lock_on_reject: boolean;
+  auto_lock_on_overdue: boolean;
+  hard_lock_active: boolean;
+  hard_locked_at: string | null;
+  hard_lock_reason: string | null;
+  hard_lock_trigger: HardLockTrigger | null;
+  hard_lock_run_id: string | null;
+  hard_locked_by: string | null;
+  hard_locked_by_name: string | null;
+  last_unlocked_at: string | null;
+  last_unlocked_by: string | null;
+  last_unlocked_by_name: string | null;
+  last_unlock_mode: HardLockLastUnlockMode | null;
+  last_unlock_reason: string | null;
+  last_unlock_run_id: string | null;
+  last_unlock_capa_id: string | null;
+  emergency_unlocked_by: string | null;
+  emergency_unlock_reason: string | null;
+  emergency_unlocked_at: string | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface HardLockEventDto {
+  id: string;
+  schedule_id: string;
+  equipment_id: string;
+  equipment_name: string;
+  chain_id: string;
+  test_code: string;
+  level_no: number;
+  event_type: HardLockEventType;
+  reason: string;
+  trigger_run_id: string | null;
+  resolution_run_id: string | null;
+  capa_ticket_id: string | null;
+  actor_id: string;
+  actor_name: string | null;
+  created_at: string;
+}
+
+export interface ListIqcSchedulesQuery {
+  equipment_id?: string;
+  test_id?: string;
+  chain_id?: string;
+  department?: string;
+  is_active?: boolean;
+  hard_lock_active?: boolean;
+}
+
+export interface ListIqcSchedulesResponse {
+  items: IqcScheduleItemDto[];
+}
+
+export interface CreateIqcScheduleRequest {
+  chain_id: string;
+  frequency?: IqcScheduleFrequency;
+  shift_rule?: IqcShiftRuleDto;
+  grace_minutes?: number;
+  hard_lock_enabled?: boolean;
+  auto_lock_on_reject?: boolean;
+  auto_lock_on_overdue?: boolean;
+  is_active?: boolean;
+  notes?: string;
+}
+
+export interface UpdateIqcScheduleRequest {
+  frequency?: IqcScheduleFrequency;
+  shift_rule?: IqcShiftRuleDto;
+  grace_minutes?: number;
+  hard_lock_enabled?: boolean;
+  auto_lock_on_reject?: boolean;
+  auto_lock_on_overdue?: boolean;
+  is_active?: boolean;
+  notes?: string;
+}
+
+export interface IqcComplianceQuery {
+  on?: string;
+  department?: string;
+  equipment_id?: string;
+}
+
+export interface IqcComplianceItemDto {
+  schedule_id: string;
+  equipment_id: string;
+  equipment_code: string;
+  equipment_name: string;
+  chain_id: string;
+  test_id: string;
+  test_code: string;
+  test_name: string;
+  department: string;
+  lot_number: string;
+  level_no: number;
+  frequency: IqcScheduleFrequency;
+  grace_minutes: number;
+  hard_lock_enabled: boolean;
+  hard_lock_active: boolean;
+  required_runs: number;
+  due_runs_by_now: number;
+  completed_runs: number;
+  compliance_status: IqcComplianceStatus;
+  latest_run_id: string | null;
+  latest_run_status: string | null;
+  latest_measured_at: string | null;
+  next_due_time: string | null;
+}
+
+export interface IqcComplianceSummaryDto {
+  total: number;
+  pass: number;
+  warning: number;
+  reject: number;
+  overdue: number;
+  pending: number;
+  hard_locked: number;
+}
+
+export interface IqcComplianceResponse {
+  on: string;
+  evaluated_at: string;
+  summary: IqcComplianceSummaryDto;
+  items: IqcComplianceItemDto[];
+}
+
+export interface ListHardLocksQuery {
+  equipment_id?: string;
+  chain_id?: string;
+  only_active?: boolean;
+  include_events?: boolean;
+  events_limit?: number;
+}
+
+export interface HardLocksResponse {
+  active_count: number;
+  locks: IqcScheduleItemDto[];
+  recent_events: HardLockEventDto[];
+}
+
+export interface ManualHardLockRequest {
+  schedule_id?: string;
+  chain_id?: string;
+  reason: string;
+  trigger_run_id?: string;
+}
+
+export interface EvaluateOverdueRequest {
+  on?: string;
+  equipment_id?: string;
+  schedule_id?: string;
+}
+
+export interface EvaluateOverdueResponse {
+  on: string;
+  evaluated_at: string;
+  locked_count: number;
+  locked_schedule_ids: string[];
+  events: HardLockEventDto[];
+}
+
+export interface UnlockHardLockRequest {
+  schedule_id: string;
+  mode?: HardLockUnlockMode;
+  reason: string;
+  resolution_run_id?: string;
+  capa_ticket_id?: string;
+}
+
+export interface HardLockActionResponse {
+  schedule: IqcScheduleItemDto;
+  event: HardLockEventDto;
+}
+
+// Tab 5 — Tách chiết mẫu nội kiểm (Aliquoting) & IQC Định tính (Vạch C/T)
+export type AliquotSourceType =
+  | "EQA_SAMPLE"
+  | "REFERENCE_MATERIAL"
+  | "IN_HOUSE_POOL";
+export type AliquotBatchStatus = "ACTIVE" | "COMPLETED" | "ARCHIVED";
+export type AliquotSampleRole = "POSITIVE" | "NEGATIVE" | "MIXED";
+export type AliquotTubeControlType = "POSITIVE" | "NEGATIVE";
+export type AliquotTubeStatus = "AVAILABLE" | "USED" | "DISCARDED" | "EXPIRED";
+
+export interface AliquotBatchSummaryDto {
+  id: string;
+  batch_code: string;
+  source_type: AliquotSourceType;
+  eqa_provider: string;
+  eqa_round_code: string;
+  eqa_result_date: string | null;
+  retest_reagent_name: string;
+  retest_reagent_lot: string | null;
+  retest_reagent_expiry: string | null;
+  aliquot_date: string;
+  expiry_date: string | null;
+  performed_by: string;
+  performed_by_name: string | null;
+  equipment_id: string | null;
+  equipment_name: string | null;
+  test_id: string | null;
+  test_code: string | null;
+  test_name: string | null;
+  department: string;
+  centrifuge_rpm: number | null;
+  centrifuge_minutes: number | null;
+  aliquot_volume_ul: number | null;
+  storage_temp_c: number | null;
+  process_notes: string | null;
+  extra_params_json: Record<string, unknown>;
+  status: AliquotBatchStatus;
+  comparisons_count: number;
+  total_tubes: number;
+  available_tubes: number;
+  used_tubes: number;
+  discarded_tubes: number;
+  expired_tubes: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AliquotComparisonDto {
+  id: string;
+  batch_id: string;
+  eqa_sample_code: string;
+  sample_role: AliquotSampleRole;
+  provider_result: string;
+  retest_result: string;
+  is_concordant: boolean;
+  positive_tube_count: number;
+  negative_tube_count: number;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AliquotTubeDto {
+  id: string;
+  batch_id: string;
+  batch_code: string | null;
+  comparison_id: string | null;
+  eqa_sample_code: string;
+  control_type: AliquotTubeControlType;
+  seq_no: number;
+  tube_code: string;
+  volume_ul: number | null;
+  storage_location: string | null;
+  expiry_date: string | null;
+  status: AliquotTubeStatus;
+  used_at: string | null;
+  used_by: string | null;
+  used_by_name: string | null;
+  used_in_qual_record_id: string | null;
+  used_in_record_code: string | null;
+  status_note: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AliquotBatchDetailResponse {
+  batch: AliquotBatchSummaryDto;
+  comparisons: AliquotComparisonDto[];
+  tubes: AliquotTubeDto[];
+}
+
+export interface AliquotComparisonInput {
+  eqa_sample_code: string;
+  sample_role?: AliquotSampleRole;
+  provider_result: string;
+  retest_result: string;
+  is_concordant?: boolean;
+  positive_tube_count?: number;
+  negative_tube_count?: number;
+  notes?: string;
+}
+
+export interface ListAliquotBatchesQuery {
+  department?: string;
+  source_type?: AliquotSourceType;
+  status?: AliquotBatchStatus;
+  equipment_id?: string;
+  test_id?: string;
+  search?: string;
+  limit?: number;
+}
+
+export interface ListAliquotBatchesResponse {
+  items: AliquotBatchSummaryDto[];
+}
+
+export interface CreateAliquotBatchRequest {
+  batch_code?: string;
+  source_type?: AliquotSourceType;
+  eqa_provider: string;
+  eqa_round_code: string;
+  eqa_result_date?: string;
+  retest_reagent_name: string;
+  retest_reagent_lot?: string;
+  retest_reagent_expiry?: string;
+  aliquot_date: string;
+  expiry_date?: string;
+  equipment_id?: string;
+  test_id?: string;
+  department?: string;
+  centrifuge_rpm?: number;
+  centrifuge_minutes?: number;
+  aliquot_volume_ul?: number;
+  storage_temp_c?: number;
+  process_notes?: string;
+  extra_params_json?: Record<string, unknown>;
+  comparisons?: AliquotComparisonInput[];
+  auto_generate_tubes?: boolean;
+  storage_location?: string;
+}
+
+export interface UpdateAliquotBatchRequest {
+  eqa_result_date?: string;
+  retest_reagent_name?: string;
+  retest_reagent_lot?: string;
+  retest_reagent_expiry?: string;
+  expiry_date?: string;
+  centrifuge_rpm?: number;
+  centrifuge_minutes?: number;
+  aliquot_volume_ul?: number;
+  storage_temp_c?: number;
+  process_notes?: string;
+  extra_params_json?: Record<string, unknown>;
+  status?: AliquotBatchStatus;
+  comparisons?: AliquotComparisonInput[];
+}
+
+export interface GenerateTubeSpecInput {
+  comparison_id?: string;
+  eqa_sample_code?: string;
+  positive_count?: number;
+  negative_count?: number;
+  volume_ul?: number;
+  storage_location?: string;
+  expiry_date?: string;
+}
+
+export interface GenerateTubesRequest {
+  items?: GenerateTubeSpecInput[];
+}
+
+export interface GenerateTubesResponse {
+  batch_id: string;
+  generated_count: number;
+  tubes: AliquotTubeDto[];
+}
+
+export interface ListAliquotTubesQuery {
+  batch_id?: string;
+  status?: AliquotTubeStatus;
+  control_type?: AliquotTubeControlType;
+  eqa_sample_code?: string;
+  search?: string;
+  only_usable?: boolean;
+  limit?: number;
+}
+
+export interface ListAliquotTubesResponse {
+  total: number;
+  items: AliquotTubeDto[];
+}
+
+export interface UpdateAliquotTubeStatusRequest {
+  status: AliquotTubeStatus;
+  status_note?: string;
+  storage_location?: string;
+}
+
+// Phiếu đánh giá IQC Định tính (Vạch C/T)
+export type QualControlType =
+  | "POSITIVE"
+  | "NEGATIVE"
+  | "INTERNAL_CONTROL"
+  | "OTHER";
+export type QualControlLineC = "PRESENT" | "ABSENT" | "INVALID" | "NA";
+export type QualTestLineT =
+  | "POSITIVE"
+  | "NEGATIVE"
+  | "WEAK_POSITIVE"
+  | "INVALID"
+  | "NA";
+export type QualConclusion = "PASS" | "FAIL";
+export type QualApprovalStatus = "DRAFT" | "APPROVED";
+
+export interface QualReadingDto {
+  id: string;
+  line_order: number;
+  control_type: QualControlType;
+  control_code: string | null;
+  control_line_c: QualControlLineC;
+  test_line_t: QualTestLineT;
+  observed_result: string;
+  expected_result: string | null;
+  is_pass: boolean;
+  notes: string | null;
+}
+
+export interface QualReadingInput {
+  line_order?: number;
+  control_type: QualControlType;
+  control_code?: string;
+  control_line_c: QualControlLineC;
+  test_line_t: QualTestLineT;
+  observed_result: string;
+  expected_result?: string;
+  is_pass: boolean;
+  notes?: string;
+}
+
+export interface QualRecordSummaryDto {
+  id: string;
+  record_code: string;
+  performed_date: string;
+  performed_at: string;
+  department: string;
+  equipment_id: string | null;
+  equipment_name: string | null;
+  test_id: string | null;
+  test_code: string | null;
+  test_name: string | null;
+  qc_lot_id: string | null;
+  lot_number: string | null;
+  reagent_name: string;
+  reagent_lot: string;
+  reagent_expiry_date: string;
+  control_source: string;
+  negative_control_code: string | null;
+  negative_aliquot_tube_id: string | null;
+  positive_control_code: string | null;
+  positive_aliquot_tube_id: string | null;
+  conclusion: QualConclusion;
+  approval_status: QualApprovalStatus;
+  performed_by: string;
+  performed_by_name: string | null;
+  reviewed_by: string | null;
+  reviewed_by_name: string | null;
+  reviewed_at: string | null;
+  review_note: string | null;
+  notes: string | null;
+  capa_ticket_id: string | null;
+  capa_ticket_code: string | null;
+  readings_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface QualRecordDetailResponse {
+  record: QualRecordSummaryDto;
+  readings: QualReadingDto[];
+}
+
+export interface ListQualitativeQuery {
+  department?: string;
+  equipment_id?: string;
+  test_id?: string;
+  qc_lot_id?: string;
+  conclusion?: QualConclusion;
+  approval_status?: QualApprovalStatus;
+  from?: string;
+  to?: string;
+  limit?: number;
+}
+
+export interface ListQualitativeResponse {
+  items: QualRecordSummaryDto[];
+}
+
+export interface CreateQualitativeRequest {
+  record_code?: string;
+  performed_date: string;
+  performed_at?: string;
+  department?: string;
+  equipment_id?: string;
+  test_id?: string;
+  qc_lot_id?: string;
+  reagent_name: string;
+  reagent_lot: string;
+  reagent_expiry_date: string;
+  control_source: string;
+  negative_control_code?: string;
+  negative_aliquot_tube_id?: string;
+  positive_control_code?: string;
+  positive_aliquot_tube_id?: string;
+  conclusion?: QualConclusion;
+  notes?: string;
+  readings: QualReadingInput[];
+}
+
+export interface UpdateQualitativeRequest {
+  reagent_name?: string;
+  reagent_lot?: string;
+  reagent_expiry_date?: string;
+  control_source?: string;
+  negative_control_code?: string;
+  negative_aliquot_tube_id?: string;
+  positive_control_code?: string;
+  positive_aliquot_tube_id?: string;
+  conclusion?: QualConclusion;
+  notes?: string;
+  readings?: QualReadingInput[];
+}
+
+export interface ApproveQualitativeRequest {
+  review_note?: string;
+}
+
+export interface QualitativeCapaRequest {
+  capa_ticket_id?: string;
+  description?: string;
+}
+
+export interface QualitativeCapaLinkResponse {
+  id: string;
+  ticket_code: string;
+  qualitative_record_id: string;
+  created: boolean;
+}

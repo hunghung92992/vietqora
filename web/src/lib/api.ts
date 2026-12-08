@@ -1,6 +1,9 @@
 import type {
   Activate2faResponse,
   AdminUserDto,
+  AliquotBatchDetailResponse,
+  AliquotTubeDto,
+  ApproveQualitativeRequest,
   AuditLogsFilter,
   AuditLogsListResponse,
   AuthenticatedLoginData,
@@ -15,6 +18,7 @@ import type {
   CommitUploadResponse,
   ControlLimitDto,
   ControlLimitsListResponse,
+  CreateAliquotBatchRequest,
   CreateCapaActionRequest,
   CreateCapaIncidentRequest,
   CreateControlLimitRequest,
@@ -22,16 +26,20 @@ import type {
   CreateInventoryItemRequest,
   CreateInventoryLotRequest,
   CreateIqcChainRequest,
+  CreateIqcScheduleRequest,
   CreateLabUserRequest,
   CreateLisMapRequest,
   CreateMaintenanceLogRequest,
   CreateQcLotRequest,
+  CreateQualitativeRequest,
   CreateStepTargetRequest,
   CreateStockTransactionRequest,
   CreateStockTransactionResponse,
   CreateSuperLabRequest,
   CreateSuperLabResponse,
   CreateTestCatalogRequest,
+  CusumQuery,
+  CusumResponse,
   DownloadUrlResponse,
   DryRunLisMapRequest,
   DryRunLisMapResponse,
@@ -40,8 +48,14 @@ import type {
   EquipmentLogsListResponse,
   EquipmentUsageLogResponse,
   ErrorCode,
+  EvaluateOverdueRequest,
+  EvaluateOverdueResponse,
   EvidenceFilesListResponse,
   ExitLabResponse,
+  GenerateTubesRequest,
+  GenerateTubesResponse,
+  HardLockActionResponse,
+  HardLocksResponse,
   HealthResponse,
   InventoryItemDto,
   InventoryLotDto,
@@ -51,10 +65,13 @@ import type {
   IqcCapaLinkDto,
   IqcChainDto,
   IqcChartResponse,
+  IqcComplianceQuery,
+  IqcComplianceResponse,
   IqcHistoryQuery,
   IqcHistoryResponse,
   IqcInboxResponse,
   IqcRunResultDto,
+  IqcScheduleItemDto,
   IqcSharedFilters,
   IqcTargetDto,
   IqcWorklistPreviewDto,
@@ -62,26 +79,53 @@ import type {
   LabStatusSummary,
   LisDeviceTestMapDto,
   LisUnmappedMessageDto,
+  ListAliquotBatchesQuery,
+  ListAliquotBatchesResponse,
+  ListAliquotTubesQuery,
+  ListAliquotTubesResponse,
+  ListHardLocksQuery,
+  ListIqcSchedulesQuery,
+  ListIqcSchedulesResponse,
+  ListQualitativeQuery,
+  ListQualitativeResponse,
+  LockMonthRequest,
   LockStateResponse,
   LoginResponseData,
   MaintenanceLogDto,
   MaintenanceLogsListResponse,
+  ManualHardLockRequest,
   MeResponse,
+  MonthActionResponse,
+  MonthLocksQuery,
+  MonthLocksResponse,
+  MonthPreviewResponse,
+  OpSpecsQuery,
+  OpSpecsResponse,
   PresignUploadRequest,
   PresignUploadResponse,
   PushToQcLotRequest,
   PushToQcLotResponse,
+  QaCheckMonthRequest,
   QcLotDto,
+  QualRecordDetailResponse,
+  QualitativeCapaLinkResponse,
+  QualitativeCapaRequest,
   RecordIqcRunRequest,
   RegisterLabRequest,
   RegisterLabResponse,
+  ReopenMonthRequest,
   Setup2faResponse,
+  SixSigmaQuery,
+  SixSigmaResponse,
   StockTransactionsListResponse,
   SuperLabItem,
   SuperLabsListResponse,
   SwitchLabResponse,
   TestCatalogDto,
   TransitionCapaRequest,
+  UnlockHardLockRequest,
+  UpdateAliquotBatchRequest,
+  UpdateAliquotTubeStatusRequest,
   UpdateCapaActionRequest,
   UpdateCapaIncidentRequest,
   UpdateControlLimitRequest,
@@ -91,17 +135,21 @@ import type {
   UpdateIqcChainRequest,
   UpdateIqcNoteRequest,
   UpdateIqcNoteResponse,
+  UpdateIqcScheduleRequest,
   UpdateLabSettingsRequest,
   UpdateLabStatusRequest,
   UpdateLabUserRequest,
   UpdateLisMapRequest,
-  UpsertUsageLogRequest,
   UpdateQcLotRequest,
+  UpdateQualitativeRequest,
   UpdateTestCatalogRequest,
+  UpsertUsageLogRequest,
   UpsertWestgardConfigRequest,
   UsersListResponse,
   VerifyAuditChainResponse,
   WestgardConfigDto,
+  YoudenQuery,
+  YoudenResponse,
 } from "@/lib/types";
 
 export interface ProblemDetails {
@@ -1166,6 +1214,282 @@ export const apiClient = {
       `/iqc/violations/${encodeURIComponent(violationId)}/capa`,
       {
         method: "POST",
+      },
+    ),
+
+  // MOD-003 — Gói 2A / 2B: Tab 3 (Thống kê & Chốt sổ tháng)
+  getIqcSixSigma: (params: SixSigmaQuery = {}) =>
+    apiRequest<SixSigmaResponse>(
+      `/iqc/analytics/six-sigma${toQuery({
+        period_ym: params.period_ym,
+        from: params.from,
+        to: params.to,
+        department: params.department,
+        equipment_id: params.equipment_id,
+        test_id: params.test_id,
+        qc_lot_id: params.qc_lot_id,
+        chain_id: params.chain_id,
+      })}`,
+    ),
+
+  getIqcCusum: (params: CusumQuery) =>
+    apiRequest<CusumResponse>(
+      `/iqc/analytics/cusum${toQuery({
+        chain_id: params.chain_id,
+        period_ym: params.period_ym,
+        from: params.from,
+        to: params.to,
+        k: params.k,
+        h: params.h,
+        limit: params.limit,
+      })}`,
+    ),
+
+  getIqcYouden: (params: YoudenQuery) =>
+    apiRequest<YoudenResponse>(
+      `/iqc/analytics/youden${toQuery({
+        chain_x_id: params.chain_x_id,
+        chain_y_id: params.chain_y_id,
+        period_ym: params.period_ym,
+        from: params.from,
+        to: params.to,
+        pairing: params.pairing,
+        limit: params.limit,
+      })}`,
+    ),
+
+  getIqcOpSpecs: (params: OpSpecsQuery) =>
+    apiRequest<OpSpecsResponse>(
+      `/iqc/analytics/opspecs${toQuery({
+        chain_id: params.chain_id,
+        period_ym: params.period_ym,
+        from: params.from,
+        to: params.to,
+      })}`,
+    ),
+
+  getIqcMonthPreview: (params: { department: string; period_ym: string }) =>
+    apiRequest<MonthPreviewResponse>(
+      `/iqc/months/preview${toQuery({
+        department: params.department,
+        period_ym: params.period_ym,
+      })}`,
+    ),
+
+  listIqcMonthLocks: (params: MonthLocksQuery = {}) =>
+    apiRequest<MonthLocksResponse>(
+      `/iqc/months/locks${toQuery({
+        department: params.department,
+        year: params.year,
+        status: params.status,
+        limit: params.limit,
+      })}`,
+    ),
+
+  qaCheckIqcMonth: (body: QaCheckMonthRequest) =>
+    apiRequest<MonthActionResponse>("/iqc/months/qa-check", {
+      method: "POST",
+      body,
+    }),
+
+  lockIqcMonth: (body: LockMonthRequest) =>
+    apiRequest<MonthActionResponse>("/iqc/months/lock", {
+      method: "POST",
+      body,
+    }),
+
+  reopenIqcMonth: (body: ReopenMonthRequest) =>
+    apiRequest<MonthActionResponse>("/iqc/months/reopen", {
+      method: "POST",
+      body,
+    }),
+
+  // MOD-003 — Gói 2A / 2B: Tab 4 (Lịch chạy IQC & Hard-Lock)
+  listIqcSchedules: (params: ListIqcSchedulesQuery = {}) =>
+    apiRequest<ListIqcSchedulesResponse>(
+      `/iqc/schedules${toQuery({
+        equipment_id: params.equipment_id,
+        test_id: params.test_id,
+        chain_id: params.chain_id,
+        department: params.department,
+        is_active: params.is_active,
+        hard_lock_active: params.hard_lock_active,
+      })}`,
+    ),
+
+  createIqcSchedule: (body: CreateIqcScheduleRequest) =>
+    apiRequest<IqcScheduleItemDto>("/iqc/schedules", {
+      method: "POST",
+      body,
+    }),
+
+  updateIqcSchedule: (id: string, body: UpdateIqcScheduleRequest) =>
+    apiRequest<IqcScheduleItemDto>(`/iqc/schedules/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body,
+    }),
+
+  deleteIqcSchedule: (id: string) =>
+    apiRequest<{ deleted_id: string }>(`/iqc/schedules/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
+
+  getIqcScheduleCompliance: (params: IqcComplianceQuery = {}) =>
+    apiRequest<IqcComplianceResponse>(
+      `/iqc/schedules/compliance${toQuery({
+        on: params.on,
+        department: params.department,
+        equipment_id: params.equipment_id,
+      })}`,
+    ),
+
+  listIqcHardLocks: (params: ListHardLocksQuery = {}) =>
+    apiRequest<HardLocksResponse>(
+      `/iqc/hard-locks${toQuery({
+        equipment_id: params.equipment_id,
+        chain_id: params.chain_id,
+        only_active: params.only_active,
+        include_events: params.include_events,
+        events_limit: params.events_limit,
+      })}`,
+    ),
+
+  manualLockIqcHardLock: (body: ManualHardLockRequest) =>
+    apiRequest<HardLockActionResponse>("/iqc/hard-locks/lock", {
+      method: "POST",
+      body,
+    }),
+
+  evaluateOverdueIqcHardLocks: (body: EvaluateOverdueRequest = {}) =>
+    apiRequest<EvaluateOverdueResponse>("/iqc/hard-locks/evaluate-overdue", {
+      method: "POST",
+      body,
+    }),
+
+  unlockIqcHardLock: (body: UnlockHardLockRequest) =>
+    apiRequest<HardLockActionResponse>("/iqc/hard-lock/unlock", {
+      method: "POST",
+      body,
+    }),
+
+  // MOD-003 — Gói 2A / 2B: Tab 5 (Tách chiết mẫu nội kiểm & IQC Định tính)
+  listIqcAliquotBatches: (params: ListAliquotBatchesQuery = {}) =>
+    apiRequest<ListAliquotBatchesResponse>(
+      `/iqc/aliquot-batches${toQuery({
+        department: params.department,
+        source_type: params.source_type,
+        status: params.status,
+        equipment_id: params.equipment_id,
+        test_id: params.test_id,
+        search: params.search,
+        limit: params.limit,
+      })}`,
+    ),
+
+  createIqcAliquotBatch: (body: CreateAliquotBatchRequest) =>
+    apiRequest<AliquotBatchDetailResponse>("/iqc/aliquot-batches", {
+      method: "POST",
+      body,
+    }),
+
+  getIqcAliquotBatch: (id: string) =>
+    apiRequest<AliquotBatchDetailResponse>(
+      `/iqc/aliquot-batches/${encodeURIComponent(id)}`,
+    ),
+
+  updateIqcAliquotBatch: (id: string, body: UpdateAliquotBatchRequest) =>
+    apiRequest<AliquotBatchDetailResponse>(
+      `/iqc/aliquot-batches/${encodeURIComponent(id)}`,
+      {
+        method: "PATCH",
+        body,
+      },
+    ),
+
+  generateIqcAliquotTubes: (id: string, body: GenerateTubesRequest = {}) =>
+    apiRequest<GenerateTubesResponse>(
+      `/iqc/aliquot-batches/${encodeURIComponent(id)}/generate-tubes`,
+      {
+        method: "POST",
+        body,
+      },
+    ),
+
+  listIqcAliquotTubes: (params: ListAliquotTubesQuery = {}) =>
+    apiRequest<ListAliquotTubesResponse>(
+      `/iqc/aliquot-tubes${toQuery({
+        batch_id: params.batch_id,
+        status: params.status,
+        control_type: params.control_type,
+        eqa_sample_code: params.eqa_sample_code,
+        search: params.search,
+        only_usable: params.only_usable,
+        limit: params.limit,
+      })}`,
+    ),
+
+  updateIqcAliquotTubeStatus: (
+    id: string,
+    body: UpdateAliquotTubeStatusRequest,
+  ) =>
+    apiRequest<AliquotTubeDto>(
+      `/iqc/aliquot-tubes/${encodeURIComponent(id)}/status`,
+      {
+        method: "PATCH",
+        body,
+      },
+    ),
+
+  listIqcQualitative: (params: ListQualitativeQuery = {}) =>
+    apiRequest<ListQualitativeResponse>(
+      `/iqc/qualitative${toQuery({
+        department: params.department,
+        equipment_id: params.equipment_id,
+        test_id: params.test_id,
+        qc_lot_id: params.qc_lot_id,
+        conclusion: params.conclusion,
+        approval_status: params.approval_status,
+        from: params.from,
+        to: params.to,
+        limit: params.limit,
+      })}`,
+    ),
+
+  createIqcQualitative: (body: CreateQualitativeRequest) =>
+    apiRequest<QualRecordDetailResponse>("/iqc/qualitative", {
+      method: "POST",
+      body,
+    }),
+
+  getIqcQualitative: (id: string) =>
+    apiRequest<QualRecordDetailResponse>(
+      `/iqc/qualitative/${encodeURIComponent(id)}`,
+    ),
+
+  updateIqcQualitative: (id: string, body: UpdateQualitativeRequest) =>
+    apiRequest<QualRecordDetailResponse>(
+      `/iqc/qualitative/${encodeURIComponent(id)}`,
+      {
+        method: "PATCH",
+        body,
+      },
+    ),
+
+  approveIqcQualitative: (id: string, body: ApproveQualitativeRequest = {}) =>
+    apiRequest<QualRecordDetailResponse>(
+      `/iqc/qualitative/${encodeURIComponent(id)}/approve`,
+      {
+        method: "POST",
+        body,
+      },
+    ),
+
+  linkCapaFromIqcQualitative: (id: string, body: QualitativeCapaRequest = {}) =>
+    apiRequest<QualitativeCapaLinkResponse>(
+      `/iqc/qualitative/${encodeURIComponent(id)}/capa`,
+      {
+        method: "POST",
+        body,
       },
     ),
 
