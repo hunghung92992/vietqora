@@ -4,6 +4,7 @@
 
 mod analytics;
 mod evaluation;
+mod export;
 mod history;
 mod monthly_lock;
 mod qualitative;
@@ -147,6 +148,27 @@ pub fn router() -> Router<AppState> {
         .route(
             "/api/v1/iqc/qualitative/{id}/capa",
             post(qualitative::capa_from_qualitative),
+        )
+        // Gói 1C-A — Xuất 4 nhóm phôi biểu mẫu IQC (.docx & .xlsx)
+        .route(
+            "/api/v1/iqc/exports/daily-ledger.docx",
+            get(export::daily_ledger_docx),
+        )
+        .route(
+            "/api/v1/iqc/exports/nonconforming.xlsx",
+            get(export::nonconforming_xlsx),
+        )
+        .route(
+            "/api/v1/iqc/exports/annual-plan.docx",
+            get(export::annual_plan_docx),
+        )
+        .route(
+            "/api/v1/iqc/exports/qualitative-log.docx",
+            get(export::qualitative_log_docx),
+        )
+        .route(
+            "/api/v1/iqc/exports/aliquot-batch/{id_docx}",
+            get(export::aliquot_batch_docx),
         )
 }
 
