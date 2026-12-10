@@ -538,6 +538,201 @@ function toQuery(
   return qs ? `?${qs}` : "";
 }
 
+export interface BinaryDownloadResult {
+  filename: string;
+  size: number;
+  contentType: string;
+}
+
+function sanitizeDownloadFilename(raw: string, fallback: string): string {
+  const clean = raw
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\x00-\x1f\x7f/\\:*?"<>|]/g, "_")
+    .replace(/^\.+|\.+$/g, "")
+    .trim();
+  if (!clean || clean === "." || clean === "..") {
+    return fallback;
+  }
+  return clean;
+}
+
+export function parseContentDispositionFilename(
+  disposition: string | null,
+  fallback: string,
+): string {
+  const safeFallback = sanitizeDownloadFilename(fallback, "export.bin");
+  if (!disposition) return safeFallback;
+  const utf8Match =
+    /(?:^|;\s*)filename\*\s*=\s*UTF-8'[^']*'([^;\r\n]+)/i.exec(disposition);
+  if (utf8Match?.[1]) {
+    try {
+      const decoded = decodeURIComponent(utf8Match[1].trim());
+      return sanitizeDownloadFilename(decoded, safeFallback);
+    } catch {
+      // Fallback sang filename ASCII nếu chuỗi percent-encoding không hợp lệ
+    }
+  }
+  const asciiMatch =
+    /(?:^|;\s*)filename\s*=\s*"([^"\r\n]+)"|(?:^|;\s*)filename\s*=\s*([^;\r\n]+)/i.exec(
+      disposition,
+    );
+  const rawAscii = (asciiMatch?.[1] ?? asciiMatch?.[2] ?? "").trim();
+  return rawAscii.length > 0
+    ? sanitizeDownloadFilename(rawAscii, safeFallback)
+    : safeFallback;
+}
+
+export async function downloadBinaryFile(
+  path: string,
+  fallbackFilename: string,
+): Promise<BinaryDownloadResult> {
+  const finalHeaders = new Headers();
+  finalHeaders.set(
+    "Accept",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document, application/vnd.openxmlformats-officedocument.spreadsheetml.sheet, application/problem+json, application/json",
+  );
+  if (inMemoryAccessToken) {
+    finalHeaders.set("Authorization", `Bearer ${inMemoryAccessToken}`);
+  }
+  const superSid = getSuperSessionId();
+  if (superSid) {
+    finalHeaders.set("X-Super-Session-Id", superSid);
+  }
+
+  const url = buildUrl(path, false);
+
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: "GET",
+      credentials: "include",
+      headers: finalHeaders,
+    });
+  } catch (err) {
+    throw new ApiError({
+      status: 0,
+      code: "NETWORK_ERROR",
+      title: "NETWORK_ERROR",
+      detail:
+        err instanceof Error
+          ? `Không thể kết nối tới máy chủ để tải biểu mẫu (${err.message}).`
+          : "Không thể kết nối tới máy chủ để tải biểu mẫu.",
+    });
+  }
+
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!response.ok) {
+    const isJson =
+      contentType.includes("application/json") ||
+      contentType.includes("application/problem+json");
+    let parsedBody: unknown = null;
+    try {
+      parsedBody = isJson ? await response.json() : await response.text();
+    } catch {
+      parsedBody = null;
+    }
+
+    let apiError: ApiError;
+    if (parsedBody && typeof parsedBody === "object" && "detail" in parsedBody) {
+      const problem = parsedBody as Partial<ProblemDetails>;
+      apiError = new ApiError({
+        status: problem.status ?? response.status,
+        code: problem.code ?? mapStatusToCode(response.status),
+        title: problem.title ?? response.statusText,
+        detail: problem.detail ?? response.statusText,
+        type: problem.type,
+        trace_id: problem.trace_id,
+        errors: problem.errors,
+      });
+    } else {
+      const fallbackDetail =
+        typeof parsedBody === "string" && parsedBody.trim().length > 0
+          ? parsedBody.trim()
+          : `Xuất biểu mẫu thất bại với mã HTTP ${response.status}.`;
+      apiError = new ApiError({
+        status: response.status,
+        code: mapStatusToCode(response.status),
+        title: response.statusText || "API_ERROR",
+        detail: fallbackDetail,
+      });
+    }
+
+    if (apiError.status === 423 && apiError.code === "SESSION_LOCKED") {
+      emitAuthEvent({ type: "SESSION_LOCKED" });
+    } else if (apiError.status === 403 && apiError.code === "LAB_NOT_ACTIVE") {
+      const labPayload = apiError.labStatusPayload;
+      if (labPayload) {
+        saveLabStatusHint({
+          code: labPayload.tenant_code,
+          name: labPayload.tenant_name,
+          status: labPayload.lab_status,
+          lab_code: labPayload.lab_code,
+          rejection_reason: labPayload.rejection_reason,
+        });
+      }
+      emitAuthEvent({ type: "LAB_NOT_ACTIVE", payload: labPayload });
+    } else if (apiError.status === 401) {
+      setInMemoryAccessToken(null);
+      emitAuthEvent({ type: "UNAUTHORIZED", detail: apiError.detail });
+    } else if (apiError.status === 403 && apiError.code === "ACCOUNT_DISABLED") {
+      setInMemoryAccessToken(null);
+      emitAuthEvent({ type: "UNAUTHORIZED", detail: apiError.detail });
+    }
+
+    throw apiError;
+  }
+
+  const normalizedCt = contentType.toLowerCase();
+  const isValidBinary =
+    normalizedCt.includes(
+      "application/vnd.openxmlformats-officedocument.",
+    ) || normalizedCt.includes("application/octet-stream");
+  if (!isValidBinary) {
+    throw new ApiError({
+      status: 500,
+      code: "INTERNAL",
+      title: "INVALID_EXPORT_CONTENT_TYPE",
+      detail:
+        "Máy chủ trả về định dạng không phải tệp biểu mẫu (.docx/.xlsx). Vui lòng kiểm tra lại kết nối API.",
+    });
+  }
+
+  const blob = await response.blob();
+  if (blob.size === 0) {
+    throw new ApiError({
+      status: 500,
+      code: "INTERNAL",
+      title: "EMPTY_EXPORT",
+      detail: "Tệp biểu mẫu trả về bị rỗng (0 byte). Vui lòng thử lại.",
+    });
+  }
+
+  const filename = parseContentDispositionFilename(
+    response.headers.get("content-disposition"),
+    fallbackFilename,
+  );
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  try {
+    anchor.href = objectUrl;
+    anchor.download = filename;
+    anchor.rel = "noopener";
+    document.body.appendChild(anchor);
+    anchor.click();
+  } finally {
+    anchor.remove();
+    window.setTimeout(() => {
+      URL.revokeObjectURL(objectUrl);
+    }, 30_000);
+  }
+
+  return {
+    filename,
+    size: blob.size,
+    contentType,
+  };
+}
+
 export const apiClient = {
   // System health
   getHealth: () =>
@@ -1502,6 +1697,68 @@ export const apiClient = {
         method: "POST",
         body,
       },
+    ),
+
+  // Gói 1C-B — Xuất 4 nhóm phôi biểu mẫu IQC (.docx & .xlsx)
+  exportIqcDailyLedgerDocx: (params: {
+    period: string;
+    equipment_id?: string;
+    department?: string;
+    level_no?: number;
+  }) =>
+    downloadBinaryFile(
+      `/iqc/exports/daily-ledger.docx${toQuery({
+        period: params.period,
+        equipment_id: params.equipment_id,
+        department: params.department,
+        level_no: params.level_no,
+      })}`,
+      `so-theo-doi-noi-kiem-${params.period}.docx`,
+    ),
+
+  exportIqcNonconformingXlsx: (params: {
+    from?: string;
+    to?: string;
+    equipment_id?: string;
+  }) =>
+    downloadBinaryFile(
+      `/iqc/exports/nonconforming.xlsx${toQuery({
+        from: params.from,
+        to: params.to,
+        equipment_id: params.equipment_id,
+      })}`,
+      `bang-ghi-nhan-noi-kiem-khong-dat-${params.from ?? "tu"}-den-${params.to ?? "nay"}.xlsx`,
+    ),
+
+  exportIqcAnnualPlanDocx: (params: { year: number; department?: string }) =>
+    downloadBinaryFile(
+      `/iqc/exports/annual-plan.docx${toQuery({
+        year: params.year,
+        department: params.department,
+      })}`,
+      `ke-hoach-noi-kiem-nam-${params.year}.docx`,
+    ),
+
+  exportIqcQualitativeLogDocx: (params: {
+    from?: string;
+    to?: string;
+    record_id?: string;
+  }) =>
+    downloadBinaryFile(
+      `/iqc/exports/qualitative-log.docx${toQuery({
+        from: params.from,
+        to: params.to,
+        record_id: params.record_id,
+      })}`,
+      params.record_id
+        ? `phieu-noi-kiem-dinh-tinh-${params.record_id.slice(0, 8)}.docx`
+        : `so-noi-kiem-dinh-tinh-${params.from ?? "tu"}-den-${params.to ?? "nay"}.docx`,
+    ),
+
+  exportIqcAliquotBatchDocx: (id: string, batchCode?: string) =>
+    downloadBinaryFile(
+      `/iqc/exports/aliquot-batch/${encodeURIComponent(id)}.docx`,
+      `phieu-tach-chiet-${batchCode ?? id.slice(0, 8)}.docx`,
     ),
 
   // MOD-011 — Sự cố, SKPH & CAPA

@@ -5,6 +5,7 @@ import {
   ArrowRight,
   Building2,
   ClipboardCheck,
+  Download,
   Eye,
   FlaskConical,
   Loader2,
@@ -48,6 +49,11 @@ const IqcScheduleLockTab = React.lazy(() =>
 const IqcQualitativeTab = React.lazy(() =>
   import("@/components/mod003_iqc/IqcQualitativeTab").then((m) => ({
     default: m.IqcQualitativeTab,
+  })),
+);
+const IqcExportDialog = React.lazy(() =>
+  import("@/components/mod003_iqc/IqcExportDialog").then((m) => ({
+    default: m.IqcExportDialog,
   })),
 );
 
@@ -102,6 +108,8 @@ export function IqcPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [sharedSelection, setSharedSelection] =
     React.useState<IqcSharedSelection | null>(null);
+  const [exportDialogOpen, setExportDialogOpen] = React.useState<boolean>(false);
+  const [exportDialogMounted, setExportDialogMounted] = React.useState<boolean>(false);
 
   const tabListRef = React.useRef<HTMLDivElement>(null);
   const tabRefs = React.useRef<Record<IqcTabKey, HTMLButtonElement | null>>({
@@ -216,17 +224,31 @@ export function IqcPage() {
     <div className="min-w-0 space-y-4">
       {/* Header chuẩn Clinical Compact & thanh 5 sub-tab nằm gọn trên 1 hàng */}
       <div className="min-w-0 space-y-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-lg font-bold tracking-tight text-foreground">
-            Nội kiểm IQC
-          </h1>
-          {!simplified ? <Badge variant="outline">MOD-003</Badge> : null}
-          {isViewer ? (
-            <Badge variant="secondary">
-              <Eye className="size-3" aria-hidden="true" />
-              Chỉ xem
-            </Badge>
-          ) : null}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-lg font-bold tracking-tight text-foreground">
+              Nội kiểm IQC
+            </h1>
+            {!simplified ? <Badge variant="outline">MOD-003</Badge> : null}
+            {isViewer ? (
+              <Badge variant="secondary">
+                <Eye className="size-3" aria-hidden="true" />
+                Chỉ xem
+              </Badge>
+            ) : null}
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              setExportDialogMounted(true);
+              setExportDialogOpen(true);
+            }}
+          >
+            <Download className="size-3.5" aria-hidden="true" />
+            <span>Xuất biểu mẫu</span>
+          </Button>
         </div>
 
         <div
@@ -381,6 +403,16 @@ export function IqcPage() {
             />
           </React.Suspense>
         </div>
+      ) : null}
+      {exportDialogMounted ? (
+        <React.Suspense fallback={null}>
+          <IqcExportDialog
+            open={exportDialogOpen}
+            onClose={() => setExportDialogOpen(false)}
+            initialEquipmentId={sharedSelection?.equipmentId}
+            hasEquipmentModule={hasEquipmentModule}
+          />
+        </React.Suspense>
       ) : null}
     </div>
   );

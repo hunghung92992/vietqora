@@ -153,14 +153,19 @@ fn unzip_ooxml_entries(bytes: &[u8]) -> HashMap<String, String> {
             expected_crc,
             "CRC-32 không khớp cho entry {name}"
         );
-        let xml = std::str::from_utf8(data)
-            .unwrap_or_else(|_| panic!("entry {name} không phải UTF-8 hợp lệ"))
-            .to_owned();
-        assert!(
-            xml.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\""),
-            "entry {name} thiếu khai báo XML"
-        );
-        entries.insert(name, xml);
+        if name.ends_with(".xml") || name.ends_with(".rels") {
+            let xml = std::str::from_utf8(data)
+                .unwrap_or_else(|_| panic!("entry {name} không phải UTF-8 hợp lệ"))
+                .to_owned();
+            assert!(
+                xml.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\""),
+                "entry {name} thiếu khai báo XML"
+            );
+            assert_valid_xml_well_formed(&name, &xml);
+            entries.insert(name, xml);
+        } else {
+            entries.insert(name, format!("<binary len={}>", data.len()));
+        }
         pos = data_end;
     }
 
@@ -169,6 +174,210 @@ fn unzip_ooxml_entries(bytes: &[u8]) -> HashMap<String, String> {
         "thiếu End of Central Directory (EOCD)"
     );
     entries
+}
+
+/// Kiểm tra cú pháp XML 1.0 chặt chẽ (stack thẻ mở/đóng, thuộc tính không trùng/đóng ngoặc đúng,
+/// thực thể `&...;` hợp lệ, không chứa ký tự điều khiển XML 1.0 bất hợp lệ, đúng 1 phần tử gốc).
+fn assert_valid_xml_well_formed(entry_name: &str, xml: &str) {
+    for ch in xml.chars() {
+        let code = ch as u32;
+        let valid = matches!(code, 0x09 | 0x0A | 0x0D)
+            || (0x20..=0xD7FF).contains(&code)
+            || (0xE000..=0xFFFD).contains(&code)
+            || (0x10000..=0x10FFFF).contains(&code);
+        assert!(
+            valid,
+            "XML {entry_name} chứa ký tự điều khiển bất hợp lệ U+{code:04X}"
+        );
+    }
+
+    let bytes = xml.as_bytes();
+    let len = bytes.len();
+    let mut i = 0usize;
+    let mut stack: Vec<String> = Vec::new();
+    let mut root_count = 0usize;
+
+    while i < len {
+        if bytes[i] == b'<' {
+            if xml[i..].starts_with("<?") {
+                let end = xml[i + 2..]
+                    .find("?>")
+                    .unwrap_or_else(|| panic!("XML {entry_name} thiếu đóng ?>"));
+                i += 2 + end + 2;
+                continue;
+            }
+            if xml[i..].starts_with("<!--") {
+                let end = xml[i + 4..]
+                    .find("-->")
+                    .unwrap_or_else(|| panic!("XML {entry_name} thiếu đóng comment -->"));
+                i += 4 + end + 3;
+                continue;
+            }
+            let is_closing = i + 1 < len && bytes[i + 1] == b'/';
+            let mut j = if is_closing { i + 2 } else { i + 1 };
+            let name_start = j;
+            while j < len && !matches!(bytes[j], b' ' | b'\t' | b'\r' | b'\n' | b'/' | b'>') {
+                j += 1;
+            }
+            let tag_name = &xml[name_start..j];
+            assert!(
+                !tag_name.is_empty(),
+                "XML {entry_name} có thẻ rỗng tại offset {i}"
+            );
+
+            if is_closing {
+                while j < len && bytes[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                assert!(
+                    j < len && bytes[j] == b'>',
+                    "XML {entry_name} thẻ đóng </{tag_name}> không kết thúc bằng '>'"
+                );
+                let opened = stack.pop().unwrap_or_else(|| {
+                    panic!("XML {entry_name} thẻ đóng thừa </{tag_name}> khi stack rỗng")
+                });
+                assert_eq!(
+                    opened, tag_name,
+                    "XML {entry_name} lệch thẻ đóng: mở <{opened}> nhưng đóng </{tag_name}>"
+                );
+                i = j + 1;
+                continue;
+            }
+
+            if stack.is_empty() {
+                root_count += 1;
+            }
+
+            let mut attr_names = std::collections::BTreeSet::new();
+            let mut self_closing = false;
+            loop {
+                while j < len && bytes[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                assert!(
+                    j < len,
+                    "XML {entry_name} thẻ mở <{tag_name}> chưa đóng trước EOF"
+                );
+                if bytes[j] == b'>' {
+                    j += 1;
+                    break;
+                }
+                if bytes[j] == b'/' {
+                    assert!(
+                        j + 1 < len && bytes[j + 1] == b'>',
+                        "XML {entry_name} cú pháp self-closing lỗi trong <{tag_name}>"
+                    );
+                    self_closing = true;
+                    j += 2;
+                    break;
+                }
+                let a_start = j;
+                while j < len && !matches!(bytes[j], b'=' | b' ' | b'\t' | b'\r' | b'\n' | b'>') {
+                    j += 1;
+                }
+                let attr_name = &xml[a_start..j];
+                assert!(
+                    !attr_name.is_empty(),
+                    "XML {entry_name} thuộc tính rỗng trong <{tag_name}>"
+                );
+                assert!(
+                    attr_names.insert(attr_name),
+                    "XML {entry_name} trùng thuộc tính '{attr_name}' trong <{tag_name}>"
+                );
+                while j < len && bytes[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                assert!(
+                    j < len && bytes[j] == b'=',
+                    "XML {entry_name} thiếu '=' cho thuộc tính '{attr_name}' trong <{tag_name}>"
+                );
+                j += 1;
+                while j < len && bytes[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                assert!(
+                    j < len && (bytes[j] == b'"' || bytes[j] == b'\''),
+                    "XML {entry_name} thiếu dấu ngoặc giá trị thuộc tính '{attr_name}'"
+                );
+                let quote = bytes[j];
+                j += 1;
+                let v_start = j;
+                while j < len && bytes[j] != quote {
+                    assert!(
+                        bytes[j] != b'<',
+                        "XML {entry_name} chứa '<' chưa escape trong thuộc tính '{attr_name}'"
+                    );
+                    j += 1;
+                }
+                assert!(
+                    j < len,
+                    "XML {entry_name} chưa đóng ngoặc thuộc tính '{attr_name}'"
+                );
+                assert_valid_xml_entities(entry_name, &xml[v_start..j]);
+                j += 1;
+            }
+            if !self_closing {
+                stack.push(tag_name.to_owned());
+            }
+            i = j;
+        } else {
+            let t_start = i;
+            while i < len && bytes[i] != b'<' {
+                i += 1;
+            }
+            assert_valid_xml_entities(entry_name, &xml[t_start..i]);
+        }
+    }
+
+    assert!(
+        stack.is_empty(),
+        "XML {entry_name} còn thẻ chưa đóng: {stack:?}"
+    );
+    assert_eq!(
+        root_count, 1,
+        "XML {entry_name} phải có đúng 1 phần tử gốc (thực tế: {root_count})"
+    );
+}
+
+fn assert_valid_xml_entities(entry_name: &str, text: &str) {
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'&' {
+            let semi = text[i + 1..]
+                .find(';')
+                .unwrap_or_else(|| panic!("XML {entry_name} chứa '&' chưa escape: {}", &text[i..]));
+            let entity = &text[i + 1..i + 1 + semi];
+            let valid = matches!(entity, "amp" | "lt" | "gt" | "quot" | "apos")
+                || (entity.starts_with("#x")
+                    && entity.len() > 2
+                    && entity[2..].bytes().all(|b| b.is_ascii_hexdigit()))
+                || (entity.starts_with('#')
+                    && entity.len() > 1
+                    && entity[1..].bytes().all(|b| b.is_ascii_digit()));
+            assert!(
+                valid,
+                "XML {entry_name} thực thể XML không hợp lệ '&{entity};'"
+            );
+            i += 1 + semi + 1;
+        } else {
+            i += 1;
+        }
+    }
+}
+
+fn xml_visible_text(xml: &str) -> String {
+    let mut out = String::with_capacity(xml.len() / 4);
+    let mut in_tag = false;
+    for ch in xml.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => out.push(if ch == '\u{00A0}' { ' ' } else { ch }),
+            _ => {}
+        }
+    }
+    out
 }
 
 fn assert_ooxml_headers(headers: &HeaderMap, expected_mime: &str, expected_ext: &str) {
@@ -422,6 +631,15 @@ async fn iqc_exports_all_five_endpoints_rbac_idor_and_sanitization() {
                     "negative_tube_count": 0
                 },
                 {
+                    "eqa_sample_code": format!("SP-{tag}-1B"),
+                    "sample_role": "POSITIVE",
+                    "provider_result": "DƯƠNG TÍNH",
+                    "retest_result": "DƯƠNG TÍNH",
+                    "is_concordant": true,
+                    "positive_tube_count": 2,
+                    "negative_tube_count": 0
+                },
+                {
                     "eqa_sample_code": format!("SP-{tag}-2"),
                     "sample_role": "NEGATIVE",
                     "provider_result": "ÂM TÍNH",
@@ -504,7 +722,7 @@ async fn iqc_exports_all_five_endpoints_rbac_idor_and_sanitization() {
         .to_owned();
 
     // -------------------------------------------------------------------------
-    // 1. Kiểm tra Phôi 1: daily-ledger.docx
+    // 1. Kiểm tra Phôi 1: daily-ledger.docx (khớp phôi gốc PHIEU THEO DOI QC)
     // -------------------------------------------------------------------------
     let url_p1 =
         format!("{EXPORT_BASE}/daily-ledger.docx?period={period}&equipment_id={eq_id}&level_no=1");
@@ -513,7 +731,24 @@ async fn iqc_exports_all_five_endpoints_rbac_idor_and_sanitization() {
     assert_ooxml_headers(&hdrs, DOCX_MIME, ".docx");
     let entries = unzip_ooxml_entries(&bytes);
     let doc_xml = entries.get("word/document.xml").expect("word/document.xml");
+    // Direct Template Cloning giữ nguyên trọn vẹn styles.xml, theme1.xml, settings.xml, header2.xml & footer1.xml của phôi gốc
+    assert!(entries.contains_key("word/styles.xml"));
+    assert!(entries.contains_key("word/theme/theme1.xml"));
+    assert!(entries.contains_key("word/settings.xml"));
+    let core_xml = entries.get("docProps/core.xml").expect("docProps/core.xml");
+    assert!(core_xml.contains("<dc:creator>VIETQORA</dc:creator>"));
+    let hdr2_xml = entries.get("word/header2.xml").expect("word/header2.xml");
+    let ftr_xml = entries.get("word/footer1.xml").expect("word/footer1.xml");
+    assert!(xml_visible_text(hdr2_xml).contains("XN.QTQL.029-BM.01"));
+    assert!(xml_visible_text(ftr_xml).contains("Phiên bản: 1.0"));
     assert!(doc_xml.contains("SỔ THEO DÕI KẾT QUẢ NỘI KIỂM HÀNG NGÀY"));
+    assert!(doc_xml.contains("THÁNG:"));
+    assert!(doc_xml.contains("NĂM:"));
+    assert!(doc_xml.contains("LOT:"));
+    assert!(doc_xml.contains("HSD:"));
+    assert!(doc_xml.contains("NGÀY"));
+    assert!(doc_xml.contains("Người thực hiện"));
+    assert!(doc_xml.contains("Ghi chú"));
     assert!(doc_xml.contains("Times New Roman"));
     assert!(doc_xml.contains(&format!("GLU-{tag}")));
     assert!(doc_xml.contains("Máy Sinh hóa Tự động &lt;A&amp;B&gt;"));
@@ -521,11 +756,10 @@ async fn iqc_exports_all_five_endpoints_rbac_idor_and_sanitization() {
     assert!(doc_xml.contains("[LỖI]"));
     assert!(doc_xml.contains("[LT]"));
     assert!(doc_xml.contains("Tờ 1/1"));
-    assert!(doc_xml.contains("<w:top w:val=\"none\""));
     assert!(!doc_xml.contains("PID|"));
 
     // -------------------------------------------------------------------------
-    // 2. Kiểm tra Phôi 2: nonconforming.xlsx (kèm chống Excel formula injection)
+    // 2. Kiểm tra Phôi 2: nonconforming.xlsx (Direct Template Cloning từ BANG GHI NHAN NỘI KIỂM KHÔNG ĐẠT.xlsx)
     // -------------------------------------------------------------------------
     let url_p2 = format!(
         "{EXPORT_BASE}/nonconforming.xlsx?from={from_str}&to={to_str}&equipment_id={eq_id}"
@@ -534,12 +768,42 @@ async fn iqc_exports_all_five_endpoints_rbac_idor_and_sanitization() {
     assert_eq!(st, StatusCode::OK);
     assert_ooxml_headers(&hdrs, XLSX_MIME, ".xlsx");
     let entries = unzip_ooxml_entries(&bytes);
+    assert!(entries.contains_key("xl/styles.xml"));
+    assert!(entries.contains_key("xl/theme/theme1.xml"));
+    assert!(entries.contains_key("xl/printerSettings/printerSettings1.bin"));
+    let wb_xml = entries.get("xl/workbook.xml").expect("xl/workbook.xml");
+    assert!(
+        !wb_xml.contains("absPath"),
+        "không lộ đường dẫn cục bộ trong workbook.xml"
+    );
+    let ss_xml = entries
+        .get("xl/sharedStrings.xml")
+        .expect("xl/sharedStrings.xml");
+    assert!(ss_xml.contains("BẢNG GHI NHẬN CÁC TRƯỜNG HỢP KẾT QUẢ NỘI KIỂM KHÔNG ĐẠT"));
+    assert!(
+        !ss_xml.contains("Cần Đước"),
+        "tên cơ sở phải lấy động theo tenant"
+    );
+    // Xác minh đủ 10 cột chuẩn phôi gốc trong sharedStrings.xml
+    assert!(ss_xml.contains(">Ngày<"));
+    assert!(ss_xml.contains("xét nghiệm"));
+    assert!(ss_xml.contains("nồng độ"));
+    assert!(ss_xml.contains("vi phạm"));
+    assert!(ss_xml.contains("Loại sai số"));
+    assert!(ss_xml.contains("Nguyên nhân"));
+    assert!(ss_xml.contains("sau khắc phục"));
+    assert!(ss_xml.contains("kiểm tra"));
+    assert!(ss_xml.contains("Ghi chú"));
     let sheet_xml = entries
-        .get("xl/worksheets/sheet1.xml")
-        .expect("xl/worksheets/sheet1.xml");
-    assert!(sheet_xml.contains("BẢNG GHI NHẬN KẾT QUẢ NỘI KIỂM KHÔNG ĐẠT"));
+        .get("xl/worksheets/sheet2.xml")
+        .expect("xl/worksheets/sheet2.xml");
+    assert!(sheet_xml.contains("<mergeCell ref=\"B3:I3\"/>"));
+    assert!(sheet_xml.contains("<mergeCell ref=\"A2:B2\"/>"));
     assert!(sheet_xml.contains("state=\"frozen\""));
     assert!(sheet_xml.contains("ySplit=\"5\""));
+    assert!(sheet_xml.contains("<selection pane=\"bottomLeft\""));
+    assert!(sheet_xml.contains("Sai số ngẫu nhiên"));
+    assert!(sheet_xml.contains("Định tính không đạt"));
     assert!(sheet_xml.contains(&format!("CAPA-EXP-{tag}")));
     // Kiểm tra formula injection đã bị chặn bằng dấu nháy đơn ở đầu
     assert!(
@@ -561,7 +825,7 @@ async fn iqc_exports_all_five_endpoints_rbac_idor_and_sanitization() {
     assert!(!sheet_xml.contains("PID|"));
 
     // -------------------------------------------------------------------------
-    // 3. Kiểm tra Phôi 3: annual-plan.docx
+    // 3. Kiểm tra Phôi 3: annual-plan.docx (Direct Template Cloning từ kê hoạch triển khai thực hiện nội kiểm.docx)
     // -------------------------------------------------------------------------
     let url_p3 = format!(
         "{EXPORT_BASE}/annual-plan.docx?year={}&department={dept}",
@@ -571,19 +835,34 @@ async fn iqc_exports_all_five_endpoints_rbac_idor_and_sanitization() {
     assert_eq!(st, StatusCode::OK);
     assert_ooxml_headers(&hdrs, DOCX_MIME, ".docx");
     let entries = unzip_ooxml_entries(&bytes);
+    assert!(entries.contains_key("word/styles.xml"));
+    assert!(entries.contains_key("word/theme/theme1.xml"));
+    assert!(entries.contains_key("word/numbering.xml"));
     let doc_xml = entries.get("word/document.xml").expect("word/document.xml");
-    assert!(doc_xml.contains(&format!(
-        "KẾ HOẠCH THỰC HIỆN NỘI KIỂM TRA CHẤT LƯỢNG XÉT NGHIỆM NĂM {}",
-        today.year()
-    )));
-    assert!(doc_xml.contains(&dept));
-    assert!(doc_xml.contains(&format!("GLU-{tag}")));
-    assert!(doc_xml.contains("Hằng ngày"));
-    assert!(doc_xml.contains("TEa: 10%"));
-    assert!(doc_xml.contains("PHÊ DUYỆT LÃNH ĐẠO"));
+    let doc_text = xml_visible_text(doc_xml);
+    assert!(doc_text.contains("CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM"));
+    assert!(doc_text.contains("KẾ HOẠCH"));
+    assert!(doc_text.contains(&format!("Thực hiện nội kiểm tra năm {}", today.year())));
+    assert!(doc_text.contains("1. Thực hiện các chỉ tiêu nội kiểm tra:"));
+    assert!(doc_text.contains("2. Kinh phí dự kiến:"));
+    assert!(doc_text.contains("Số lượng sử dụng (hộp)/năm"));
+    assert!(doc_text.contains("Giá dự kiến/hộp"));
+    assert!(doc_text.contains("Thành tiền dự kiến"));
+    assert!(doc_xml.contains("<w:gridSpan w:val=\"2\"/>"));
+    assert!(doc_text.contains("Tổng"));
+    assert!(doc_text.contains(&dept));
+    assert!(doc_text.contains(&format!("GLU-{tag}")));
+    assert!(doc_text.contains("Hằng ngày"));
+    assert!(doc_text.contains("TEa: 10%"));
+    assert!(doc_text.contains("3. Người thực hiện:"));
+    assert!(doc_text.contains(&format!("4. Thời gian thực hiện: năm {}", today.year())));
+    assert!(doc_text.contains("DUYỆT LÃNH ĐẠO"));
+    assert!(!doc_text.contains("CẦN ĐƯỚC"));
+    assert!(!doc_text.contains("Cần Đước"));
+    assert!(!doc_text.contains("2xxx"));
 
     // -------------------------------------------------------------------------
-    // 4. Kiểm tra Phôi 4A: qualitative-log.docx (đơn lẻ & theo khoảng ngày)
+    // 4. Kiểm tra Phôi 4A: qualitative-log.docx (Direct Template Cloning từ PHIEU DANH GIA KQ NOI KIEM ĐỊNH TÍNH.docx)
     // -------------------------------------------------------------------------
     let url_p4a_single = format!("{EXPORT_BASE}/qualitative-log.docx?record_id={qual_id}");
     let (st, hdrs, bytes) = request_binary(&app, &url_p4a_single, Some(&admin_a)).await;
@@ -591,17 +870,30 @@ async fn iqc_exports_all_five_endpoints_rbac_idor_and_sanitization() {
     assert_ooxml_headers(&hdrs, DOCX_MIME, ".docx");
     let entries = unzip_ooxml_entries(&bytes);
     let doc_xml = entries.get("word/document.xml").expect("word/document.xml");
-    assert!(doc_xml.contains("PHIẾU ĐÁNH GIÁ KẾT QUẢ NỘI KIỂM ĐỊNH TÍNH"));
-    assert!(doc_xml.contains("Test nhanh HBsAg"));
-    assert!(doc_xml.contains(&format!("SP-{tag}-1/D1")));
-    assert!(doc_xml.contains("Không đạt"));
+    let hdr_xml = entries.get("word/header1.xml").expect("word/header1.xml");
+    assert!(xml_visible_text(hdr_xml).contains("XN.QTQL029.BM04"));
+    let doc_text = xml_visible_text(doc_xml);
+    assert!(doc_text.contains("PHIẾU ĐÁNH GIÁ KẾT QUẢ NỘI KIỂM ĐỊNH TÍNH"));
+    assert!(doc_text.contains("Tên sinh phẩm: Test nhanh HBsAg"));
+    assert!(doc_text.contains("Mẫu chứng"));
+    assert!(doc_text.contains("Vạch C"));
+    assert!(doc_text.contains("Vạch T"));
+    assert!(doc_text.contains("Kết quả"));
+    assert!(doc_text.contains(&format!("SP-{tag}-1/D1")));
+    assert!(doc_text.contains("Không đạt"));
+    assert!(doc_text.contains("Người xem xét"));
+    assert!(doc_text.contains("Người thực hiện"));
+    assert!(
+        !doc_text.contains("bệnh nhân"),
+        "Zero-PII: không giữ chữ 'bệnh nhân' của phôi mẫu"
+    );
 
     let url_p4a_range = format!("{EXPORT_BASE}/qualitative-log.docx?from={from_str}&to={to_str}");
     let (st, _, _) = request_binary(&app, &url_p4a_range, Some(&admin_a)).await;
     assert_eq!(st, StatusCode::OK);
 
     // -------------------------------------------------------------------------
-    // 5. Kiểm tra Phôi 4B: aliquot-batch/{id}.docx
+    // 5. Kiểm tra Phôi 4B: aliquot-batch/{id}.docx (Direct Template Cloning từ phiêu tách chiêt.docx)
     // -------------------------------------------------------------------------
     let url_p4b = format!("{EXPORT_BASE}/aliquot-batch/{batch_id}.docx");
     let (st, hdrs, bytes) = request_binary(&app, &url_p4b, Some(&admin_a)).await;
@@ -609,26 +901,51 @@ async fn iqc_exports_all_five_endpoints_rbac_idor_and_sanitization() {
     assert_ooxml_headers(&hdrs, DOCX_MIME, ".docx");
     let entries = unzip_ooxml_entries(&bytes);
     let doc_xml = entries.get("word/document.xml").expect("word/document.xml");
-    assert!(doc_xml.contains("PHIẾU TÁCH CHIẾT MẪU NỘI KIỂM"));
-    assert!(doc_xml.contains("Trung tâm Kiểm chuẩn Quốc gia"));
-    assert!(doc_xml.contains("3000 vòng/phút trong 10 phút"));
-    assert!(doc_xml.contains("150 µL"));
-    assert!(doc_xml.contains("-20 °C"));
-    assert!(doc_xml.contains(&format!("SP-{tag}-1/D1")));
-    assert!(doc_xml.contains(&format!("SP-{tag}-1/D3")));
-    assert!(doc_xml.contains(&format!("SP-{tag}-2/A2")));
+    let hdr_xml = entries.get("word/header1.xml").expect("word/header1.xml");
+    assert!(xml_visible_text(hdr_xml).contains("XN.QTQL029.BM02"));
+    let doc_text = xml_visible_text(doc_xml);
+    assert!(doc_text.contains("PHIẾU TÁCH CHIẾT MẪU NỘI KIỂM"));
+    assert!(doc_text.contains("Mã số"));
+    assert!(doc_xml.contains("THỬ LẠI / Sinh phẩm: Quick Test HIV 1&amp;2 Strip"));
+    assert!(doc_text.contains("Trung tâm Kiểm chuẩn Quốc gia"));
+    assert!(doc_text.contains("3000 vòng/phút trong 10 phút"));
+    assert!(doc_text.contains("150 µL"));
+    assert!(doc_text.contains("-20 °C"));
+    assert!(doc_text.contains("Loại chứng"));
+    assert!(doc_text.contains("Mã ngoại kiểm"));
+    assert!(doc_text.contains("Mã nội kiểm"));
+    assert!(doc_xml.contains("<w:vMerge w:val=\"restart\"/>"));
+    assert!(doc_xml.contains("<w:vMerge/>"));
+    assert!(doc_text.contains(&format!("SP-{tag}-1/D1")));
+    assert!(doc_text.contains(&format!("SP-{tag}-1/D3")));
+    assert!(doc_text.contains(&format!("SP-{tag}-1B/D2")));
+    assert!(doc_text.contains(&format!("SP-{tag}-2/A2")));
+    assert!(doc_text.contains("NGƯỜI THỰC HIỆN"));
+    assert!(
+        !doc_text.contains("PI1.19"),
+        "không còn mã mẫu cũ PI1.19 của phôi gốc"
+    );
+    assert!(
+        !doc_text.contains("PI1.17"),
+        "không còn mã mẫu cũ PI1.17 của phôi gốc"
+    );
+    assert!(
+        !doc_xml.contains("VIỆN PASTEUR"),
+        "không còn tên đơn vị cứng của phôi gốc"
+    );
 
     // -------------------------------------------------------------------------
     // 6. RBAC 3 vai trò trong cùng tenant: LAB_STAFF & VIEWER đều được phép đọc (200)
     // -------------------------------------------------------------------------
     for tok in [&staff_a, &viewer_a] {
         for url in [&url_p1, &url_p2, &url_p3, &url_p4a_single, &url_p4b] {
-            let (st, _, _) = request_binary(&app, url, Some(tok)).await;
+            let (st, _, rbac_bytes) = request_binary(&app, url, Some(tok)).await;
             assert_eq!(
                 st,
                 StatusCode::OK,
                 "vai trò đọc cùng tenant bị chặn ở {url}"
             );
+            let _ = unzip_ooxml_entries(&rbac_bytes);
         }
     }
 

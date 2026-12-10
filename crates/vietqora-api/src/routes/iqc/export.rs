@@ -182,15 +182,6 @@ fn translate_source_type(source: &str) -> &'static str {
     }
 }
 
-fn translate_sample_role(role: &str) -> &str {
-    match role {
-        "POSITIVE" => "Chứng dương",
-        "NEGATIVE" => "Chứng âm",
-        "MIXED" => "Hỗn hợp",
-        _ => role,
-    }
-}
-
 fn translate_control_type(ct: &str) -> &str {
     match ct {
         "POSITIVE" => "Chứng dương",
@@ -426,138 +417,632 @@ impl ZipBuilder {
 }
 
 // =============================================================================
-// 4. Bộ sinh WordprocessingML (.docx) chuẩn Times New Roman & TableBorders.NONE
+// 3B. Nhúng trực tiếp 10 phôi gốc (`docs/templates/iqc_raw/`) & Giải nén ZIP/DEFLATE thuần Rust
 // =============================================================================
 
-#[derive(Clone, Copy)]
-struct PageSetup {
-    width_twips: u32,
-    height_twips: u32,
-    landscape: bool,
-    margin_top: u32,
-    margin_right: u32,
-    margin_bottom: u32,
-    margin_left: u32,
+const TPL_P1_SINH_HOA: &[u8] =
+    include_bytes!("../../../../../docs/templates/iqc_raw/PHIEU THEO DOI QC SINH HOA.docx");
+const TPL_P1_HUYET_HOC: &[u8] =
+    include_bytes!("../../../../../docs/templates/iqc_raw/PHIEU THEO DOI QC huyet hoc.docx");
+const TPL_P1_ION: &[u8] =
+    include_bytes!("../../../../../docs/templates/iqc_raw/PHIEU THEO DOI QC Ion.docx");
+const TPL_P1_MIEN_DICH: &[u8] =
+    include_bytes!("../../../../../docs/templates/iqc_raw/PHIEU THEO DOI QC MIỄN DỊCH.docx");
+const TPL_P1_CON: &[u8] =
+    include_bytes!("../../../../../docs/templates/iqc_raw/PHIEU THEO DOI QC CỒN.docx");
+const TPL_P1_HBA1C: &[u8] =
+    include_bytes!("../../../../../docs/templates/iqc_raw/PHIEU THEO DOI QC HbA1c.docx");
+const TPL_P2_NONCONFORMING: &[u8] =
+    include_bytes!("../../../../../docs/templates/iqc_raw/BANG GHI NHAN NỘI KIỂM KHÔNG ĐẠT.xlsx");
+const TPL_P3_ANNUAL_PLAN: &[u8] = include_bytes!(
+    "../../../../../docs/templates/iqc_raw/kê hoạch triển khai thực hiện nội kiểm.docx"
+);
+const TPL_P4A_QUALITATIVE: &[u8] = include_bytes!(
+    "../../../../../docs/templates/iqc_raw/PHIEU DANH GIA KQ NOI KIEM ĐỊNH TÍNH.docx"
+);
+const TPL_P4B_ALIQUOT: &[u8] =
+    include_bytes!("../../../../../docs/templates/iqc_raw/phiêu tách chiêt.docx");
+
+const MAX_INFLATE_BYTES: usize = 32 * 1024 * 1024;
+
+struct BitReader<'a> {
+    data: &'a [u8],
+    byte_pos: usize,
+    bit_buf: u64,
+    bit_cnt: u8,
 }
 
-impl PageSetup {
-    const A4_LANDSCAPE: Self = Self {
-        width_twips: 16838,
-        height_twips: 11906,
-        landscape: true,
-        margin_top: 720,
-        margin_right: 720,
-        margin_bottom: 720,
-        margin_left: 720,
-    };
-
-    const A4_PORTRAIT: Self = Self {
-        width_twips: 11906,
-        height_twips: 16838,
-        landscape: false,
-        margin_top: 1080,
-        margin_right: 960,
-        margin_bottom: 960,
-        margin_left: 1200,
-    };
-
-    fn usable_width(&self) -> u32 {
-        self.width_twips
-            .saturating_sub(self.margin_left + self.margin_right)
-    }
-}
-
-#[derive(Clone)]
-struct DocxCell {
-    text: String,
-    bold: bool,
-    italic: bool,
-    align: &'static str, // "left" | "center" | "right"
-    size_half_pt: u16,   // e.g. 20 = 10pt, 18 = 9pt, 22 = 11pt
-    fill_hex: Option<&'static str>,
-    color_hex: Option<&'static str>,
-    col_span: u16,
-}
-
-impl DocxCell {
-    fn text(text: impl Into<String>) -> Self {
+impl<'a> BitReader<'a> {
+    fn new(data: &'a [u8]) -> Self {
         Self {
-            text: text.into(),
-            bold: false,
-            italic: false,
-            align: "left",
-            size_half_pt: 20,
-            fill_hex: None,
-            color_hex: None,
-            col_span: 1,
+            data,
+            byte_pos: 0,
+            bit_buf: 0,
+            bit_cnt: 0,
         }
     }
 
-    fn bold(mut self) -> Self {
-        self.bold = true;
-        self
+    fn ensure_bits(&mut self, n: u8) -> Result<(), ApiError> {
+        while self.bit_cnt < n {
+            let b = *self
+                .data
+                .get(self.byte_pos)
+                .ok_or_else(ApiError::internal)?;
+            self.byte_pos += 1;
+            self.bit_buf |= u64::from(b) << self.bit_cnt;
+            self.bit_cnt += 8;
+        }
+        Ok(())
     }
 
-    fn italic(mut self) -> Self {
-        self.italic = true;
-        self
+    fn read_bits(&mut self, n: u8) -> Result<u32, ApiError> {
+        if n == 0 {
+            return Ok(0);
+        }
+        self.ensure_bits(n)?;
+        let mask = (1u64 << n) - 1;
+        let val = (self.bit_buf & mask) as u32;
+        self.bit_buf >>= n;
+        self.bit_cnt -= n;
+        Ok(val)
     }
 
-    fn align(mut self, align: &'static str) -> Self {
-        self.align = align;
-        self
+    fn align_to_byte(&mut self) {
+        let drop = self.bit_cnt % 8;
+        self.bit_buf >>= drop;
+        self.bit_cnt -= drop;
     }
 
-    fn size(mut self, half_pt: u16) -> Self {
-        self.size_half_pt = half_pt;
-        self
+    fn read_aligned_u16(&mut self) -> Result<u16, ApiError> {
+        let lo = self.read_bits(8)? as u16;
+        let hi = self.read_bits(8)? as u16;
+        Ok(lo | (hi << 8))
     }
 
-    fn fill(mut self, hex: &'static str) -> Self {
-        self.fill_hex = Some(hex);
-        self
-    }
-
-    fn color(mut self, hex: &'static str) -> Self {
-        self.color_hex = Some(hex);
-        self
-    }
-
-    fn span(mut self, span: u16) -> Self {
-        self.col_span = span.max(1);
-        self
+    fn read_aligned_bytes(&mut self, len: usize, out: &mut Vec<u8>) -> Result<(), ApiError> {
+        let mut remaining = len;
+        while remaining > 0 && self.bit_cnt >= 8 {
+            out.push((self.bit_buf & 0xFF) as u8);
+            self.bit_buf >>= 8;
+            self.bit_cnt -= 8;
+            remaining -= 1;
+        }
+        let end = self
+            .byte_pos
+            .checked_add(remaining)
+            .ok_or_else(ApiError::internal)?;
+        let slice = self
+            .data
+            .get(self.byte_pos..end)
+            .ok_or_else(ApiError::internal)?;
+        out.extend_from_slice(slice);
+        self.byte_pos = end;
+        Ok(())
     }
 }
 
-fn docx_run_xml(
-    text: &str,
-    bold: bool,
-    italic: bool,
-    size_half_pt: u16,
-    color_hex: Option<&str>,
-) -> String {
-    let mut rpr = String::from(
-        "<w:rPr><w:rFonts w:ascii=\"Times New Roman\" w:hAnsi=\"Times New Roman\" w:cs=\"Times New Roman\"/>",
-    );
-    if bold {
-        rpr.push_str("<w:b/>");
-    }
-    if italic {
-        rpr.push_str("<w:i/>");
-    }
-    if let Some(hex) = color_hex {
-        let _ = write!(rpr, "<w:color w:val=\"{hex}\"/>");
-    }
-    let _ = write!(
-        rpr,
-        "<w:sz w:val=\"{size_half_pt}\"/><w:szCs w:val=\"{size_half_pt}\"/></w:rPr>"
-    );
+struct HuffmanTable {
+    counts: [u16; 16],
+    symbols: Vec<u16>,
+}
 
+impl HuffmanTable {
+    fn from_lengths(lengths: &[u8]) -> Result<Self, ApiError> {
+        let mut counts = [0u16; 16];
+        for &len in lengths {
+            let l = usize::from(len);
+            if l > 15 {
+                return Err(ApiError::internal());
+            }
+            if l > 0 {
+                counts[l] = counts[l].checked_add(1).ok_or_else(ApiError::internal)?;
+            }
+        }
+        let mut offsets = [0usize; 16];
+        let mut total = 0usize;
+        for bits in 1..=15 {
+            offsets[bits] = total;
+            total += usize::from(counts[bits]);
+        }
+        let mut symbols = vec![0u16; total];
+        for (sym, &len) in lengths.iter().enumerate() {
+            let l = usize::from(len);
+            if l > 0 {
+                symbols[offsets[l]] = sym as u16;
+                offsets[l] += 1;
+            }
+        }
+        Ok(Self { counts, symbols })
+    }
+
+    fn decode(&self, reader: &mut BitReader<'_>) -> Result<u16, ApiError> {
+        let mut code: i32 = 0;
+        let mut first: i32 = 0;
+        let mut index: usize = 0;
+        for bits in 1..=15 {
+            code |= reader.read_bits(1)? as i32;
+            let count = i32::from(self.counts[bits]);
+            if code - count < first {
+                let pos = index + (code - first) as usize;
+                return self
+                    .symbols
+                    .get(pos)
+                    .copied()
+                    .ok_or_else(ApiError::internal);
+            }
+            index += count as usize;
+            first = (first + count) << 1;
+            code <<= 1;
+        }
+        Err(ApiError::internal())
+    }
+}
+
+/// Giải nén luồng RFC 1951 raw DEFLATE thuần Rust (0 `unsafe`, 0 crate ngoài).
+fn inflate_raw(src: &[u8]) -> Result<Vec<u8>, ApiError> {
+    const LEN_BASE: [u16; 29] = [
+        3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115,
+        131, 163, 195, 227, 258,
+    ];
+    const LEN_EXTRA: [u8; 29] = [
+        0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0,
+    ];
+    const DIST_BASE: [u16; 30] = [
+        1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537,
+        2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577,
+    ];
+    const DIST_EXTRA: [u8; 30] = [
+        0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12,
+        13, 13,
+    ];
+    const CL_ORDER: [usize; 19] = [
+        16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15,
+    ];
+
+    let mut reader = BitReader::new(src);
+    let mut out = Vec::with_capacity(src.len().saturating_mul(3).min(MAX_INFLATE_BYTES));
+
+    loop {
+        let bfinal = reader.read_bits(1)?;
+        let btype = reader.read_bits(2)?;
+        match btype {
+            0 => {
+                reader.align_to_byte();
+                let len = reader.read_aligned_u16()?;
+                let nlen = reader.read_aligned_u16()?;
+                if len != !nlen {
+                    return Err(ApiError::internal());
+                }
+                if out.len().saturating_add(usize::from(len)) > MAX_INFLATE_BYTES {
+                    return Err(ApiError::internal());
+                }
+                reader.read_aligned_bytes(usize::from(len), &mut out)?;
+            }
+            1 | 2 => {
+                let (litlen_table, dist_table) = if btype == 1 {
+                    let mut ll = [0u8; 288];
+                    ll[..144].fill(8);
+                    ll[144..256].fill(9);
+                    ll[256..280].fill(7);
+                    ll[280..288].fill(8);
+                    let dl = [5u8; 32];
+                    (
+                        HuffmanTable::from_lengths(&ll)?,
+                        HuffmanTable::from_lengths(&dl)?,
+                    )
+                } else {
+                    let hlit = reader.read_bits(5)? as usize + 257;
+                    let hdist = reader.read_bits(5)? as usize + 1;
+                    let hclen = reader.read_bits(4)? as usize + 4;
+                    let mut cl_lens = [0u8; 19];
+                    for &idx in CL_ORDER.iter().take(hclen) {
+                        cl_lens[idx] = reader.read_bits(3)? as u8;
+                    }
+                    let cl_table = HuffmanTable::from_lengths(&cl_lens)?;
+                    let total_codes = hlit + hdist;
+                    let mut lens = Vec::with_capacity(total_codes);
+                    while lens.len() < total_codes {
+                        let sym = cl_table.decode(&mut reader)?;
+                        match sym {
+                            0..=15 => lens.push(sym as u8),
+                            16 => {
+                                let prev = *lens.last().ok_or_else(ApiError::internal)?;
+                                let rep = reader.read_bits(2)? as usize + 3;
+                                for _ in 0..rep {
+                                    lens.push(prev);
+                                }
+                            }
+                            17 => {
+                                let rep = reader.read_bits(3)? as usize + 3;
+                                lens.resize(lens.len() + rep, 0);
+                            }
+                            18 => {
+                                let rep = reader.read_bits(7)? as usize + 11;
+                                lens.resize(lens.len() + rep, 0);
+                            }
+                            _ => return Err(ApiError::internal()),
+                        }
+                    }
+                    if lens.len() != total_codes {
+                        return Err(ApiError::internal());
+                    }
+                    (
+                        HuffmanTable::from_lengths(&lens[..hlit])?,
+                        HuffmanTable::from_lengths(&lens[hlit..])?,
+                    )
+                };
+
+                loop {
+                    let sym = litlen_table.decode(&mut reader)?;
+                    if sym < 256 {
+                        if out.len() >= MAX_INFLATE_BYTES {
+                            return Err(ApiError::internal());
+                        }
+                        out.push(sym as u8);
+                    } else if sym == 256 {
+                        break;
+                    } else {
+                        let len_idx = usize::from(sym - 257);
+                        let base_len = *LEN_BASE.get(len_idx).ok_or_else(ApiError::internal)?;
+                        let extra_bits = *LEN_EXTRA.get(len_idx).ok_or_else(ApiError::internal)?;
+                        let length = usize::from(base_len) + reader.read_bits(extra_bits)? as usize;
+
+                        let dist_sym = usize::from(dist_table.decode(&mut reader)?);
+                        let base_dist = *DIST_BASE.get(dist_sym).ok_or_else(ApiError::internal)?;
+                        let dist_extra =
+                            *DIST_EXTRA.get(dist_sym).ok_or_else(ApiError::internal)?;
+                        let dist = usize::from(base_dist) + reader.read_bits(dist_extra)? as usize;
+
+                        if dist == 0
+                            || dist > out.len()
+                            || out.len().saturating_add(length) > MAX_INFLATE_BYTES
+                        {
+                            return Err(ApiError::internal());
+                        }
+                        for _ in 0..length {
+                            let b = out[out.len() - dist];
+                            out.push(b);
+                        }
+                    }
+                }
+            }
+            _ => return Err(ApiError::internal()),
+        }
+        if bfinal != 0 {
+            break;
+        }
+    }
+    Ok(out)
+}
+
+/// Kho lưu trữ toàn bộ entry giải nén từ tệp `.docx`/`.xlsx` mẫu gốc.
+struct ZipTemplate {
+    entries: Vec<(String, Vec<u8>)>,
+}
+
+impl ZipTemplate {
+    fn from_bytes(bytes: &[u8]) -> Result<Self, ApiError> {
+        if bytes.len() < 22 {
+            return Err(ApiError::internal());
+        }
+        let min_eocd = bytes.len().saturating_sub(65_557);
+        let mut eocd_pos = None;
+        for pos in (min_eocd..=bytes.len() - 22).rev() {
+            if &bytes[pos..pos + 4] == b"PK\x05\x06" {
+                let comment_len = u16::from_le_bytes([bytes[pos + 20], bytes[pos + 21]]) as usize;
+                if pos.checked_add(22).and_then(|v| v.checked_add(comment_len)) == Some(bytes.len())
+                {
+                    eocd_pos = Some(pos);
+                    break;
+                }
+            }
+        }
+        let eocd = eocd_pos.ok_or_else(ApiError::internal)?;
+        let entry_count = u16::from_le_bytes([bytes[eocd + 10], bytes[eocd + 11]]) as usize;
+        let cd_offset = u32::from_le_bytes([
+            bytes[eocd + 16],
+            bytes[eocd + 17],
+            bytes[eocd + 18],
+            bytes[eocd + 19],
+        ]) as usize;
+
+        let mut entries = Vec::with_capacity(entry_count);
+        let mut pos = cd_offset;
+        for _ in 0..entry_count {
+            let cd_hdr_end = pos.checked_add(46).ok_or_else(ApiError::internal)?;
+            if cd_hdr_end > bytes.len() || &bytes[pos..pos + 4] != b"PK\x01\x02" {
+                return Err(ApiError::internal());
+            }
+            let method = u16::from_le_bytes([bytes[pos + 10], bytes[pos + 11]]);
+            let expected_crc = u32::from_le_bytes([
+                bytes[pos + 16],
+                bytes[pos + 17],
+                bytes[pos + 18],
+                bytes[pos + 19],
+            ]);
+            let comp_size = u32::from_le_bytes([
+                bytes[pos + 20],
+                bytes[pos + 21],
+                bytes[pos + 22],
+                bytes[pos + 23],
+            ]) as usize;
+            let uncomp_size = u32::from_le_bytes([
+                bytes[pos + 24],
+                bytes[pos + 25],
+                bytes[pos + 26],
+                bytes[pos + 27],
+            ]) as usize;
+            let name_len = u16::from_le_bytes([bytes[pos + 28], bytes[pos + 29]]) as usize;
+            let extra_len = u16::from_le_bytes([bytes[pos + 30], bytes[pos + 31]]) as usize;
+            let comment_len = u16::from_le_bytes([bytes[pos + 32], bytes[pos + 33]]) as usize;
+            let local_offset = u32::from_le_bytes([
+                bytes[pos + 42],
+                bytes[pos + 43],
+                bytes[pos + 44],
+                bytes[pos + 45],
+            ]) as usize;
+
+            let name_start = cd_hdr_end;
+            let name_end = name_start
+                .checked_add(name_len)
+                .ok_or_else(ApiError::internal)?;
+            let name = std::str::from_utf8(
+                bytes
+                    .get(name_start..name_end)
+                    .ok_or_else(ApiError::internal)?,
+            )
+            .map_err(|_| ApiError::internal())?
+            .to_owned();
+
+            let local_hdr_end = local_offset
+                .checked_add(30)
+                .ok_or_else(ApiError::internal)?;
+            if local_hdr_end > bytes.len()
+                || &bytes[local_offset..local_offset + 4] != b"PK\x03\x04"
+            {
+                return Err(ApiError::internal());
+            }
+            let local_name_len =
+                u16::from_le_bytes([bytes[local_offset + 26], bytes[local_offset + 27]]) as usize;
+            let local_extra_len =
+                u16::from_le_bytes([bytes[local_offset + 28], bytes[local_offset + 29]]) as usize;
+            let data_start = local_hdr_end
+                .checked_add(local_name_len)
+                .and_then(|v| v.checked_add(local_extra_len))
+                .ok_or_else(ApiError::internal)?;
+            let data_end = data_start
+                .checked_add(comp_size)
+                .ok_or_else(ApiError::internal)?;
+            let raw = bytes
+                .get(data_start..data_end)
+                .ok_or_else(ApiError::internal)?;
+
+            let data = match method {
+                0 => raw.to_vec(),
+                8 => inflate_raw(raw)?,
+                _ => return Err(ApiError::internal()),
+            };
+            if data.len() != uncomp_size || crc32_ieee(&data) != expected_crc {
+                return Err(ApiError::internal());
+            }
+            entries.push((name, data));
+            pos = name_end
+                .checked_add(extra_len)
+                .and_then(|v| v.checked_add(comment_len))
+                .ok_or_else(ApiError::internal)?;
+        }
+        let mut tpl = Self { entries };
+        tpl.scrub_doc_props();
+        Ok(tpl)
+    }
+
+    /// Xóa thông tin tác giả/người sửa cá nhân trong `docProps/core.xml` để đảm bảo Zero-PII & đa Lab SaaS.
+    fn scrub_doc_props(&mut self) {
+        if self.entries.iter().any(|(k, _)| k == "docProps/core.xml") {
+            self.set_utf8(
+                "docProps/core.xml",
+                "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\
+                 <cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" \
+                 xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\
+                 <dc:creator>VIETQORA</dc:creator>\
+                 <cp:lastModifiedBy>VIETQORA</cp:lastModifiedBy>\
+                 </cp:coreProperties>"
+                    .to_owned(),
+            );
+        }
+    }
+
+    fn get_utf8(&self, name: &str) -> Result<String, ApiError> {
+        let (_, data) = self
+            .entries
+            .iter()
+            .find(|(k, _)| k == name)
+            .ok_or_else(ApiError::internal)?;
+        String::from_utf8(data.clone()).map_err(|_| ApiError::internal())
+    }
+
+    fn set_utf8(&mut self, name: &str, content: String) {
+        if let Some((_, data)) = self.entries.iter_mut().find(|(k, _)| k == name) {
+            *data = content.into_bytes();
+        } else {
+            self.entries.push((name.to_owned(), content.into_bytes()));
+        }
+    }
+
+    fn into_zip_bytes(self) -> Result<Vec<u8>, ApiError> {
+        let mut zip = ZipBuilder::new();
+        for (name, data) in self.entries {
+            zip.add_file(name, data);
+        }
+        zip.finish()
+    }
+}
+
+// =============================================================================
+// 4. Bộ nhân bản XML phẫu thuật (Direct Template Cloning — bảo toàn 100% style gốc)
+// =============================================================================
+
+#[derive(Clone, Copy)]
+enum VerticalMerge {
+    Restart,
+    Continue,
+}
+
+fn docx_page_break() -> &'static str {
+    "<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>"
+}
+
+/// Trích xuất văn bản hiển thị thuần túy (bỏ mọi thẻ XML, chuẩn hóa NBSP -> dấu cách) để so khớp đoạn văn an toàn.
+fn xml_visible_text(xml: &str) -> String {
+    let mut out = String::with_capacity(xml.len() / 4);
+    let mut in_tag = false;
+    for ch in xml.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => out.push(if ch == '\u{00A0}' { ' ' } else { ch }),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Lấy `<w:rPr>` từ `<w:r>` đầu tiên (tránh nhầm `<w:pPr><w:rPr>` chứa thẻ `CT_ParaRPr`-only).
+fn extract_first_run_rpr(p_xml: &str, open_end: usize, default_half_pt: u16) -> String {
+    if let Some((rs, re)) = find_element_span(p_xml, "w:r", open_end) {
+        if let Some((a, b)) = find_element_span(&p_xml[rs..re], "w:rPr", 0) {
+            return p_xml[rs + a..rs + b].to_owned();
+        }
+    }
+    default_tnr_rpr(default_half_pt, false)
+}
+
+/// Tìm vị trí kết thúc của thẻ mở `<tag ...>` (bỏ qua dấu `>` nằm trong ngoặc thuộc tính).
+fn find_tag_open_end(xml: &str, open_start: usize) -> Option<(usize, bool)> {
+    let bytes = xml.as_bytes();
+    let mut i = open_start + 1;
+    let mut quote: Option<u8> = None;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if let Some(q) = quote {
+            if b == q {
+                quote = None;
+            }
+        } else if b == b'"' || b == b'\'' {
+            quote = Some(b);
+        } else if b == b'>' {
+            let self_closing = i > open_start && bytes[i - 1] == b'/';
+            return Some((i + 1, self_closing));
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Tìm span `(start, end)` của thẻ `<tag ...>...</tag>` (hoặc `<tag .../>`) đầu tiên từ `from`,
+/// xử lý đúng thẻ lồng nhau cùng tên.
+fn find_element_span(xml: &str, tag: &str, from: usize) -> Option<(usize, usize)> {
+    let open_pat = format!("<{tag}");
+    let close_pat = format!("</{tag}>");
+    let bytes = xml.as_bytes();
+    let mut search = from;
+
+    let start = loop {
+        let rel = xml[search..].find(&open_pat)?;
+        let pos = search + rel;
+        let next_b = bytes.get(pos + open_pat.len()).copied();
+        if matches!(next_b, Some(b'>' | b'/' | b' ' | b'\t' | b'\r' | b'\n')) {
+            break pos;
+        }
+        search = pos + open_pat.len();
+    };
+
+    let (mut cursor, self_closing) = find_tag_open_end(xml, start)?;
+    if self_closing {
+        return Some((start, cursor));
+    }
+
+    let mut depth = 1usize;
+    while depth > 0 {
+        let next_open = {
+            let mut s = cursor;
+            loop {
+                match xml[s..].find(&open_pat) {
+                    Some(rel) => {
+                        let p = s + rel;
+                        let nb = bytes.get(p + open_pat.len()).copied();
+                        if matches!(nb, Some(b'>' | b'/' | b' ' | b'\t' | b'\r' | b'\n')) {
+                            break Some(p);
+                        }
+                        s = p + open_pat.len();
+                    }
+                    None => break None,
+                }
+            }
+        };
+        let next_close = xml[cursor..].find(&close_pat).map(|rel| cursor + rel)?;
+        if let Some(op) = next_open {
+            if op < next_close {
+                let (after_open, sc) = find_tag_open_end(xml, op)?;
+                if !sc {
+                    depth += 1;
+                }
+                cursor = after_open;
+                continue;
+            }
+        }
+        depth -= 1;
+        cursor = next_close + close_pat.len();
+    }
+    Some((start, cursor))
+}
+
+fn find_nth_element_span(xml: &str, tag: &str, nth: usize) -> Option<(usize, usize)> {
+    let mut pos = 0;
+    for idx in 0..=nth {
+        let (s, e) = find_element_span(xml, tag, pos)?;
+        if idx == nth {
+            return Some((s, e));
+        }
+        pos = e;
+    }
+    None
+}
+
+fn split_direct_children_spans(xml: &str, tag: &str) -> Vec<(usize, usize)> {
+    let mut spans = Vec::new();
+    let mut pos = 0;
+    while let Some((s, e)) = find_element_span(xml, tag, pos) {
+        spans.push((s, e));
+        pos = e;
+    }
+    spans
+}
+
+/// Tách `word/document.xml` thành `(prefix_with_body_open, body_inner_without_sectpr, sectpr_and_suffix)`.
+fn extract_body_parts(doc_xml: &str) -> Result<(&str, &str, &str), ApiError> {
+    let body_open_start = doc_xml.find("<w:body").ok_or_else(ApiError::internal)?;
+    let (body_inner_start, _) =
+        find_tag_open_end(doc_xml, body_open_start).ok_or_else(ApiError::internal)?;
+    let body_close_start = doc_xml.rfind("</w:body>").ok_or_else(ApiError::internal)?;
+    let body_inner = &doc_xml[body_inner_start..body_close_start];
+    let sect_rel = body_inner
+        .rfind("<w:sectPr")
+        .ok_or_else(ApiError::internal)?;
+    let sect_abs = body_inner_start + sect_rel;
+    Ok((
+        &doc_xml[..body_inner_start],
+        &doc_xml[body_inner_start..sect_abs],
+        &doc_xml[sect_abs..],
+    ))
+}
+
+fn build_runs_with_rpr(rpr_xml: &str, text: &str) -> String {
     let mut out = String::new();
     let lines: Vec<&str> = text.split('\n').map(|l| l.trim_end_matches('\r')).collect();
     for (idx, line) in lines.iter().enumerate() {
         out.push_str("<w:r>");
-        out.push_str(&rpr);
+        out.push_str(rpr_xml);
         if idx > 0 {
             out.push_str("<w:br/>");
         }
@@ -568,274 +1053,227 @@ fn docx_run_xml(
     out
 }
 
-fn docx_paragraph(
-    text: &str,
-    align: &str,
-    bold: bool,
-    italic: bool,
-    size_half_pt: u16,
-    space_before: u16,
-    space_after: u16,
-) -> String {
+fn default_tnr_rpr(size_half_pt: u16, bold: bool) -> String {
+    let b = if bold { "<w:b/>" } else { "" };
     format!(
-        "<w:p><w:pPr><w:jc w:val=\"{align}\"/><w:spacing w:before=\"{space_before}\" w:after=\"{space_after}\"/></w:pPr>{}</w:p>",
-        docx_run_xml(text, bold, italic, size_half_pt, None)
+        "<w:rPr><w:rFonts w:ascii=\"Times New Roman\" w:hAnsi=\"Times New Roman\" w:cs=\"Times New Roman\"/>{b}<w:sz w:val=\"{size_half_pt}\"/><w:szCs w:val=\"{size_half_pt}\"/></w:rPr>"
     )
 }
 
-fn docx_page_break() -> &'static str {
-    "<w:p><w:r><w:br w:type=\"page\"/></w:r></w:p>"
-}
-
-fn docx_table(
-    col_widths: &[u32],
-    rows: &[(bool, Vec<DocxCell>)], // (is_header_row, cells)
-    bordered: bool,
-) -> String {
-    let total_w: u32 = col_widths.iter().sum();
-    let mut xml = String::new();
-    xml.push_str("<w:tbl><w:tblPr>");
-    let _ = write!(xml, "<w:tblW w:w=\"{total_w}\" w:type=\"dxa\"/>");
-    xml.push_str("<w:tblLayout w:type=\"fixed\"/>");
-    if bordered {
-        xml.push_str(
-            "<w:tblBorders>\
-             <w:top w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"94A3B8\"/>\
-             <w:left w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"94A3B8\"/>\
-             <w:bottom w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"94A3B8\"/>\
-             <w:right w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"94A3B8\"/>\
-             <w:insideH w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"CBD5E1\"/>\
-             <w:insideV w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"CBD5E1\"/>\
-             </w:tblBorders>",
-        );
-    } else {
-        // Bắt buộc đặt tường minh TableBorders.NONE để tránh rò viền trên Word/LibreOffice
-        xml.push_str(
-            "<w:tblBorders>\
-             <w:top w:val=\"none\" w:sz=\"0\" w:space=\"0\" w:color=\"auto\"/>\
-             <w:left w:val=\"none\" w:sz=\"0\" w:space=\"0\" w:color=\"auto\"/>\
-             <w:bottom w:val=\"none\" w:sz=\"0\" w:space=\"0\" w:color=\"auto\"/>\
-             <w:right w:val=\"none\" w:sz=\"0\" w:space=\"0\" w:color=\"auto\"/>\
-             <w:insideH w:val=\"none\" w:sz=\"0\" w:space=\"0\" w:color=\"auto\"/>\
-             <w:insideV w:val=\"none\" w:sz=\"0\" w:space=\"0\" w:color=\"auto\"/>\
-             </w:tblBorders>",
-        );
-    }
-    xml.push_str(
-        "<w:tblCellMar>\
-         <w:top w:w=\"45\" w:type=\"dxa\"/>\
-         <w:left w:w=\"65\" w:type=\"dxa\"/>\
-         <w:bottom w:w=\"45\" w:type=\"dxa\"/>\
-         <w:right w:w=\"65\" w:type=\"dxa\"/>\
-         </w:tblCellMar>",
-    );
-    xml.push_str("</w:tblPr><w:tblGrid>");
-    for &w in col_widths {
-        let _ = write!(xml, "<w:gridCol w:w=\"{w}\"/>");
-    }
-    xml.push_str("</w:tblGrid>");
-
-    for (is_header, cells) in rows {
-        xml.push_str("<w:tr><w:trPr><w:cantSplit/>");
-        if *is_header {
-            xml.push_str("<w:tblHeader/>");
+fn apply_bold_override_to_rpr(rpr: &str, bold_override: Option<bool>) -> String {
+    let strip_bold = |src: &str| -> String {
+        let mut s = src.replace("<w:b/>", "").replace("<w:bCs/>", "");
+        while let Some((a, b)) = find_element_span(&s, "w:b", 0) {
+            s.replace_range(a..b, "");
         }
-        xml.push_str("</w:trPr>");
-
-        let mut col_cursor: usize = 0;
-        for cell in cells {
-            let span = cell.col_span as usize;
-            let cell_w: u32 = col_widths
-                .get(col_cursor..col_cursor.saturating_add(span).min(col_widths.len()))
-                .map(|slice| slice.iter().sum())
-                .unwrap_or(1000);
-            col_cursor = col_cursor.saturating_add(span);
-
-            xml.push_str("<w:tc><w:tcPr>");
-            let _ = write!(xml, "<w:tcW w:w=\"{cell_w}\" w:type=\"dxa\"/>");
-            if cell.col_span > 1 {
-                let _ = write!(xml, "<w:gridSpan w:val=\"{}\"/>", cell.col_span);
-            }
-            if let Some(fill) = cell.fill_hex {
-                let _ = write!(
-                    xml,
-                    "<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"{fill}\"/>"
-                );
-            }
-            xml.push_str("<w:vAlign w:val=\"center\"/></w:tcPr>");
-            let _ = write!(
-                xml,
-                "<w:p><w:pPr><w:jc w:val=\"{}\"/><w:spacing w:before=\"20\" w:after=\"20\"/></w:pPr>{}</w:p>",
-                cell.align,
-                docx_run_xml(
-                    &cell.text,
-                    cell.bold,
-                    cell.italic,
-                    cell.size_half_pt,
-                    cell.color_hex
-                )
-            );
-            xml.push_str("</w:tc>");
+        while let Some((a, b)) = find_element_span(&s, "w:bCs", 0) {
+            s.replace_range(a..b, "");
         }
-        xml.push_str("</w:tr>");
-    }
-
-    xml.push_str("</w:tbl>");
-    xml
-}
-
-fn package_docx(
-    page: PageSetup,
-    header_left: &str,
-    header_right: &str,
-    footer_left: &str,
-    body_xml: &str,
-) -> Result<Vec<u8>, ApiError> {
-    let orient_attr = if page.landscape {
-        " w:orient=\"landscape\""
-    } else {
-        ""
+        s
     };
-    let usable = page.usable_width();
-    let half = usable / 2;
+    match bold_override {
+        None => rpr.to_owned(),
+        Some(true) => {
+            let mut s = strip_bold(rpr);
+            if let Some((_, end)) = find_element_span(&s, "w:rFonts", 0) {
+                s.insert_str(end, "<w:b/>");
+            } else if let Some((_, end)) = find_element_span(&s, "w:rStyle", 0) {
+                s.insert_str(end, "<w:b/>");
+            } else if let Some(pos) = s.find("<w:rPr>") {
+                s.insert_str(pos + "<w:rPr>".len(), "<w:b/>");
+            }
+            s
+        }
+        Some(false) => strip_bold(rpr),
+    }
+}
 
-    let header_table = docx_table(
-        &[half, usable - half],
-        &[(
-            false,
-            vec![
-                DocxCell::text(header_left)
-                    .size(18)
-                    .italic()
-                    .color("475569"),
-                DocxCell::text(header_right)
-                    .size(18)
-                    .italic()
-                    .align("right")
-                    .color("475569"),
-            ],
-        )],
-        false,
-    );
-    let header_xml = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\
-         <w:hdr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">\
-         {header_table}\
-         </w:hdr>"
-    );
+/// Nhân bản `<w:p>` gốc (giữ nguyên 100% `<w:pPr>`, `<w:rPr>` từ `<w:r>` đầu tiên và tùy chọn giữ nguyên `<w:drawing>`/`<mc:AlternateContent>`).
+fn clone_paragraph_with_text(p_xml: &str, new_text: &str, preserve_drawings: bool) -> String {
+    let (open_end, self_closing) = find_tag_open_end(p_xml, 0).unwrap_or((5, false));
+    if self_closing {
+        return format!(
+            "<w:p>{}</w:p>",
+            build_runs_with_rpr(&default_tnr_rpr(26, false), new_text)
+        );
+    }
+    let open_tag = &p_xml[..open_end];
+    let ppr = find_element_span(p_xml, "w:pPr", open_end)
+        .map(|(a, b)| &p_xml[a..b])
+        .unwrap_or("");
+    let rpr = extract_first_run_rpr(p_xml, open_end, 26);
 
-    let footer_xml = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\
-         <w:ftr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">\
-         <w:tbl><w:tblPr>\
-         <w:tblW w:w=\"{usable}\" w:type=\"dxa\"/>\
-         <w:tblBorders>\
-         <w:top w:val=\"none\" w:sz=\"0\" w:space=\"0\" w:color=\"auto\"/>\
-         <w:left w:val=\"none\" w:sz=\"0\" w:space=\"0\" w:color=\"auto\"/>\
-         <w:bottom w:val=\"none\" w:sz=\"0\" w:space=\"0\" w:color=\"auto\"/>\
-         <w:right w:val=\"none\" w:sz=\"0\" w:space=\"0\" w:color=\"auto\"/>\
-         <w:insideH w:val=\"none\" w:sz=\"0\" w:space=\"0\" w:color=\"auto\"/>\
-         <w:insideV w:val=\"none\" w:sz=\"0\" w:space=\"0\" w:color=\"auto\"/>\
-         </w:tblBorders></w:tblPr>\
-         <w:tblGrid><w:gridCol w:w=\"{half}\"/><w:gridCol w:w=\"{}\"/></w:tblGrid>\
-         <w:tr>\
-         <w:tc><w:tcPr><w:tcW w:w=\"{half}\" w:type=\"dxa\"/></w:tcPr>\
-         <w:p><w:pPr><w:jc w:val=\"left\"/></w:pPr>{}</w:p></w:tc>\
-         <w:tc><w:tcPr><w:tcW w:w=\"{}\" w:type=\"dxa\"/></w:tcPr>\
-         <w:p><w:pPr><w:jc w:val=\"right\"/></w:pPr>\
-         {}\
-         <w:r><w:rPr><w:rFonts w:ascii=\"Times New Roman\" w:hAnsi=\"Times New Roman\" w:cs=\"Times New Roman\"/><w:sz w:val=\"18\"/><w:color w:val=\"475569\"/></w:rPr><w:fldChar w:fldCharType=\"begin\"/></w:r>\
-         <w:r><w:rPr><w:rFonts w:ascii=\"Times New Roman\" w:hAnsi=\"Times New Roman\" w:cs=\"Times New Roman\"/><w:sz w:val=\"18\"/><w:color w:val=\"475569\"/></w:rPr><w:instrText xml:space=\"preserve\"> PAGE </w:instrText></w:r>\
-         <w:r><w:rPr><w:rFonts w:ascii=\"Times New Roman\" w:hAnsi=\"Times New Roman\" w:cs=\"Times New Roman\"/><w:sz w:val=\"18\"/><w:color w:val=\"475569\"/></w:rPr><w:fldChar w:fldCharType=\"separate\"/></w:r>\
-         <w:r><w:rPr><w:rFonts w:ascii=\"Times New Roman\" w:hAnsi=\"Times New Roman\" w:cs=\"Times New Roman\"/><w:sz w:val=\"18\"/><w:color w:val=\"475569\"/></w:rPr><w:t>1</w:t></w:r>\
-         <w:r><w:rPr><w:rFonts w:ascii=\"Times New Roman\" w:hAnsi=\"Times New Roman\" w:cs=\"Times New Roman\"/><w:sz w:val=\"18\"/><w:color w:val=\"475569\"/></w:rPr><w:fldChar w:fldCharType=\"end\"/></w:r>\
-         {}\
-         <w:r><w:rPr><w:rFonts w:ascii=\"Times New Roman\" w:hAnsi=\"Times New Roman\" w:cs=\"Times New Roman\"/><w:sz w:val=\"18\"/><w:color w:val=\"475569\"/></w:rPr><w:fldChar w:fldCharType=\"begin\"/></w:r>\
-         <w:r><w:rPr><w:rFonts w:ascii=\"Times New Roman\" w:hAnsi=\"Times New Roman\" w:cs=\"Times New Roman\"/><w:sz w:val=\"18\"/><w:color w:val=\"475569\"/></w:rPr><w:instrText xml:space=\"preserve\"> NUMPAGES </w:instrText></w:r>\
-         <w:r><w:rPr><w:rFonts w:ascii=\"Times New Roman\" w:hAnsi=\"Times New Roman\" w:cs=\"Times New Roman\"/><w:sz w:val=\"18\"/><w:color w:val=\"475569\"/></w:rPr><w:fldChar w:fldCharType=\"separate\"/></w:r>\
-         <w:r><w:rPr><w:rFonts w:ascii=\"Times New Roman\" w:hAnsi=\"Times New Roman\" w:cs=\"Times New Roman\"/><w:sz w:val=\"18\"/><w:color w:val=\"475569\"/></w:rPr><w:t>1</w:t></w:r>\
-         <w:r><w:rPr><w:rFonts w:ascii=\"Times New Roman\" w:hAnsi=\"Times New Roman\" w:cs=\"Times New Roman\"/><w:sz w:val=\"18\"/><w:color w:val=\"475569\"/></w:rPr><w:fldChar w:fldCharType=\"end\"/></w:r>\
-         </w:p></w:tc></w:tr></w:tbl></w:ftr>",
-        usable - half,
-        docx_run_xml(footer_left, false, true, 18, Some("475569")),
-        usable - half,
-        docx_run_xml("Trang ", false, false, 18, Some("475569")),
-        docx_run_xml(" / ", false, false, 18, Some("475569")),
-    );
+    let mut preserved = String::new();
+    if preserve_drawings {
+        for (rs, re) in split_direct_children_spans(&p_xml[open_end..], "w:r") {
+            let run = &p_xml[open_end + rs..open_end + re];
+            if (run.contains("<w:drawing")
+                || run.contains("<w:pict")
+                || run.contains("<mc:AlternateContent"))
+                && !run.contains("<w:t")
+            {
+                preserved.push_str(run);
+            }
+        }
+    }
 
-    let document_xml = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\
-         <w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" \
-         xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\
-         <w:body>{body_xml}\
-         <w:sectPr>\
-         <w:headerReference w:type=\"default\" r:id=\"rId2\"/>\
-         <w:footerReference w:type=\"default\" r:id=\"rId3\"/>\
-         <w:pgSz w:w=\"{}\" w:h=\"{}\"{orient_attr}/>\
-         <w:pgMar w:top=\"{}\" w:right=\"{}\" w:bottom=\"{}\" w:left=\"{}\" w:header=\"420\" w:footer=\"420\" w:gutter=\"0\"/>\
-         </w:sectPr>\
-         </w:body></w:document>",
-        page.width_twips,
-        page.height_twips,
-        page.margin_top,
-        page.margin_right,
-        page.margin_bottom,
-        page.margin_left
-    );
+    format!(
+        "{open_tag}{ppr}{preserved}{}</w:p>",
+        build_runs_with_rpr(&rpr, new_text)
+    )
+}
 
-    let styles_xml = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\
-        <w:styles xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">\
-        <w:docDefaults><w:rPrDefault><w:rPr>\
-        <w:rFonts w:ascii=\"Times New Roman\" w:hAnsi=\"Times New Roman\" w:cs=\"Times New Roman\"/>\
-        <w:sz w:val=\"20\"/><w:szCs w:val=\"20\"/>\
-        </w:rPr></w:rPrDefault></w:docDefaults>\
-        <w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\">\
-        <w:name w:val=\"Normal\"/>\
-        </w:style></w:styles>";
+/// Nhân bản `<w:tc>` gốc (giữ nguyên `<w:tcPr>`, `<w:pPr>`, `<w:rPr>`), cập nhật nội dung,
+/// độ rộng ô (`w:tcW`), in đậm và gộp dọc (`w:vMerge`) đúng thứ tự XSD.
+fn clone_cell_with_text(
+    tc_xml: &str,
+    new_text: &str,
+    bold_override: Option<bool>,
+    width_twips: Option<u32>,
+    v_merge: Option<VerticalMerge>,
+) -> String {
+    let mut tcpr = find_element_span(tc_xml, "w:tcPr", 0)
+        .map(|(a, b)| tc_xml[a..b].to_owned())
+        .unwrap_or_else(|| "<w:tcPr></w:tcPr>".to_owned());
+    // Chuẩn hóa `<w:tcPr/>` self-closing thành `<w:tcPr></w:tcPr>` trước khi chèn con
+    if tcpr.ends_with("/>") {
+        tcpr = "<w:tcPr></w:tcPr>".to_owned();
+    }
 
-    let content_types = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\
-        <Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">\
-        <Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>\
-        <Default Extension=\"xml\" ContentType=\"application/xml\"/>\
-        <Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/>\
-        <Override PartName=\"/word/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml\"/>\
-        <Override PartName=\"/word/header1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml\"/>\
-        <Override PartName=\"/word/footer1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml\"/>\
-        </Types>";
+    if let Some(w) = width_twips {
+        // Khi nhân bản ô sang cột động, xóa gridSpan cũ để khớp chính xác tblGrid
+        if let Some((a, b)) = find_element_span(&tcpr, "w:gridSpan", 0) {
+            tcpr.replace_range(a..b, "");
+        }
+        let new_tcw = format!("<w:tcW w:w=\"{w}\" w:type=\"dxa\"/>");
+        if let Some((a, b)) = find_element_span(&tcpr, "w:tcW", 0) {
+            tcpr.replace_range(a..b, &new_tcw);
+        } else if let Some((ins, false)) = find_tag_open_end(&tcpr, 0) {
+            tcpr.insert_str(ins, &new_tcw);
+        }
+    }
 
-    let root_rels = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\
-        <Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">\
-        <Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/>\
-        </Relationships>";
+    // Luôn xóa vMerge cũ trước khi gắn vMerge mới đúng thứ tự XSD (sau gridSpan / tcW)
+    if let Some((a, b)) = find_element_span(&tcpr, "w:vMerge", 0) {
+        tcpr.replace_range(a..b, "");
+    }
+    if let Some(vm) = v_merge {
+        let tag = match vm {
+            VerticalMerge::Restart => "<w:vMerge w:val=\"restart\"/>",
+            VerticalMerge::Continue => "<w:vMerge/>",
+        };
+        if let Some((_, b)) = find_element_span(&tcpr, "w:gridSpan", 0) {
+            tcpr.insert_str(b, tag);
+        } else if let Some((_, b)) = find_element_span(&tcpr, "w:tcW", 0) {
+            tcpr.insert_str(b, tag);
+        } else if let Some((ins, false)) = find_tag_open_end(&tcpr, 0) {
+            tcpr.insert_str(ins, tag);
+        }
+    }
 
-    let doc_rels = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\
-        <Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">\
-        <Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/>\
-        <Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/header\" Target=\"header1.xml\"/>\
-        <Relationship Id=\"rId3\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer\" Target=\"footer1.xml\"/>\
-        </Relationships>";
+    let first_p = find_element_span(tc_xml, "w:p", 0)
+        .map(|(a, b)| &tc_xml[a..b])
+        .unwrap_or("<w:p/>");
+    let (p_open_end, p_self_closing) = find_tag_open_end(first_p, 0).unwrap_or((5, true));
+    let p_open = if p_self_closing {
+        "<w:p>"
+    } else {
+        &first_p[..p_open_end]
+    };
+    let ppr = if p_self_closing {
+        ""
+    } else {
+        find_element_span(first_p, "w:pPr", p_open_end)
+            .map(|(a, b)| &first_p[a..b])
+            .unwrap_or("")
+    };
+    let base_rpr = if p_self_closing {
+        default_tnr_rpr(20, false)
+    } else {
+        extract_first_run_rpr(first_p, p_open_end, 20)
+    };
+    let final_rpr = apply_bold_override_to_rpr(&base_rpr, bold_override);
 
-    let mut zip = ZipBuilder::new();
-    zip.add_file("[Content_Types].xml", content_types.as_bytes());
-    zip.add_file("_rels/.rels", root_rels.as_bytes());
-    zip.add_file("word/_rels/document.xml.rels", doc_rels.as_bytes());
-    zip.add_file("word/styles.xml", styles_xml.as_bytes());
-    zip.add_file("word/header1.xml", header_xml.as_bytes());
-    zip.add_file("word/footer1.xml", footer_xml.as_bytes());
-    zip.add_file("word/document.xml", document_xml.as_bytes());
-    zip.finish()
+    format!(
+        "<w:tc>{tcpr}{p_open}{ppr}{}</w:p></w:tc>",
+        build_runs_with_rpr(&final_rpr, new_text)
+    )
+}
+
+fn clone_row_with_cells(tr_xml: &str, cells: &[String]) -> String {
+    let (open_end, _) = find_tag_open_end(tr_xml, 0).unwrap_or((5, false));
+    let open_tag = &tr_xml[..open_end];
+    let trpr = find_element_span(tr_xml, "w:trPr", open_end)
+        .map(|(a, b)| &tr_xml[a..b])
+        .unwrap_or("");
+    let mut out = String::with_capacity(open_tag.len() + trpr.len() + cells.len() * 256);
+    out.push_str(open_tag);
+    out.push_str(trpr);
+    for c in cells {
+        out.push_str(c);
+    }
+    out.push_str("</w:tr>");
+    out
+}
+
+fn read_tbl_grid_total_width(tbl_xml: &str) -> u32 {
+    let Some((gs, ge)) = find_element_span(tbl_xml, "w:tblGrid", 0) else {
+        return 13_560;
+    };
+    let grid = &tbl_xml[gs..ge];
+    let mut sum = 0u32;
+    let mut pos = 0;
+    while let Some(rel) = grid[pos..].find("w:w=\"") {
+        let start = pos + rel + 5;
+        if let Some(end_rel) = grid[start..].find('"') {
+            if let Ok(v) = grid[start..start + end_rel].parse::<u32>() {
+                sum = sum.saturating_add(v);
+            }
+            pos = start + end_rel + 1;
+        } else {
+            break;
+        }
+    }
+    if sum == 0 { 13_560 } else { sum }
+}
+
+fn rebuild_table_from_template(
+    tbl_xml: &str,
+    new_col_widths: Option<&[u32]>,
+    new_rows: &[String],
+) -> Result<String, ApiError> {
+    let (open_end, _) = find_tag_open_end(tbl_xml, 0).ok_or_else(ApiError::internal)?;
+    let (grid_s, grid_e) =
+        find_element_span(tbl_xml, "w:tblGrid", open_end).ok_or_else(ApiError::internal)?;
+    let mut prefix = tbl_xml[..grid_s].to_owned();
+    let grid_xml = if let Some(widths) = new_col_widths {
+        let sum_w: u32 = widths.iter().sum();
+        if let Some((a, b)) = find_element_span(&prefix, "w:tblW", 0) {
+            prefix.replace_range(a..b, &format!("<w:tblW w:w=\"{sum_w}\" w:type=\"dxa\"/>"));
+        }
+        let mut g = String::from("<w:tblGrid>");
+        for &w in widths {
+            let _ = write!(g, "<w:gridCol w:w=\"{w}\"/>");
+        }
+        g.push_str("</w:tblGrid>");
+        g
+    } else {
+        tbl_xml[grid_s..grid_e].to_owned()
+    };
+
+    let mut out = String::with_capacity(prefix.len() + grid_xml.len() + new_rows.len() * 512);
+    out.push_str(&prefix);
+    out.push_str(&grid_xml);
+    for r in new_rows {
+        out.push_str(r);
+    }
+    out.push_str("</w:tbl>");
+    Ok(out)
 }
 
 // =============================================================================
-// 5. Bộ sinh SpreadsheetML (.xlsx) chuẩn in ấn (đóng băng, auto-fit, chống formula injection)
+// 5. Phôi 2 — Direct Template Cloning cho `BANG GHI NHAN NỘI KIỂM KHÔNG ĐẠT.xlsx`
 // =============================================================================
-
-#[derive(Clone)]
-enum XlsxVal {
-    Text(String),
-    Number(f64),
-    Int(usize),
-}
 
 fn xlsx_col_letter(mut col_zero_based: usize) -> String {
     let mut chars = Vec::new();
@@ -849,328 +1287,314 @@ fn xlsx_col_letter(mut col_zero_based: usize) -> String {
     chars.into_iter().rev().collect()
 }
 
+fn classify_error_type(status: &str, rules: &[String]) -> &'static str {
+    if status == "FAIL" {
+        return "Định tính không đạt";
+    }
+    let mut has_random = false;
+    let mut has_systematic = false;
+    let mut has_warning = false;
+    for r in rules {
+        let lower = r.trim().to_ascii_lowercase();
+        match lower.as_str() {
+            "1-3s" | "r-4s" | "1_3s" | "r_4s" => has_random = true,
+            "2-2s" | "2_2s" | "4-1s" | "4_1s" | "3-1s" | "3_1s" | "10x" | "8x" | "9x" | "12x"
+            | "6x" | "7t" => has_systematic = true,
+            "1-2s" | "1_2s" => has_warning = true,
+            _ => {}
+        }
+    }
+    match (has_random, has_systematic, has_warning) {
+        (true, true, _) => "Sai số ngẫu nhiên & hệ thống",
+        (true, false, _) => "Sai số ngẫu nhiên",
+        (false, true, _) => "Sai số hệ thống",
+        (false, false, true) => "Cảnh báo (1-2s)",
+        (false, false, false) if status == "WARNING" => "Cảnh báo",
+        _ => "Sai số ngẫu nhiên",
+    }
+}
+
 fn package_nonconforming_xlsx(
     tenant: &TenantMeta,
     from: NaiveDate,
     to: NaiveDate,
     equipment_label: Option<&str>,
-    rows: &[NonconformingRow],
+    table_rows: &[NonconformingRow],
 ) -> Result<Vec<u8>, ApiError> {
-    let headers = [
-        "STT",
-        "Ngày chạy",
-        "Máy xét nghiệm",
-        "Xét nghiệm",
-        "Lô QC",
-        "Mức",
-        "Trạng thái",
-        "Giá trị",
-        "Mean ± SD",
-        "Z-score",
-        "Luật Westgard vi phạm",
-        "Mã phiếu SKPH",
-        "Nguyên nhân & Hành động khắc phục",
-        "Kết quả chạy lại",
-        "Người thực hiện",
-        "Người duyệt",
-    ];
-    let col_count = headers.len();
-    let last_col = xlsx_col_letter(col_count - 1);
+    let mut tpl = ZipTemplate::from_bytes(TPL_P2_NONCONFORMING)?;
 
-    let mut max_widths: Vec<usize> = headers.iter().map(|h| h.chars().count() + 4).collect();
-    let mut table_rows: Vec<(u8, Vec<XlsxVal>)> = Vec::with_capacity(rows.len());
-
-    for (idx, item) in rows.iter().enumerate() {
-        // style_kind: 1 = REJECT/FAIL (nền đỏ dịu), 2 = WARNING (nền vàng dịu)
-        let style_kind: u8 = if matches!(item.status.as_str(), "REJECT" | "FAIL") {
-            1
+    // 1. Làm sạch toàn bộ khối absPath cục bộ khỏi xl/workbook.xml để tránh lộ đường dẫn máy phát triển
+    let mut wb_xml = tpl.get_utf8("xl/workbook.xml")?;
+    let mut search_pos = 0;
+    while let Some((a, b)) = find_element_span(&wb_xml, "mc:AlternateContent", search_pos) {
+        if wb_xml[a..b].contains("absPath") {
+            wb_xml.replace_range(a..b, "");
+            search_pos = a;
         } else {
-            2
-        };
+            search_pos = b;
+        }
+    }
+    tpl.set_utf8("xl/workbook.xml", wb_xml);
 
-        let value_cell = match item.numeric_value {
-            Some(v) if v.is_finite() => XlsxVal::Number(v),
-            _ => XlsxVal::Text(item.value_display.clone()),
-        };
-        let z_cell = match item.z_score {
-            Some(z) if z.is_finite() => {
-                let rounded = (z * 100.0).round() / 100.0;
-                if rounded.is_finite() {
-                    XlsxVal::Number(rounded)
-                } else {
-                    XlsxVal::Text(String::new())
-                }
-            }
-            _ => XlsxVal::Text(String::new()),
-        };
+    // 2. Cập nhật tên cơ sở & khoa động vào xl/sharedStrings.xml theo từng thẻ <si> độc lập (tránh ghi đè chéo)
+    let ss_xml = tpl.get_utf8("xl/sharedStrings.xml")?;
+    let org_clean = xml_escape(&sanitize_excel_cell(&tenant.organization_name));
+    let lab_clean = xml_escape(&sanitize_excel_cell(&tenant.lab_name));
+    let si_spans = split_direct_children_spans(&ss_xml, "si");
+    let mut new_ss = String::with_capacity(ss_xml.len() + 128);
+    let mut cursor = 0usize;
+    for (a, b) in si_spans {
+        new_ss.push_str(&ss_xml[cursor..a]);
+        let item = &ss_xml[a..b];
+        if item == "<si><t>Trung tâm Y tế KV Cần Đước</t></si>" {
+            let _ = write!(new_ss, "<si><t xml:space=\"preserve\">{org_clean}</t></si>");
+        } else if item == "<si><t>Khoa Xét nghiệm</t></si>" {
+            let _ = write!(new_ss, "<si><t xml:space=\"preserve\">{lab_clean}</t></si>");
+        } else {
+            new_ss.push_str(item);
+        }
+        cursor = b;
+    }
+    new_ss.push_str(&ss_xml[cursor..]);
+    tpl.set_utf8("xl/sharedStrings.xml", new_ss);
 
-        let vals = vec![
-            XlsxVal::Int(idx + 1),
-            XlsxVal::Text(item.run_date_display.clone()),
-            XlsxVal::Text(item.equipment_display.clone()),
-            XlsxVal::Text(item.test_display.clone()),
-            XlsxVal::Text(item.lot_display.clone()),
-            XlsxVal::Text(item.level_display.clone()),
-            XlsxVal::Text(item.status.clone()),
-            value_cell,
-            XlsxVal::Text(item.mean_sd_display.clone()),
-            z_cell,
-            XlsxVal::Text(item.rules_display.clone()),
-            XlsxVal::Text(item.capa_code.clone()),
-            XlsxVal::Text(item.root_cause_action.clone()),
-            XlsxVal::Text(item.rerun_display.clone()),
-            XlsxVal::Text(item.performer.clone()),
-            XlsxVal::Text(item.approver.clone()),
-        ];
+    // 3. Nhân bản trực tiếp trên xl/worksheets/sheet2.xml (Sheet1 hiển thị chính của phôi gốc)
+    let sheet_xml = tpl.get_utf8("xl/worksheets/sheet2.xml")?;
+    let (sd_s, sd_e) =
+        find_element_span(&sheet_xml, "sheetData", 0).ok_or_else(ApiError::internal)?;
+    let sd_inner_start = find_tag_open_end(&sheet_xml, sd_s)
+        .ok_or_else(ApiError::internal)?
+        .0;
+    let sd_inner = &sheet_xml[sd_inner_start..sd_e - "</sheetData>".len()];
+    let orig_rows = split_direct_children_spans(sd_inner, "row");
+    if orig_rows.len() < 5 {
+        return Err(ApiError::internal());
+    }
 
-        for (ci, val) in vals.iter().enumerate() {
-            let len = match val {
-                XlsxVal::Text(s) => s.lines().map(|l| l.chars().count()).max().unwrap_or(0),
-                XlsxVal::Number(n) => format!("{n:.2}").len(),
-                XlsxVal::Int(n) => n.to_string().len(),
+    // Giữ nguyên 100% 5 dòng tiêu đề gốc (Row 1..Row 5); điền phụ đề phạm vi ngày vào Row 4 (r="4")
+    let mut new_sd = String::from("<sheetData>");
+    for &(rs, re) in orig_rows.iter().take(5) {
+        let row_str = &sd_inner[rs..re];
+        if row_str.starts_with("<row r=\"4\"") {
+            let scope = match equipment_label {
+                Some(eq) => format!(
+                    "Từ ngày {} đến ngày {} · Thiết bị: {eq}",
+                    format_vn_date(from),
+                    format_vn_date(to)
+                ),
+                None => format!(
+                    "Từ ngày {} đến ngày {}",
+                    format_vn_date(from),
+                    format_vn_date(to)
+                ),
             };
-            if len + 3 > max_widths[ci] {
-                max_widths[ci] = len + 3;
-            }
+            let safe_scope = xml_escape(&sanitize_excel_cell(&scope));
+            let row4 = format!(
+                "<row r=\"4\" spans=\"1:13\" x14ac:dyDescent=\"0.3\">\
+                 <c r=\"A4\" s=\"1\"/><c r=\"B4\" s=\"6\" t=\"inlineStr\"><is><t xml:space=\"preserve\">{safe_scope}</t></is></c>\
+                 <c r=\"C4\" s=\"6\"/><c r=\"D4\" s=\"6\"/><c r=\"E4\" s=\"6\"/>\
+                 <c r=\"F4\" s=\"6\"/><c r=\"G4\" s=\"6\"/><c r=\"H4\" s=\"6\"/>\
+                 <c r=\"I4\" s=\"6\"/><c r=\"J4\" s=\"1\"/><c r=\"K4\" s=\"1\"/>\
+                 <c r=\"L4\" s=\"1\"/><c r=\"M4\" s=\"1\"/></row>"
+            );
+            new_sd.push_str(&row4);
+        } else {
+            new_sd.push_str(row_str);
         }
-        table_rows.push((style_kind, vals));
     }
 
-    let mut cols_xml = String::from("<cols>");
-    for (ci, raw_w) in max_widths.iter().enumerate() {
-        let w = (*raw_w).clamp(8, 44);
-        let col_idx = ci + 1;
-        let _ = write!(
-            cols_xml,
-            "<col min=\"{col_idx}\" max=\"{col_idx}\" width=\"{w}\" customWidth=\"1\"/>"
-        );
-    }
-    cols_xml.push_str("</cols>");
+    let mut cur_row: usize = 6;
+    let mut merges = vec!["B3:I3".to_owned(), "A2:B2".to_owned(), "B4:I4".to_owned()];
 
-    let subtitle = match equipment_label {
-        Some(eq) => format!(
-            "Từ ngày {} đến ngày {} · Thiết bị: {}",
-            format_vn_date(from),
-            format_vn_date(to),
-            eq
-        ),
-        None => format!(
-            "Từ ngày {} đến ngày {} · Tất cả thiết bị",
-            format_vn_date(from),
-            format_vn_date(to)
-        ),
-    };
-
-    let mut sheet_data = String::from("<sheetData>");
-    // Row 1: Đơn vị & Khoa
-    let _ = write!(
-        sheet_data,
-        "<row r=\"1\" ht=\"22\" customHeight=\"1\"><c r=\"A1\" s=\"1\" t=\"inlineStr\"><is><t xml:space=\"preserve\">{}</t></is></c></row>",
-        xml_escape(&sanitize_excel_cell(&format!(
-            "{} — {}",
-            tenant.organization_name, tenant.lab_name
-        )))
-    );
-    // Row 2: Tiêu đề
-    let _ = write!(
-        sheet_data,
-        "<row r=\"2\" ht=\"26\" customHeight=\"1\"><c r=\"A2\" s=\"2\" t=\"inlineStr\"><is><t>{}</t></is></c></row>",
-        xml_escape("BẢNG GHI NHẬN KẾT QUẢ NỘI KIỂM KHÔNG ĐẠT")
-    );
-    // Row 3: Khoảng thời gian & bộ lọc
-    let _ = write!(
-        sheet_data,
-        "<row r=\"3\" ht=\"20\" customHeight=\"1\"><c r=\"A3\" s=\"3\" t=\"inlineStr\"><is><t xml:space=\"preserve\">{}</t></is></c></row>",
-        xml_escape(&sanitize_excel_cell(&subtitle))
-    );
-    // Row 4: trống ngăn cách
-    sheet_data.push_str("<row r=\"4\" ht=\"10\" customHeight=\"1\"/>");
-
-    // Row 5: Tiêu đề cột (đóng băng)
-    sheet_data.push_str("<row r=\"5\" ht=\"30\" customHeight=\"1\">");
-    for (ci, h) in headers.iter().enumerate() {
-        let cell_ref = format!("{}5", xlsx_col_letter(ci));
-        let _ = write!(
-            sheet_data,
-            "<c r=\"{cell_ref}\" s=\"4\" t=\"inlineStr\"><is><t>{}</t></is></c>",
-            xml_escape(h)
-        );
-    }
-    sheet_data.push_str("</row>");
-
-    // Các dòng dữ liệu từ dòng 6
-    let last_data_row = if table_rows.is_empty() {
-        sheet_data.push_str(&format!(
-            "<row r=\"6\" ht=\"22\" customHeight=\"1\"><c r=\"A6\" s=\"5\" t=\"inlineStr\"><is><t>{}</t></is></c></row>",
-            xml_escape("Không có bản ghi nội kiểm không đạt trong khoảng thời gian đã chọn.")
+    if table_rows.is_empty() {
+        let notice = xml_escape(&sanitize_excel_cell(
+            "Không có kết quả nội kiểm không đạt trong khoảng thời gian đã chọn.",
         ));
-        6usize
-    } else {
-        for (idx, (style_kind, vals)) in table_rows.iter().enumerate() {
-            let row_num = 6 + idx;
-            let _ = write!(sheet_data, "<row r=\"{row_num}\">");
-            for (ci, val) in vals.iter().enumerate() {
-                let cell_ref = format!("{}{row_num}", xlsx_col_letter(ci));
-                // Style index:
-                // 5 = thường căn trái, 6 = thường căn phải/số
-                // 7 = REJECT/FAIL nền đỏ dịu trái, 8 = REJECT/FAIL nền đỏ dịu số/phải
-                // 9 = WARNING nền vàng dịu trái, 10 = WARNING nền vàng dịu số/phải
-                let is_num_col = matches!(ci, 0 | 7 | 9);
-                let style_id = match (*style_kind, is_num_col) {
-                    (1, false) => 7,
-                    (1, true) => 8,
-                    (2, false) => 9,
-                    (2, true) => 10,
-                    (_, false) => 5,
-                    (_, true) => 6,
-                };
-                match val {
-                    XlsxVal::Int(n) => {
-                        let _ = write!(
-                            sheet_data,
-                            "<c r=\"{cell_ref}\" s=\"{style_id}\" t=\"n\"><v>{n}</v></c>"
-                        );
-                    }
-                    XlsxVal::Number(n) if n.is_finite() => {
-                        let _ = write!(
-                            sheet_data,
-                            "<c r=\"{cell_ref}\" s=\"{style_id}\" t=\"n\"><v>{n}</v></c>"
-                        );
-                    }
-                    XlsxVal::Number(_) => {
-                        let _ = write!(
-                            sheet_data,
-                            "<c r=\"{cell_ref}\" s=\"{style_id}\" t=\"inlineStr\"><is><t></t></is></c>"
-                        );
-                    }
-                    XlsxVal::Text(s) => {
-                        let safe = sanitize_excel_cell(s);
-                        let _ = write!(
-                            sheet_data,
-                            "<c r=\"{cell_ref}\" s=\"{style_id}\" t=\"inlineStr\"><is><t xml:space=\"preserve\">{}</t></is></c>",
-                            xml_escape(&safe)
-                        );
-                    }
-                }
-            }
-            sheet_data.push_str("</row>");
+        let _ = write!(
+            new_sd,
+            "<row r=\"{cur_row}\" spans=\"1:13\" ht=\"30\" customHeight=\"1\" x14ac:dyDescent=\"0.3\">\
+             <c r=\"A{cur_row}\" s=\"2\" t=\"inlineStr\"><is><t xml:space=\"preserve\">{notice}</t></is></c>"
+        );
+        for c in 1..10 {
+            let col = xlsx_col_letter(c);
+            let _ = write!(new_sd, "<c r=\"{col}{cur_row}\" s=\"2\"/>");
         }
-        5 + table_rows.len()
-    };
-    sheet_data.push_str("</sheetData>");
-
-    let merge_empty = if table_rows.is_empty() {
-        format!("<mergeCell ref=\"A6:{last_col}6\"/>")
+        new_sd.push_str("</row>");
+        merges.push(format!("A{cur_row}:J{cur_row}"));
+        cur_row += 1;
     } else {
-        String::new()
-    };
-    let merge_count = if table_rows.is_empty() { 4 } else { 3 };
+        for r in table_rows {
+            let test_col = if r.equipment_display.is_empty() {
+                r.test_display.clone()
+            } else {
+                format!("{} ({})", r.test_display, r.equipment_display)
+            };
+            let level_col = if r.lot_display.is_empty() {
+                r.level_display.clone()
+            } else {
+                format!("{} / Lô {}", r.level_display, r.lot_display)
+            };
+            let cause_col = r.root_cause_action.as_str();
+            let capa_prefix = if r.capa_code.is_empty() {
+                String::new()
+            } else {
+                format!("[{}] ", r.capa_code)
+            };
+            let note_col = match r.z_score {
+                Some(z) if z.is_finite() => {
+                    format!(
+                        "{capa_prefix}{} · KQ: {} (Z={z:+.2})",
+                        r.status, r.value_display
+                    )
+                }
+                _ => format!("{capa_prefix}{} · KQ: {}", r.status, r.value_display),
+            };
+            let vals = [
+                r.run_date_display.as_str(),
+                test_col.as_str(),
+                level_col.as_str(),
+                r.rules_display.as_str(),
+                r.error_type_display.as_str(),
+                cause_col,
+                r.rerun_display.as_str(),
+                r.performer.as_str(),
+                r.approver.as_str(),
+                note_col.as_str(),
+            ];
+            let _ = write!(
+                new_sd,
+                "<row r=\"{cur_row}\" spans=\"1:13\" ht=\"49.95\" customHeight=\"1\" x14ac:dyDescent=\"0.3\">"
+            );
+            for (ci, val) in vals.iter().enumerate() {
+                let col = xlsx_col_letter(ci);
+                let safe = xml_escape(&sanitize_excel_cell(val));
+                let _ = write!(
+                    new_sd,
+                    "<c r=\"{col}{cur_row}\" s=\"2\" t=\"inlineStr\"><is><t xml:space=\"preserve\">{safe}</t></is></c>"
+                );
+            }
+            new_sd.push_str("</row>");
+            cur_row += 1;
+        }
+    }
 
-    let sheet_xml = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\
-         <worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">\
-         <sheetPr><pageSetUpPr fitToPage=\"1\"/></sheetPr>\
-         <dimension ref=\"A1:{last_col}{last_data_row}\"/>\
-         <sheetViews><sheetView tabSelected=\"1\" workbookViewId=\"0\">\
-         <pane ySplit=\"5\" topLeftCell=\"A6\" activePane=\"bottomLeft\" state=\"frozen\"/>\
-         </sheetView></sheetViews>\
-         <sheetFormatPr defaultRowHeight=\"20\"/>\
-         {cols_xml}\
-         {sheet_data}\
-         <autoFilter ref=\"A5:{last_col}{last_data_row}\"/>\
-         <mergeCells count=\"{merge_count}\">\
-         <mergeCell ref=\"A1:{last_col}1\"/>\
-         <mergeCell ref=\"A2:{last_col}2\"/>\
-         <mergeCell ref=\"A3:{last_col}3\"/>\
-         {merge_empty}\
-         </mergeCells>\
-         <pageMargins left=\"0.4\" right=\"0.4\" top=\"0.5\" bottom=\"0.5\" header=\"0.25\" footer=\"0.25\"/>\
-         <pageSetup paperSize=\"9\" orientation=\"landscape\" fitToWidth=\"1\" fitToHeight=\"0\"/>\
-         </worksheet>"
+    // Đệm đủ tối thiểu 8 dòng kẻ ô trống (Row 6..13) khớp y hệt phôi gốc
+    while cur_row <= 13 {
+        let _ = write!(
+            new_sd,
+            "<row r=\"{cur_row}\" spans=\"1:13\" ht=\"49.95\" customHeight=\"1\" x14ac:dyDescent=\"0.3\">"
+        );
+        for ci in 0..10 {
+            let col = xlsx_col_letter(ci);
+            let _ = write!(new_sd, "<c r=\"{col}{cur_row}\" s=\"2\"/>");
+        }
+        new_sd.push_str("</row>");
+        cur_row += 1;
+    }
+
+    // Khối chữ ký động bên dưới bảng (cập nhật động chỉ số hàng & mergeCells)
+    let sig_row_1 = cur_row + 1;
+    let sig_row_2 = cur_row + 2;
+    let _ = write!(
+        new_sd,
+        "<row r=\"{sig_row_1}\" spans=\"1:13\" ht=\"20\" customHeight=\"1\">\
+         <c r=\"A{sig_row_1}\" s=\"6\" t=\"inlineStr\"><is><t>NGƯỜI LẬP BẢNG</t></is></c>\
+         <c r=\"G{sig_row_1}\" s=\"6\" t=\"inlineStr\"><is><t>TRƯỞNG KHOA XÉT NGHIỆM</t></is></c>\
+         </row>\
+         <row r=\"{sig_row_2}\" spans=\"1:13\" ht=\"18\" customHeight=\"1\">\
+         <c r=\"A{sig_row_2}\" s=\"6\" t=\"inlineStr\"><is><t>(Ký, ghi rõ họ tên)</t></is></c>\
+         <c r=\"G{sig_row_2}\" s=\"6\" t=\"inlineStr\"><is><t>(Ký, ghi rõ họ tên)</t></is></c>\
+         </row></sheetData>"
     );
+    merges.push(format!("A{sig_row_1}:D{sig_row_1}"));
+    merges.push(format!("G{sig_row_1}:J{sig_row_1}"));
+    merges.push(format!("A{sig_row_2}:D{sig_row_2}"));
+    merges.push(format!("G{sig_row_2}:J{sig_row_2}"));
 
-    let styles_xml = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\
-        <styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">\
-        <fonts count=\"6\">\
-        <font><sz val=\"11\"/><name val=\"Times New Roman\"/></font>\
-        <font><b/><sz val=\"11\"/><color rgb=\"FF0F172A\"/><name val=\"Times New Roman\"/></font>\
-        <font><b/><sz val=\"14\"/><color rgb=\"FF0F4C81\"/><name val=\"Times New Roman\"/></font>\
-        <font><b/><sz val=\"11\"/><color rgb=\"FFFFFFFF\"/><name val=\"Times New Roman\"/></font>\
-        <font><sz val=\"11\"/><color rgb=\"FF991B1B\"/><name val=\"Times New Roman\"/></font>\
-        <font><sz val=\"11\"/><color rgb=\"FF92400E\"/><name val=\"Times New Roman\"/></font>\
-        </fonts>\
-        <fills count=\"5\">\
-        <fill><patternFill patternType=\"none\"/></fill>\
-        <fill><patternFill patternType=\"gray125\"/></fill>\
-        <fill><patternFill patternType=\"solid\"><fgColor rgb=\"FF0F4C81\"/><bgColor indexed=\"64\"/></patternFill></fill>\
-        <fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFFEE2E2\"/><bgColor indexed=\"64\"/></patternFill></fill>\
-        <fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFFEF3C7\"/><bgColor indexed=\"64\"/></patternFill></fill>\
-        </fills>\
-        <borders count=\"2\">\
-        <border><left/><right/><top/><bottom/><diagonal/></border>\
-        <border>\
-        <left style=\"thin\"><color rgb=\"FFCBD5E1\"/></left>\
-        <right style=\"thin\"><color rgb=\"FFCBD5E1\"/></right>\
-        <top style=\"thin\"><color rgb=\"FFCBD5E1\"/></top>\
-        <bottom style=\"thin\"><color rgb=\"FFCBD5E1\"/></bottom>\
-        <diagonal/></border>\
-        </borders>\
-        <cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs>\
-        <cellXfs count=\"11\">\
-        <xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>\
-        <xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\" applyAlignment=\"1\"><alignment horizontal=\"left\" vertical=\"center\"/></xf>\
-        <xf numFmtId=\"0\" fontId=\"2\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\"/></xf>\
-        <xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\"/></xf>\
-        <xf numFmtId=\"0\" fontId=\"3\" fillId=\"2\" borderId=\"1\" xfId=\"0\" applyFont=\"1\" applyFill=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\" wrapText=\"1\"/></xf>\
-        <xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"1\" xfId=\"0\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"left\" vertical=\"center\" wrapText=\"1\"/></xf>\
-        <xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"1\" xfId=\"0\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"right\" vertical=\"center\"/></xf>\
-        <xf numFmtId=\"0\" fontId=\"4\" fillId=\"3\" borderId=\"1\" xfId=\"0\" applyFont=\"1\" applyFill=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"left\" vertical=\"center\" wrapText=\"1\"/></xf>\
-        <xf numFmtId=\"0\" fontId=\"4\" fillId=\"3\" borderId=\"1\" xfId=\"0\" applyFont=\"1\" applyFill=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"right\" vertical=\"center\"/></xf>\
-        <xf numFmtId=\"0\" fontId=\"5\" fillId=\"4\" borderId=\"1\" xfId=\"0\" applyFont=\"1\" applyFill=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"left\" vertical=\"center\" wrapText=\"1\"/></xf>\
-        <xf numFmtId=\"0\" fontId=\"5\" fillId=\"4\" borderId=\"1\" xfId=\"0\" applyFont=\"1\" applyFill=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"right\" vertical=\"center\"/></xf>\
-        </cellXfs>\
-        <cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles>\
-        </styleSheet>";
+    let mut updated_sheet = String::with_capacity(sheet_xml.len() + new_sd.len());
+    updated_sheet.push_str(&sheet_xml[..sd_s]);
+    updated_sheet.push_str(&new_sd);
+    updated_sheet.push_str(&sheet_xml[sd_e..]);
 
-    let workbook_xml = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\
-        <workbook xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" \
-        xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\
-        <sheets><sheet name=\"NoiKiemKhongDat\" sheetId=\"1\" r:id=\"rId1\"/></sheets>\
-        </workbook>";
+    // Cập nhật <dimension>, đóng băng dòng 5 (<pane> + <selection pane="bottomLeft"/> chuẩn SpreadsheetML) và <mergeCells>
+    if let Some((a, b)) = find_element_span(&updated_sheet, "dimension", 0) {
+        updated_sheet.replace_range(a..b, &format!("<dimension ref=\"A1:M{sig_row_2}\"/>"));
+    }
+    if let Some((sv_s, sv_e)) = find_element_span(&updated_sheet, "sheetView", 0) {
+        if let Some((open_end, false)) = find_tag_open_end(&updated_sheet, sv_s) {
+            let open_tag = updated_sheet[sv_s..open_end].to_owned();
+            let clean_sv = format!(
+                "{open_tag}<pane ySplit=\"5\" topLeftCell=\"A6\" activePane=\"bottomLeft\" state=\"frozen\"/><selection pane=\"bottomLeft\" activeCell=\"A6\" sqref=\"A6\"/></sheetView>"
+            );
+            updated_sheet.replace_range(sv_s..sv_e, &clean_sv);
+        }
+    }
+    let mut merge_xml = format!("<mergeCells count=\"{}\">", merges.len());
+    for m in &merges {
+        let _ = write!(merge_xml, "<mergeCell ref=\"{m}\"/>");
+    }
+    merge_xml.push_str("</mergeCells>");
+    if let Some((a, b)) = find_element_span(&updated_sheet, "mergeCells", 0) {
+        updated_sheet.replace_range(a..b, &merge_xml);
+    }
 
-    let workbook_rels = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\
-        <Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">\
-        <Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet1.xml\"/>\
-        <Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/>\
-        </Relationships>";
-
-    let root_rels = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\
-        <Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">\
-        <Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"xl/workbook.xml\"/>\
-        </Relationships>";
-
-    let content_types = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\
-        <Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">\
-        <Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>\
-        <Default Extension=\"xml\" ContentType=\"application/xml\"/>\
-        <Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>\
-        <Override PartName=\"/xl/worksheets/sheet1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>\
-        <Override PartName=\"/xl/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml\"/>\
-        </Types>";
-
-    let mut zip = ZipBuilder::new();
-    zip.add_file("[Content_Types].xml", content_types.as_bytes());
-    zip.add_file("_rels/.rels", root_rels.as_bytes());
-    zip.add_file("xl/_rels/workbook.xml.rels", workbook_rels.as_bytes());
-    zip.add_file("xl/workbook.xml", workbook_xml.as_bytes());
-    zip.add_file("xl/styles.xml", styles_xml.as_bytes());
-    zip.add_file("xl/worksheets/sheet1.xml", sheet_xml.as_bytes());
-    zip.finish()
+    tpl.set_utf8("xl/worksheets/sheet2.xml", updated_sheet);
+    tpl.into_zip_bytes()
 }
 
+fn select_daily_ledger_template(department: Option<&str>) -> &'static [u8] {
+    let Some(dept) = department else {
+        return TPL_P1_SINH_HOA;
+    };
+    let upper = dept.to_uppercase();
+    let has_alcohol_token = upper
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|tok| tok == "CON" || tok == "CỒN" || tok == "ETH");
+    if upper.contains("HUYET") || upper.contains("HUYẾT") || upper.contains("HEMA") {
+        TPL_P1_HUYET_HOC
+    } else if upper.contains("ETHANOL") || upper.contains("CỒN") || has_alcohol_token {
+        TPL_P1_CON
+    } else if upper.contains("ION") || upper.contains("DIEN GIAI") || upper.contains("ĐIỆN GIẢI")
+    {
+        TPL_P1_ION
+    } else if upper.contains("MIEN DICH") || upper.contains("MIỄN DỊCH") || upper.contains("IMMUNO")
+    {
+        TPL_P1_MIEN_DICH
+    } else if upper.contains("HBA1C") {
+        TPL_P1_HBA1C
+    } else {
+        TPL_P1_SINH_HOA
+    }
+}
 // =============================================================================
 // 6. Phôi 1 — Sổ theo dõi kết quả nội kiểm hàng ngày (.docx, A4 ngang, tự tách tờ >14 cột)
 // =============================================================================
+
+#[cfg(test)]
+fn daily_ledger_doc_code(department: Option<&str>) -> &'static str {
+    let Some(dept) = department else {
+        return "XN.QTQL.029-BM.01";
+    };
+    let upper = dept.to_uppercase();
+    let has_alcohol_token = upper
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|tok| tok == "CON" || tok == "CỒN" || tok == "ETH");
+    if upper.contains("HUYET") || upper.contains("HUYẾT") || upper.contains("HEMA") {
+        "XN.QTQL.029-BM.02"
+    } else if upper.contains("ION")
+        || upper.contains("DIEN GIAI")
+        || upper.contains("ĐIỆN GIẢI")
+        || upper.contains("ETHANOL")
+        || upper.contains("CỒN")
+        || has_alcohol_token
+    {
+        "XN.QTQL.029-BM.03"
+    } else if upper.contains("HBA1C") {
+        "XN.QTQL.029-BM.05"
+    } else {
+        "XN.QTQL.029-BM.01"
+    }
+}
 
 struct DailyChainCol {
     chain_id: Uuid,
@@ -1195,6 +1619,7 @@ struct DailyRunCell {
     actor_display: String,
 }
 
+#[allow(dead_code)]
 struct SigmaMonthStat {
     n_points: i32,
     mean_val: Option<f64>,
@@ -1455,18 +1880,109 @@ pub(super) async fn daily_ledger_docx(
         chains.chunks(MAX_TESTS_PER_DAILY_SHEET).collect()
     };
     let total_sheets = chunks.len();
-    let page = PageSetup::A4_LANDSCAPE;
-    let usable = page.usable_width();
+    let inferred_dept = if department.is_some() {
+        department.as_deref()
+    } else {
+        let mut unique_depts = chains
+            .iter()
+            .filter_map(|c| non_empty_trimmed(&c.department))
+            .collect::<BTreeSet<_>>();
+        if unique_depts.len() == 1 {
+            unique_depts.pop_first()
+        } else {
+            None
+        }
+    };
+    let raw_tpl_bytes = select_daily_ledger_template(inferred_dept);
+    let mut tpl = ZipTemplate::from_bytes(raw_tpl_bytes)?;
+    let orig_doc_xml = tpl.get_utf8("word/document.xml")?;
+    let (doc_prefix, orig_body, doc_suffix) = extract_body_parts(&orig_doc_xml)?;
 
-    let mut body = String::new();
+    // Bóc tách các phần tử mẫu trực tiếp từ phôi gốc (tiêu đề, bảng thông tin THÁNG/NĂM/LOT/HSD, bảng dữ liệu chính)
+    let orig_ps = split_direct_children_spans(orig_body, "w:p");
+    let tpl_title_p = orig_ps
+        .iter()
+        .map(|&(a, b)| &orig_body[a..b])
+        .find(|p| p.contains("<w:t"))
+        .unwrap_or("<w:p><w:r><w:t>SỔ THEO DÕI KẾT QUẢ NỘI KIỂM HÀNG NGÀY</w:t></w:r></w:p>");
+    let (meta_s, meta_e) =
+        find_nth_element_span(orig_body, "w:tbl", 0).ok_or_else(ApiError::internal)?;
+    let tpl_meta_tbl = &orig_body[meta_s..meta_e];
+    let (data_s, data_e) =
+        find_nth_element_span(orig_body, "w:tbl", 1).ok_or_else(ApiError::internal)?;
+    let tpl_data_tbl = &orig_body[data_s..data_e];
+
+    let meta_rows = split_direct_children_spans(tpl_meta_tbl, "w:tr");
+    let tpl_meta_row = meta_rows
+        .first()
+        .map(|&(a, b)| &tpl_meta_tbl[a..b])
+        .ok_or_else(ApiError::internal)?;
+    let tpl_meta_cells = split_direct_children_spans(tpl_meta_row, "w:tc");
+
+    let data_rows = split_direct_children_spans(tpl_data_tbl, "w:tr");
+    let tpl_hdr_row = data_rows
+        .first()
+        .map(|&(a, b)| &tpl_data_tbl[a..b])
+        .ok_or_else(ApiError::internal)?;
+    let tpl_dat_row = data_rows
+        .get(1)
+        .or_else(|| data_rows.first())
+        .map(|&(a, b)| &tpl_data_tbl[a..b])
+        .ok_or_else(ApiError::internal)?;
+    let hdr_cells_spans = split_direct_children_spans(tpl_hdr_row, "w:tc");
+    let dat_cells_spans = split_direct_children_spans(tpl_dat_row, "w:tc");
+    let hdr_date_tc = hdr_cells_spans
+        .first()
+        .map(|&(a, b)| &tpl_hdr_row[a..b])
+        .ok_or_else(ApiError::internal)?;
+    let hdr_test_tc = hdr_cells_spans
+        .get(1)
+        .or_else(|| hdr_cells_spans.first())
+        .map(|&(a, b)| &tpl_hdr_row[a..b])
+        .ok_or_else(ApiError::internal)?;
+    let hdr_actor_tc = hdr_cells_spans
+        .get(hdr_cells_spans.len().saturating_sub(2))
+        .unwrap_or(&hdr_cells_spans[0]);
+    let hdr_actor_tc = &tpl_hdr_row[hdr_actor_tc.0..hdr_actor_tc.1];
+    let hdr_note_tc = hdr_cells_spans
+        .last()
+        .map(|&(a, b)| &tpl_hdr_row[a..b])
+        .ok_or_else(ApiError::internal)?;
+
+    let dat_date_tc = dat_cells_spans
+        .first()
+        .map(|&(a, b)| &tpl_dat_row[a..b])
+        .ok_or_else(ApiError::internal)?;
+    let dat_test_tc = dat_cells_spans
+        .get(1)
+        .or_else(|| dat_cells_spans.first())
+        .map(|&(a, b)| &tpl_dat_row[a..b])
+        .ok_or_else(ApiError::internal)?;
+    let dat_actor_tc = dat_cells_spans
+        .get(dat_cells_spans.len().saturating_sub(2))
+        .unwrap_or(&dat_cells_spans[0]);
+    let dat_actor_tc = &tpl_dat_row[dat_actor_tc.0..dat_actor_tc.1];
+    let dat_note_tc = dat_cells_spans
+        .last()
+        .map(|&(a, b)| &tpl_dat_row[a..b])
+        .ok_or_else(ApiError::internal)?;
+
+    let total_tbl_w = read_tbl_grid_total_width(tpl_data_tbl);
+    let mut new_body = String::new();
+
     for (sheet_idx, chunk) in chunks.iter().enumerate() {
         if sheet_idx > 0 {
-            body.push_str(docx_page_break());
+            new_body.push_str(docx_page_break());
         }
         let sheet_no = sheet_idx + 1;
 
         let depts: BTreeSet<&str> = chunk.iter().map(|c| c.department.as_str()).collect();
         let equips: BTreeSet<&str> = chunk.iter().map(|c| c.equipment_name.as_str()).collect();
+        let lots: BTreeSet<&str> = chunk.iter().map(|c| c.lot_number.as_str()).collect();
+        let exps: BTreeSet<String> = chunk
+            .iter()
+            .filter_map(|c| c.expiry_date.map(format_vn_date))
+            .collect();
         let dept_label = if let Some(ref d) = department {
             d.clone()
         } else if depts.is_empty() {
@@ -1479,417 +1995,325 @@ pub(super) async fn daily_ledger_docx(
         } else {
             equips.into_iter().collect::<Vec<_>>().join(", ")
         };
+        let lot_label = if lots.is_empty() {
+            "—".to_owned()
+        } else {
+            lots.into_iter().collect::<Vec<_>>().join("; ")
+        };
+        let exp_label = if exps.is_empty() {
+            "—".to_owned()
+        } else {
+            exps.into_iter().collect::<Vec<_>>().join("; ")
+        };
         let level_label = match req.level_no {
-            Some(lv) => format!("Mức L{lv}"),
-            None => "Tất cả mức".to_owned(),
+            Some(lv) => format!("Mức nồng độ: Level {lv}"),
+            None => "Mức nồng độ: Tất cả".to_owned(),
         };
 
-        // Đầu trang mỗi tờ (borderless)
-        let left_w = usable * 62 / 100;
-        let right_w = usable - left_w;
-        body.push_str(&docx_table(
-            &[left_w, right_w],
-            &[(
-                false,
-                vec![
-                    DocxCell::text(format!(
-                        "{}\n{}\nBộ phận: {} · Thiết bị: {}",
-                        tenant.organization_name, tenant.lab_name, dept_label, equip_label
-                    ))
-                    .bold()
-                    .size(18),
-                    DocxCell::text(format!(
-                        "Tờ {sheet_no}/{total_sheets}\nKỳ nội kiểm: {period} · {level_label}\n{lock_banner}"
-                    ))
-                    .align("right")
-                    .size(18),
-                ],
-            )],
+        // Tiêu đề chính nhân bản trực tiếp từ `<w:p>` mẫu gốc
+        new_body.push_str(&clone_paragraph_with_text(
+            tpl_title_p,
+            &format!(
+                "SỔ THEO DÕI KẾT QUẢ NỘI KIỂM HÀNG NGÀY — {} (Tờ {sheet_no}/{total_sheets})",
+                tenant.lab_name.to_uppercase()
+            ),
             false,
         ));
-
-        body.push_str(&docx_paragraph(
-            "SỔ THEO DÕI KẾT QUẢ NỘI KIỂM HÀNG NGÀY",
-            "center",
-            true,
-            false,
-            26,
-            80,
-            60,
+        new_body.push_str(&format!(
+            "<w:p><w:pPr><w:spacing w:before=\"20\" w:after=\"60\"/><w:jc w:val=\"center\"/></w:pPr>{}</w:p>",
+            build_runs_with_rpr(
+                &default_tnr_rpr(18, false),
+                &format!(
+                    "{} · Bộ phận: {dept_label} · Thiết bị: {equip_label} · {level_label} · {lock_banner}",
+                    tenant.organization_name
+                )
+            )
         ));
 
-        if chunk.is_empty() {
-            body.push_str(&docx_paragraph(
-                "Không có chuỗi nội kiểm hoạt động phù hợp bộ lọc trong kỳ này.",
-                "center",
-                false,
-                true,
-                20,
-                120,
-                120,
-            ));
-        } else {
-            let n_cols = chunk.len();
-            let day_w: u32 = 620;
-            let actor_w: u32 = 1380;
-            let note_w: u32 = 1780;
-            let rem_w = usable.saturating_sub(day_w + actor_w + note_w);
-            let test_w = (rem_w / n_cols as u32).max(600);
-            let mut col_widths = Vec::with_capacity(n_cols + 3);
-            col_widths.push(day_w);
-            for _ in 0..n_cols {
-                col_widths.push(test_w);
-            }
-            col_widths.push(actor_w);
-            col_widths.push(usable.saturating_sub(day_w + actor_w + test_w * n_cols as u32));
-
-            let mut rows: Vec<(bool, Vec<DocxCell>)> =
-                Vec::with_capacity(days_in_month as usize + 8);
-
-            // Header Row 1: Tên xét nghiệm + Mức
-            let mut h1 = vec![
-                DocxCell::text("Ngày")
-                    .bold()
-                    .align("center")
-                    .size(16)
-                    .fill("0F4C81")
-                    .color("FFFFFF"),
+        // Bảng thông tin đầu tờ [TBL #1] (THÁNG / NĂM / LOT / HSD) giữ nguyên 100% style gốc
+        if tpl_meta_cells.len() >= 4 {
+            let meta_row_cells = vec![
+                clone_cell_with_text(
+                    &tpl_meta_row[tpl_meta_cells[0].0..tpl_meta_cells[0].1],
+                    &format!("THÁNG: {:02}", period_start.month()),
+                    None,
+                    None,
+                    None,
+                ),
+                clone_cell_with_text(
+                    &tpl_meta_row[tpl_meta_cells[1].0..tpl_meta_cells[1].1],
+                    &format!("NĂM: {:04}", period_start.year()),
+                    None,
+                    None,
+                    None,
+                ),
+                clone_cell_with_text(
+                    &tpl_meta_row[tpl_meta_cells[2].0..tpl_meta_cells[2].1],
+                    &format!("LOT: {lot_label}"),
+                    None,
+                    None,
+                    None,
+                ),
+                clone_cell_with_text(
+                    &tpl_meta_row[tpl_meta_cells[3].0..tpl_meta_cells[3].1],
+                    &format!("HSD: {exp_label}"),
+                    None,
+                    None,
+                    None,
+                ),
             ];
-            for c in *chunk {
-                h1.push(
-                    DocxCell::text(format!("{}\n(L{})", c.test_code, c.level_no))
-                        .bold()
-                        .align("center")
-                        .size(16)
-                        .fill("0F4C81")
-                        .color("FFFFFF"),
-                );
-            }
-            h1.push(
-                DocxCell::text("Người thực hiện")
-                    .bold()
-                    .align("center")
-                    .size(16)
-                    .fill("0F4C81")
-                    .color("FFFFFF"),
-            );
-            h1.push(
-                DocxCell::text("Ghi chú / Vi phạm")
-                    .bold()
-                    .align("center")
-                    .size(16)
-                    .fill("0F4C81")
-                    .color("FFFFFF"),
-            );
-            rows.push((true, h1));
-
-            // Header Row 2: Lô QC
-            let mut h_lot = vec![
-                DocxCell::text("Lô QC")
-                    .bold()
-                    .align("center")
-                    .size(15)
-                    .fill("F1F5F9"),
-            ];
-            for c in *chunk {
-                h_lot.push(
-                    DocxCell::text(&c.lot_number)
-                        .align("center")
-                        .size(15)
-                        .fill("F1F5F9"),
-                );
-            }
-            h_lot.push(DocxCell::text("").size(15).fill("F1F5F9"));
-            h_lot.push(DocxCell::text("").size(15).fill("F1F5F9"));
-            rows.push((true, h_lot));
-
-            // Header Row 3: HSD
-            let mut h_exp = vec![
-                DocxCell::text("HSD")
-                    .bold()
-                    .align("center")
-                    .size(15)
-                    .fill("F8FAFC"),
-            ];
-            for c in *chunk {
-                let exp = c
-                    .expiry_date
-                    .map(format_vn_date)
-                    .unwrap_or_else(|| "—".to_owned());
-                h_exp.push(DocxCell::text(exp).align("center").size(15).fill("F8FAFC"));
-            }
-            h_exp.push(DocxCell::text("").size(15).fill("F8FAFC"));
-            h_exp.push(DocxCell::text("").size(15).fill("F8FAFC"));
-            rows.push((true, h_exp));
-
-            // Header Row 4: Mean ± SD
-            let mut h_target = vec![
-                DocxCell::text("Mean±SD")
-                    .bold()
-                    .align("center")
-                    .size(15)
-                    .fill("F1F5F9"),
-            ];
-            for c in *chunk {
-                let label = match (c.target_mean, c.target_sd) {
-                    (Some(m), Some(s)) if m.is_finite() && s.is_finite() => {
-                        format!("{}±{}", format_num(m, 2), format_num(s, 2))
-                    }
-                    _ => "—".to_owned(),
-                };
-                h_target.push(
-                    DocxCell::text(label)
-                        .align("center")
-                        .size(15)
-                        .fill("F1F5F9"),
-                );
-            }
-            h_target.push(DocxCell::text("").size(15).fill("F1F5F9"));
-            h_target.push(DocxCell::text("").size(15).fill("F1F5F9"));
-            rows.push((true, h_target));
-
-            // Các dòng ngày 1..=days_in_month
-            for day in 1..=days_in_month {
-                let mut row_cells = Vec::with_capacity(n_cols + 3);
-                row_cells.push(DocxCell::text(format!("{day:02}")).align("center").size(16));
-
-                let mut day_actors: BTreeSet<String> = BTreeSet::new();
-                let mut day_notes: Vec<String> = Vec::new();
-
-                for c in *chunk {
-                    if let Some(entries) = runs_by_chain_day.get(&(c.chain_id, day)) {
-                        let mut parts = Vec::with_capacity(entries.len());
-                        let mut has_reject = false;
-                        let mut has_warn = false;
-                        let mut all_excluded = true;
-
-                        for e in entries {
-                            if !e.actor_display.is_empty() {
-                                day_actors.insert(e.actor_display.clone());
-                            }
-                            let val_str = match (e.value, e.qual_value.as_deref()) {
-                                (Some(v), _) => format_num(v, 2),
-                                (None, Some(q)) => q.to_owned(),
-                                _ => "—".to_owned(),
-                            };
-                            if e.is_excluded {
-                                parts.push(format!("({val_str}) [LT]"));
-                            } else {
-                                all_excluded = false;
-                                match e.status.as_str() {
-                                    "REJECT" => {
-                                        has_reject = true;
-                                        parts.push(format!("{val_str} [LỖI]"));
-                                        if !e.westgard_rules.is_empty() {
-                                            day_notes.push(format!(
-                                                "{}: {}",
-                                                c.test_code,
-                                                e.westgard_rules.join(",")
-                                            ));
-                                        }
-                                    }
-                                    "WARNING" => {
-                                        has_warn = true;
-                                        parts.push(format!("{val_str} [CB]"));
-                                        if !e.westgard_rules.is_empty() {
-                                            day_notes.push(format!(
-                                                "{}: {}",
-                                                c.test_code,
-                                                e.westgard_rules.join(",")
-                                            ));
-                                        }
-                                    }
-                                    _ => parts.push(val_str),
-                                }
-                            }
-                        }
-
-                        let mut cell = DocxCell::text(parts.join("\n")).align("right").size(15);
-                        if all_excluded {
-                            cell = cell.italic().fill("F1F5F9").color("64748B");
-                        } else if has_reject {
-                            cell = cell.bold().fill("FEE2E2").color("991B1B");
-                        } else if has_warn {
-                            cell = cell.bold().fill("FEF3C7").color("92400E");
-                        }
-                        row_cells.push(cell);
-                    } else {
-                        row_cells.push(DocxCell::text("").align("right").size(15));
-                    }
-                }
-
-                let actors_text = day_actors.into_iter().collect::<Vec<_>>().join(", ");
-                let notes_text = day_notes.join("; ");
-                row_cells.push(DocxCell::text(actors_text).size(15));
-                row_cells.push(DocxCell::text(notes_text).size(15));
-                rows.push((false, row_cells));
-            }
-
-            // Dòng thống kê cuối tháng (từ iqc_sigma_snapshots nếu có, ngược lại tính trực tiếp trên điểm hợp lệ)
-            let mut stat_n = vec![
-                DocxCell::text("Thống kê N")
-                    .bold()
-                    .align("center")
-                    .size(15)
-                    .fill("E2E8F0"),
-            ];
-            let mut stat_ms = vec![
-                DocxCell::text("Mean / SD")
-                    .bold()
-                    .align("center")
-                    .size(15)
-                    .fill("F1F5F9"),
-            ];
-            let mut stat_cv = vec![
-                DocxCell::text("CV% / Sigma")
-                    .bold()
-                    .align("center")
-                    .size(15)
-                    .fill("F8FAFC"),
-            ];
-
-            for c in *chunk {
-                if let Some(snap) = stats_by_chain.get(&c.chain_id) {
-                    let lock_tag = if snap.approval_status == "LOCKED" {
-                        " (Chốt)"
-                    } else {
-                        ""
-                    };
-                    stat_n.push(
-                        DocxCell::text(format!("{}{lock_tag}", snap.n_points))
-                            .align("right")
-                            .size(15)
-                            .fill("E2E8F0"),
-                    );
-                    let ms = match (snap.mean_val, snap.sd_val) {
-                        (Some(m), Some(s)) => {
-                            format!("{} / {}", format_num(m, 2), format_num(s, 2))
-                        }
-                        _ => "—".to_owned(),
-                    };
-                    stat_ms.push(DocxCell::text(ms).align("right").size(15).fill("F1F5F9"));
-                    let cs = match (
-                        snap.cv_pct.filter(|v| v.is_finite()),
-                        snap.sigma_val.filter(|v| v.is_finite()),
-                    ) {
-                        (Some(cv), Some(sg)) => format!("{cv:.2}% / {sg:.2}σ"),
-                        (Some(cv), None) => format!("{cv:.2}% / —"),
-                        _ => "—".to_owned(),
-                    };
-                    stat_cv.push(DocxCell::text(cs).align("right").size(15).fill("F8FAFC"));
-                } else {
-                    // Tính nhanh từ các điểm không bị loại trừ trong tháng
-                    let mut vals = Vec::new();
-                    for day in 1..=days_in_month {
-                        if let Some(entries) = runs_by_chain_day.get(&(c.chain_id, day)) {
-                            for e in entries {
-                                if !e.is_excluded
-                                    && e.status != "PENDING"
-                                    && let Some(v) = e.value
-                                    && v.is_finite()
-                                {
-                                    vals.push(v);
-                                }
-                            }
-                        }
-                    }
-                    stat_n.push(
-                        DocxCell::text(vals.len().to_string())
-                            .align("right")
-                            .size(15)
-                            .fill("E2E8F0"),
-                    );
-                    if vals.len() >= 2 {
-                        let n = vals.len() as f64;
-                        let mean = vals.iter().sum::<f64>() / n;
-                        let var = vals.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (n - 1.0);
-                        let sd = var.sqrt();
-                        let cv = if mean.abs() > f64::EPSILON {
-                            Some((sd / mean.abs()) * 100.0)
-                        } else {
-                            None
-                        };
-                        stat_ms.push(
-                            DocxCell::text(format!(
-                                "{} / {}",
-                                format_num(mean, 2),
-                                format_num(sd, 2)
-                            ))
-                            .align("right")
-                            .size(15)
-                            .fill("F1F5F9"),
-                        );
-                        stat_cv.push(
-                            DocxCell::text(
-                                cv.map(|x| format!("{x:.2}%"))
-                                    .unwrap_or_else(|| "—".to_owned()),
-                            )
-                            .align("right")
-                            .size(15)
-                            .fill("F8FAFC"),
-                        );
-                    } else {
-                        stat_ms.push(DocxCell::text("—").align("right").size(15).fill("F1F5F9"));
-                        stat_cv.push(DocxCell::text("—").align("right").size(15).fill("F8FAFC"));
-                    }
-                }
-            }
-            for srow in [&mut stat_n, &mut stat_ms, &mut stat_cv] {
-                srow.push(DocxCell::text("").size(15).fill("F8FAFC"));
-                srow.push(DocxCell::text("").size(15).fill("F8FAFC"));
-            }
-            rows.push((false, stat_n));
-            rows.push((false, stat_ms));
-            rows.push((false, stat_cv));
-
-            body.push_str(&docx_table(&col_widths, &rows, true));
+            let cloned_meta_row = clone_row_with_cells(tpl_meta_row, &meta_row_cells);
+            new_body.push_str(&rebuild_table_from_template(
+                tpl_meta_tbl,
+                None,
+                &[cloned_meta_row],
+            )?);
         }
 
-        body.push_str(&docx_paragraph(
-            "Chú thích: [CB] Cảnh báo (WARNING) · [LỖI] Không đạt (REJECT) · [LT] Điểm loại trừ (is_excluded).",
-            "left",
-            false,
-            true,
-            16,
-            60,
-            80,
-        ));
+        // Bảng dữ liệu chính [TBL #2]: nhân bản cột động (<w:gridCol> + <w:tc>) và dòng ngày 01..31
+        let n_tests = chunk.len().max(1);
+        let date_w = 720u32;
+        let actor_w = 1_320u32;
+        let note_w = 1_680u32;
+        let rem_w = total_tbl_w.saturating_sub(date_w + actor_w + note_w);
+        let test_w = (rem_w / n_tests as u32).max(520);
+        let mut col_widths = Vec::with_capacity(n_tests + 3);
+        col_widths.push(date_w);
+        for _ in 0..n_tests {
+            col_widths.push(test_w);
+        }
+        col_widths.push(actor_w);
+        col_widths.push(note_w);
 
-        // Khung chữ ký lặp lại ở cuối mỗi tờ (borderless 3 cột)
-        let sig_w = usable / 3;
-        body.push_str(&docx_table(
-            &[sig_w, sig_w, usable - sig_w * 2],
-            &[(
-                false,
-                vec![
-                    DocxCell::text("NGƯỜI THỰC HIỆN\n(Ký, ghi rõ họ tên)\n\n\n")
-                        .bold()
-                        .align("center")
-                        .size(18),
-                    DocxCell::text("NGƯỜI XEM XÉT (QA)\n(Ký, ghi rõ họ tên)\n\n\n")
-                        .bold()
-                        .align("center")
-                        .size(18),
-                    DocxCell::text("TRƯỞNG KHOA XÉT NGHIỆM\n(Ký, ghi rõ họ tên)\n\n\n")
-                        .bold()
-                        .align("center")
-                        .size(18),
-                ],
-            )],
-            false,
+        let mut built_rows: Vec<String> = Vec::with_capacity(days_in_month as usize + 6);
+
+        // Dòng tiêu đề cột
+        let mut hdr_cells = Vec::with_capacity(col_widths.len());
+        hdr_cells.push(clone_cell_with_text(
+            hdr_date_tc,
+            "NGÀY",
+            Some(true),
+            Some(date_w),
+            None,
+        ));
+        if chunk.is_empty() {
+            hdr_cells.push(clone_cell_with_text(
+                hdr_test_tc,
+                "Chưa có chỉ tiêu IQC",
+                Some(true),
+                Some(test_w),
+                None,
+            ));
+        } else {
+            for col in *chunk {
+                let target_line = match (col.target_mean, col.target_sd) {
+                    (Some(m), Some(s)) => {
+                        format!("\nM:{} SD:{}", format_compact_num(m), format_compact_num(s))
+                    }
+                    _ => String::new(),
+                };
+                let label = format!("{}\nL{}{target_line}", col.test_code, col.level_no);
+                hdr_cells.push(clone_cell_with_text(
+                    hdr_test_tc,
+                    &label,
+                    Some(true),
+                    Some(test_w),
+                    None,
+                ));
+            }
+        }
+        hdr_cells.push(clone_cell_with_text(
+            hdr_actor_tc,
+            "Người thực hiện",
+            Some(true),
+            Some(actor_w),
+            None,
+        ));
+        hdr_cells.push(clone_cell_with_text(
+            hdr_note_tc,
+            "Ghi chú",
+            Some(true),
+            Some(note_w),
+            None,
+        ));
+        built_rows.push(clone_row_with_cells(tpl_hdr_row, &hdr_cells));
+
+        // 28..31 dòng ngày trong tháng
+        for day in 1..=days_in_month {
+            let mut row_cells = Vec::with_capacity(col_widths.len());
+            row_cells.push(clone_cell_with_text(
+                dat_date_tc,
+                &format!("{day:02}"),
+                None,
+                Some(date_w),
+                None,
+            ));
+
+            let mut day_actors: BTreeSet<String> = BTreeSet::new();
+            let mut day_notes: Vec<String> = Vec::new();
+
+            if chunk.is_empty() {
+                row_cells.push(clone_cell_with_text(
+                    dat_test_tc,
+                    "",
+                    None,
+                    Some(test_w),
+                    None,
+                ));
+            } else {
+                for col in *chunk {
+                    if let Some(day_runs) = runs_by_chain_day.get(&(col.chain_id, day)) {
+                        let mut cell_lines: Vec<String> = Vec::with_capacity(day_runs.len());
+                        for cell_run in day_runs {
+                            if !cell_run.actor_display.is_empty() {
+                                day_actors.insert(cell_run.actor_display.clone());
+                            }
+                            let base_val = match (cell_run.value, cell_run.qual_value.as_deref()) {
+                                (Some(v), _) => format_num(v, 2),
+                                (None, Some(q)) => q.to_owned(),
+                                (None, None) => String::new(),
+                            };
+                            let mut marker = String::new();
+                            if cell_run.is_excluded {
+                                marker.push_str(" [LT]");
+                                day_notes.push(format!("{}: Loại trừ", col.test_code));
+                            } else if cell_run.status == "REJECT" {
+                                marker.push_str(" [LỖI]");
+                                let rules = cell_run.westgard_rules.join(",");
+                                if rules.is_empty() {
+                                    day_notes.push(format!("{}: Không đạt", col.test_code));
+                                } else {
+                                    day_notes.push(format!("{}: {rules}", col.test_code));
+                                }
+                            } else if cell_run.status == "WARNING" {
+                                marker.push_str(" [W]");
+                                let rules = cell_run.westgard_rules.join(",");
+                                if !rules.is_empty() {
+                                    day_notes.push(format!("{}: {rules}", col.test_code));
+                                }
+                            }
+                            cell_lines.push(format!("{base_val}{marker}"));
+                        }
+                        let txt = cell_lines.join("\n");
+                        row_cells.push(clone_cell_with_text(
+                            dat_test_tc,
+                            &txt,
+                            None,
+                            Some(test_w),
+                            None,
+                        ));
+                    } else {
+                        row_cells.push(clone_cell_with_text(
+                            dat_test_tc,
+                            "",
+                            None,
+                            Some(test_w),
+                            None,
+                        ));
+                    }
+                }
+            }
+
+            let actor_str = day_actors.into_iter().collect::<Vec<_>>().join(", ");
+            let note_str = day_notes.join("; ");
+            row_cells.push(clone_cell_with_text(
+                dat_actor_tc,
+                &actor_str,
+                None,
+                Some(actor_w),
+                None,
+            ));
+            row_cells.push(clone_cell_with_text(
+                dat_note_tc,
+                &note_str,
+                None,
+                Some(note_w),
+                None,
+            ));
+            built_rows.push(clone_row_with_cells(tpl_dat_row, &row_cells));
+        }
+
+        // 4 dòng thống kê cuối tháng (n, Mean, SD, CV%)
+        if !chunk.is_empty() {
+            type StatFmtFn = fn(&SigmaMonthStat) -> String;
+            let stat_defs: [(&str, StatFmtFn); 4] = [
+                ("n", |s| s.n_points.to_string()),
+                ("Mean", |s| {
+                    s.mean_val.map(|v| format_num(v, 2)).unwrap_or_default()
+                }),
+                ("SD", |s| {
+                    s.sd_val.map(|v| format_num(v, 3)).unwrap_or_default()
+                }),
+                ("CV%", |s| {
+                    s.cv_pct.map(|v| format_num(v, 2)).unwrap_or_default()
+                }),
+            ];
+            for (stat_label, fmt_fn) in stat_defs {
+                let mut scells = Vec::with_capacity(col_widths.len());
+                scells.push(clone_cell_with_text(
+                    dat_date_tc,
+                    stat_label,
+                    Some(true),
+                    Some(date_w),
+                    None,
+                ));
+                for col in *chunk {
+                    let val = stats_by_chain
+                        .get(&col.chain_id)
+                        .map(fmt_fn)
+                        .unwrap_or_default();
+                    scells.push(clone_cell_with_text(
+                        dat_test_tc,
+                        &val,
+                        Some(true),
+                        Some(test_w),
+                        None,
+                    ));
+                }
+                scells.push(clone_cell_with_text(
+                    dat_actor_tc,
+                    "",
+                    None,
+                    Some(actor_w),
+                    None,
+                ));
+                scells.push(clone_cell_with_text(
+                    dat_note_tc,
+                    "",
+                    None,
+                    Some(note_w),
+                    None,
+                ));
+                built_rows.push(clone_row_with_cells(tpl_dat_row, &scells));
+            }
+        }
+
+        new_body.push_str(&rebuild_table_from_template(
+            tpl_data_tbl,
+            Some(&col_widths),
+            &built_rows,
+        )?);
+
+        // Chú thích ký hiệu & khối chữ ký cuối tờ
+        new_body.push_str(&format!(
+            "<w:p><w:pPr><w:spacing w:before=\"40\" w:after=\"40\"/><w:jc w:val=\"left\"/></w:pPr>{}</w:p>",
+            build_runs_with_rpr(
+                &default_tnr_rpr(16, false),
+                "Ký hiệu: [W] Cảnh báo · [LỖI] Không đạt Westgard · [LT] Loại trừ thống kê"
+            )
+        ));
+        new_body.push_str(&format!(
+            "<w:p><w:pPr><w:spacing w:before=\"60\" w:after=\"20\"/><w:jc w:val=\"center\"/></w:pPr>{}</w:p>",
+            build_runs_with_rpr(
+                &default_tnr_rpr(20, true),
+                "NGƯỜI THỰC HIỆN                                                      NGƯỜI XEM XÉT / QA                                                      TRƯỞNG KHOA XÉT NGHIỆM"
+            )
         ));
     }
 
-    let bytes = package_docx(
-        page,
-        &tenant.lab_name,
-        &format!("Sổ theo dõi nội kiểm hàng ngày · Kỳ {period}"),
-        &format!(
-            "{} · Hệ thống quản lý chất lượng VIETQORA",
-            tenant.organization_name
-        ),
-        &body,
-    )?;
+    let final_doc = format!("{doc_prefix}{new_body}{doc_suffix}");
+    tpl.set_utf8("word/document.xml", final_doc);
+    let bytes = tpl.into_zip_bytes()?;
 
     let filename = format!("so-theo-doi-noi-kiem-{period}.docx");
     build_attachment_response(DOCX_CONTENT_TYPE, &filename, bytes)
@@ -1899,6 +2323,7 @@ pub(super) async fn daily_ledger_docx(
 // 7. Phôi 2 — Bảng ghi nhận nội kiểm không đạt (.xlsx)
 // =============================================================================
 
+#[allow(dead_code)]
 struct NonconformingRow {
     sort_ts: DateTime<Utc>,
     run_date_display: String,
@@ -1907,11 +2332,11 @@ struct NonconformingRow {
     lot_display: String,
     level_display: String,
     status: String,
-    numeric_value: Option<f64>,
     value_display: String,
     mean_sd_display: String,
     z_score: Option<f64>,
     rules_display: String,
+    error_type_display: String,
     capa_code: String,
     root_cause_action: String,
     rerun_display: String,
@@ -2130,6 +2555,8 @@ pub(super) async fn nonconforming_xlsx(
         let test_code: String = row.try_get("test_code").map_err(database_error)?;
         let test_name: String = row.try_get("test_name").map_err(database_error)?;
 
+        let status: String = row.try_get("status").map_err(database_error)?;
+        let error_type_display = classify_error_type(&status, &rules).to_owned();
         rows.push(NonconformingRow {
             sort_ts: measured_at,
             run_date_display: format_vn_datetime(measured_at),
@@ -2140,8 +2567,7 @@ pub(super) async fn nonconforming_xlsx(
                 "L{}",
                 row.try_get::<i16, _>("level_no").map_err(database_error)?
             ),
-            status: row.try_get("status").map_err(database_error)?,
-            numeric_value: value,
+            status,
             value_display: value
                 .map(|v| format_num(v, decimal_places))
                 .or(qual_value)
@@ -2149,6 +2575,7 @@ pub(super) async fn nonconforming_xlsx(
             mean_sd_display,
             z_score: row.try_get("z_score").map_err(database_error)?,
             rules_display: rules.join(", "),
+            error_type_display,
             capa_code: row
                 .try_get::<Option<String>, _>("capa_code")
                 .map_err(database_error)?
@@ -2242,11 +2669,11 @@ pub(super) async fn nonconforming_xlsx(
             lot_display: row.try_get("reagent_lot").map_err(database_error)?,
             level_display: "Định tính".to_owned(),
             status: "FAIL".to_owned(),
-            numeric_value: None,
             value_display: format!("Không đạt ({record_code})"),
             mean_sd_display: "Vạch C/T".to_owned(),
             z_score: None,
             rules_display: "Định tính FAIL".to_owned(),
+            error_type_display: "Định tính không đạt".to_owned(),
             capa_code: row
                 .try_get::<Option<String>, _>("capa_code")
                 .map_err(database_error)?
@@ -2280,6 +2707,7 @@ pub(super) async fn nonconforming_xlsx(
 // 8. Phôi 3 — Kế hoạch thực hiện nội kiểm năm (.docx, A4 dọc)
 // =============================================================================
 
+#[allow(dead_code)]
 struct PlanTestAggregate {
     test_name: String,
     method_name: String,
@@ -2387,8 +2815,6 @@ pub(super) async fn annual_plan_docx(
     // Gom nhóm động: Bộ phận -> Máy xét nghiệm -> Xét nghiệm
     let mut tree: BTreeMap<String, BTreeMap<String, BTreeMap<String, PlanTestAggregate>>> =
         BTreeMap::new();
-    let mut total_equips: BTreeSet<String> = BTreeSet::new();
-    let mut total_tests: BTreeSet<(String, String)> = BTreeSet::new();
 
     for row in rows {
         let dept: String = row.try_get("department").map_err(database_error)?;
@@ -2406,8 +2832,6 @@ pub(super) async fn annual_plan_docx(
         let rules_json: Option<Value> = row.try_get("rules_json").map_err(database_error)?;
 
         let eq_key = format!("{eq_code} — {eq_name}");
-        total_equips.insert(eq_key.clone());
-        total_tests.insert((eq_key.clone(), test_code.clone()));
 
         let method_display = method_name
             .as_deref()
@@ -2452,295 +2876,290 @@ pub(super) async fn annual_plan_docx(
         }
     }
 
-    let page = PageSetup::A4_PORTRAIT;
-    let usable = page.usable_width();
-    let half = usable / 2;
+    let mut tpl = ZipTemplate::from_bytes(TPL_P3_ANNUAL_PLAN)?;
+    let orig_doc_xml = tpl.get_utf8("word/document.xml")?;
+    let (doc_prefix, orig_body, doc_suffix) = extract_body_parts(&orig_doc_xml)?;
 
-    let mut body = String::new();
-    // Quốc hiệu & Đơn vị (borderless 2 cột)
-    body.push_str(&docx_table(
-        &[half, usable - half],
-        &[(
-            false,
-            vec![
-                DocxCell::text(format!(
-                    "{}\n{}\nSố: ....../KH-IQC-{}",
-                    tenant.organization_name.to_uppercase(),
-                    tenant.lab_name.to_uppercase(),
-                    req.year
-                ))
-                .bold()
-                .align("center")
-                .size(20),
-                DocxCell::text(format!(
-                    "CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM\nĐộc lập - Tự do - Hạnh phúc\nNgày .... tháng .... năm {}",
-                    req.year
-                ))
-                .bold()
-                .align("center")
-                .size(20),
-            ],
-        )],
-        false,
-    ));
+    // Tách đúng thứ tự thẻ con trực tiếp trong <w:body> của phôi gốc `kê hoạch triển khai thực hiện nội kiểm.docx`
+    let p_spans = split_direct_children_spans(orig_body, "w:p");
+    let (tbl_s, tbl_e) =
+        find_nth_element_span(orig_body, "w:tbl", 0).ok_or_else(ApiError::internal)?;
+    let tpl_tbl = &orig_body[tbl_s..tbl_e];
 
-    body.push_str(&docx_paragraph(
-        &format!(
-            "KẾ HOẠCH THỰC HIỆN NỘI KIỂM TRA CHẤT LƯỢNG XÉT NGHIỆM NĂM {}",
-            req.year
-        ),
-        "center",
-        true,
-        false,
-        26,
-        160,
-        100,
-    ));
+    let today_vn = vietnam_today();
+    let org_upper = tenant.organization_name.to_uppercase();
+    let lab_upper = tenant.lab_name.to_uppercase();
 
-    let scope_desc = match department.as_deref() {
-        Some(d) => format!("Bộ phận {d}"),
-        None => "Toàn bộ các bộ phận chuyên môn".to_owned(),
-    };
-    body.push_str(&docx_paragraph(
-        "1. Mục tiêu và phạm vi áp dụng",
-        "left",
-        true,
-        false,
-        22,
-        100,
-        40,
-    ));
-    body.push_str(&docx_paragraph(
-        &format!(
-            "Thiết lập lịch và tiêu chuẩn nội kiểm tra chất lượng xét nghiệm (IQC) thống nhất tại {} ({scope_desc}) trong năm {}, bao gồm {} thiết bị và {} chỉ tiêu xét nghiệm đang hoạt động.",
-            tenant.lab_name,
-            req.year,
-            total_equips.len(),
-            total_tests.len()
-        ),
-        "left",
-        false,
-        false,
-        20,
-        20,
-        80,
-    ));
+    // Nhận diện các đoạn văn gốc theo nội dung (không phụ thuộc cứng chỉ số rỗng)
+    let mut new_body = String::new();
+    let mut dept_sample_p: Option<&str> = None;
+    let mut inserted_depts = false;
+    let mut inserted_table = false;
 
-    body.push_str(&docx_paragraph(
-        "2. Danh mục chỉ tiêu nội kiểm theo Bộ phận — Thiết bị — Xét nghiệm",
-        "left",
-        true,
-        false,
-        22,
-        100,
-        60,
-    ));
+    for &(ps, pe) in &p_spans {
+        // Nếu đi qua vị trí bảng gốc mà chưa chèn bảng kế hoạch -> chèn bảng đã nhân bản
+        if !inserted_table && ps > tbl_s {
+            let tpl_rows = split_direct_children_spans(tpl_tbl, "w:tr");
+            let hdr_row_xml = tpl_rows
+                .first()
+                .map(|&(a, b)| &tpl_tbl[a..b])
+                .ok_or_else(ApiError::internal)?;
+            let sample_row_xml = tpl_rows
+                .get(1)
+                .map(|&(a, b)| &tpl_tbl[a..b])
+                .ok_or_else(ApiError::internal)?;
+            let total_row_xml = tpl_rows
+                .last()
+                .map(|&(a, b)| &tpl_tbl[a..b])
+                .ok_or_else(ApiError::internal)?;
 
-    if tree.is_empty() {
-        body.push_str(&docx_paragraph(
-            "Chưa có chuỗi nội kiểm hoạt động trong danh mục để lập kế hoạch.",
-            "center",
-            false,
-            true,
-            20,
-            80,
-            80,
-        ));
-    } else {
-        // 8 cột: STT | Xét nghiệm | Phương pháp | Số mức | Tần suất | Mẫu nội kiểm | Tiêu chuẩn đánh giá | Chu kỳ rà soát
-        let col_widths = [500, 1750, 1150, 820, 1180, 1450, 1850, usable - 8700];
-        let mut dept_idx = 0usize;
-        for (dept_name, equips) in &tree {
-            dept_idx += 1;
-            body.push_str(&docx_paragraph(
-                &format!("2.{dept_idx}. Bộ phận: {dept_name}"),
-                "left",
-                true,
-                false,
-                21,
-                100,
-                40,
-            ));
+            // Sửa lỗi chính tả "Gía" -> "Giá" trong dòng tiêu đề gốc mà giữ nguyên 100% style ô
+            let fixed_hdr_row = hdr_row_xml.replace("Gía", "Giá");
+            let sample_cells = split_direct_children_spans(sample_row_xml, "w:tc");
+            if sample_cells.len() < 6 {
+                return Err(ApiError::internal());
+            }
 
-            for (eq_label, tests) in equips {
-                body.push_str(&docx_paragraph(
-                    &format!("Thiết bị: {eq_label}"),
-                    "left",
-                    true,
-                    true,
-                    20,
-                    60,
-                    40,
-                ));
-
-                let mut tbl_rows: Vec<(bool, Vec<DocxCell>)> = Vec::with_capacity(tests.len() + 1);
-                tbl_rows.push((
-                    true,
-                    vec![
-                        DocxCell::text("STT")
-                            .bold()
-                            .align("center")
-                            .size(17)
-                            .fill("0F4C81")
-                            .color("FFFFFF"),
-                        DocxCell::text("Xét nghiệm")
-                            .bold()
-                            .align("center")
-                            .size(17)
-                            .fill("0F4C81")
-                            .color("FFFFFF"),
-                        DocxCell::text("Phương pháp")
-                            .bold()
-                            .align("center")
-                            .size(17)
-                            .fill("0F4C81")
-                            .color("FFFFFF"),
-                        DocxCell::text("Số mức QC")
-                            .bold()
-                            .align("center")
-                            .size(17)
-                            .fill("0F4C81")
-                            .color("FFFFFF"),
-                        DocxCell::text("Tần suất chạy")
-                            .bold()
-                            .align("center")
-                            .size(17)
-                            .fill("0F4C81")
-                            .color("FFFFFF"),
-                        DocxCell::text("Loại mẫu nội kiểm")
-                            .bold()
-                            .align("center")
-                            .size(17)
-                            .fill("0F4C81")
-                            .color("FFFFFF"),
-                        DocxCell::text("Tiêu chuẩn đánh giá")
-                            .bold()
-                            .align("center")
-                            .size(17)
-                            .fill("0F4C81")
-                            .color("FFFFFF"),
-                        DocxCell::text("Rà soát")
-                            .bold()
-                            .align("center")
-                            .size(17)
-                            .fill("0F4C81")
-                            .color("FFFFFF"),
-                    ],
-                ));
-
-                for (t_idx, agg) in tests.values().enumerate() {
-                    let levels_str = format!(
-                        "{} mức ({})",
-                        agg.levels.len(),
-                        agg.levels
-                            .iter()
-                            .map(|l| format!("L{l}"))
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    );
-                    let freq_str = agg
-                        .frequencies
-                        .iter()
-                        .copied()
-                        .collect::<Vec<_>>()
-                        .join("; ");
-                    let sample_str = agg
-                        .qc_samples
-                        .iter()
-                        .cloned()
-                        .collect::<Vec<_>>()
-                        .join("; ");
-
-                    let mut std_parts = Vec::new();
-                    if !agg.rules.is_empty() {
-                        std_parts.push(format!(
-                            "Westgard: {}",
-                            agg.rules.iter().cloned().collect::<Vec<_>>().join(", ")
-                        ));
+            let mut rows_out = vec![fixed_hdr_row];
+            let mut stt = 0usize;
+            for (dept_name, equips) in &tree {
+                for (eq_name, tests) in equips {
+                    stt += 1;
+                    let mut freq_set: BTreeSet<&str> = BTreeSet::new();
+                    let mut summary_parts: Vec<String> = Vec::new();
+                    for agg in tests.values() {
+                        for f in &agg.frequencies {
+                            freq_set.insert(f);
+                        }
+                        let tea_str = agg
+                            .tea_percent
+                            .map(|t| format!(" (TEa: {}%)", format_compact_num(t)))
+                            .unwrap_or_default();
+                        summary_parts.push(format!("{}{tea_str}", agg.test_name));
+                    }
+                    let item_desc =
+                        format!("{dept_name} — {eq_name}\n{}", summary_parts.join("; "));
+                    let freq_str = if freq_set.is_empty() {
+                        "Hằng ngày".to_owned()
                     } else {
-                        std_parts.push("Westgard chuẩn".to_owned());
-                    }
-                    if let Some(tea) = agg.tea_percent
-                        && tea.is_finite()
-                    {
-                        std_parts.push(format!("TEa: {}%", format_compact_num(tea)));
-                    }
-                    std_parts.push("Sigma >= 3.0".to_owned());
-
-                    tbl_rows.push((
-                        false,
-                        vec![
-                            DocxCell::text((t_idx + 1).to_string())
-                                .align("center")
-                                .size(17),
-                            DocxCell::text(&agg.test_name).size(17),
-                            DocxCell::text(&agg.method_name).size(17),
-                            DocxCell::text(levels_str).align("center").size(17),
-                            DocxCell::text(freq_str).size(17),
-                            DocxCell::text(sample_str).size(17),
-                            DocxCell::text(std_parts.join(" · ")).size(17),
-                            DocxCell::text("Hằng tháng").align("center").size(17),
-                        ],
+                        freq_set.into_iter().collect::<Vec<_>>().join(", ")
+                    };
+                    // Khóa tài chính 2 lớp (VIEW_INVENTORY_FINANCIAL): luôn để trống cột Giá dự kiến & Thành tiền dự kiến
+                    let row_cells = vec![
+                        clone_cell_with_text(
+                            &sample_row_xml[sample_cells[0].0..sample_cells[0].1],
+                            &stt.to_string(),
+                            None,
+                            None,
+                            None,
+                        ),
+                        clone_cell_with_text(
+                            &sample_row_xml[sample_cells[1].0..sample_cells[1].1],
+                            &item_desc,
+                            None,
+                            None,
+                            None,
+                        ),
+                        clone_cell_with_text(
+                            &sample_row_xml[sample_cells[2].0..sample_cells[2].1],
+                            &freq_str,
+                            None,
+                            None,
+                            None,
+                        ),
+                        clone_cell_with_text(
+                            &sample_row_xml[sample_cells[3].0..sample_cells[3].1],
+                            "",
+                            None,
+                            None,
+                            None,
+                        ),
+                        clone_cell_with_text(
+                            &sample_row_xml[sample_cells[4].0..sample_cells[4].1],
+                            "",
+                            None,
+                            None,
+                            None,
+                        ),
+                        clone_cell_with_text(
+                            &sample_row_xml[sample_cells[5].0..sample_cells[5].1],
+                            "",
+                            None,
+                            None,
+                            None,
+                        ),
+                    ];
+                    rows_out.push(clone_row_with_cells(sample_row_xml, &row_cells));
+                }
+            }
+            if stt == 0 {
+                let row_cells = vec![
+                    clone_cell_with_text(
+                        &sample_row_xml[sample_cells[0].0..sample_cells[0].1],
+                        "1",
+                        None,
+                        None,
+                        None,
+                    ),
+                    clone_cell_with_text(
+                        &sample_row_xml[sample_cells[1].0..sample_cells[1].1],
+                        "Chưa có chỉ tiêu nội kiểm đang hoạt động",
+                        None,
+                        None,
+                        None,
+                    ),
+                    clone_cell_with_text(
+                        &sample_row_xml[sample_cells[2].0..sample_cells[2].1],
+                        "—",
+                        None,
+                        None,
+                        None,
+                    ),
+                    clone_cell_with_text(
+                        &sample_row_xml[sample_cells[3].0..sample_cells[3].1],
+                        "",
+                        None,
+                        None,
+                        None,
+                    ),
+                    clone_cell_with_text(
+                        &sample_row_xml[sample_cells[4].0..sample_cells[4].1],
+                        "",
+                        None,
+                        None,
+                        None,
+                    ),
+                    clone_cell_with_text(
+                        &sample_row_xml[sample_cells[5].0..sample_cells[5].1],
+                        "",
+                        None,
+                        None,
+                        None,
+                    ),
+                ];
+                rows_out.push(clone_row_with_cells(sample_row_xml, &row_cells));
+            }
+            // Xóa trắng toàn bộ ô giá trị trên dòng Tổng gốc để đảm bảo fail-closed khóa tài chính 2 lớp
+            let total_cells_spans = split_direct_children_spans(total_row_xml, "w:tc");
+            if !total_cells_spans.is_empty() {
+                let mut clean_total_cells = Vec::with_capacity(total_cells_spans.len());
+                for (ci, &(cs, ce)) in total_cells_spans.iter().enumerate() {
+                    let lbl = if ci == 0 { "Tổng" } else { "" };
+                    clean_total_cells.push(clone_cell_with_text(
+                        &total_row_xml[cs..ce],
+                        lbl,
+                        Some(ci == 0),
+                        None,
+                        None,
                     ));
                 }
-
-                body.push_str(&docx_table(&col_widths, &tbl_rows, true));
+                rows_out.push(clone_row_with_cells(total_row_xml, &clean_total_cells));
+            } else {
+                rows_out.push(total_row_xml.to_owned());
             }
+            new_body.push_str(&rebuild_table_from_template(tpl_tbl, None, &rows_out)?);
+            inserted_table = true;
+        }
+
+        let p_xml = &orig_body[ps..pe];
+        // Bỏ qua các đoạn nằm bên trong bảng gốc
+        if ps >= tbl_s && pe <= tbl_e {
+            continue;
+        }
+
+        let p_vis = xml_visible_text(p_xml);
+        if p_vis.contains("CẦN ĐƯỚC") && p_vis.contains("CỘNG HÒA") {
+            new_body.push_str(&clone_paragraph_with_text(
+                p_xml,
+                &format!("{org_upper}        CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM"),
+                false,
+            ));
+        } else if p_vis.contains("CĐHA") && p_vis.contains("Độc lập") {
+            new_body.push_str(&clone_paragraph_with_text(
+                p_xml,
+                &format!("  {lab_upper}                Độc lập – Tự do – Hạnh phúc"),
+                false,
+            ));
+        } else if p_vis.contains("KH.XN") {
+            // Giữ nguyên các đường kẻ <w:drawing>/<mc:AlternateContent> gốc của phôi!
+            new_body.push_str(&clone_paragraph_with_text(
+                p_xml,
+                &format!(
+                    "Số: ....../KH.XN            Ngày {:02} tháng {:02} năm {:04}",
+                    today_vn.day(),
+                    today_vn.month(),
+                    today_vn.year()
+                ),
+                true,
+            ));
+        } else if p_vis.contains("Thực hiện nội kiểm tra") {
+            new_body.push_str(&clone_paragraph_with_text(
+                p_xml,
+                &format!("Thực hiện nội kiểm tra năm {}", req.year),
+                false,
+            ));
+        } else if p_vis.contains("huyết học")
+            || p_vis.contains("sinh hóa")
+            || p_vis.contains("Điện giải đồ")
+        {
+            if dept_sample_p.is_none() {
+                dept_sample_p = Some(p_xml);
+            }
+            if !inserted_depts {
+                let sample = dept_sample_p.unwrap_or(p_xml);
+                if tree.is_empty() {
+                    new_body.push_str(&clone_paragraph_with_text(
+                        sample,
+                        "Chưa có chuỗi nội kiểm hoạt động trong danh mục để lập kế hoạch.",
+                        false,
+                    ));
+                } else {
+                    for (dept_name, equips) in &tree {
+                        let mut test_labels: BTreeSet<String> = BTreeSet::new();
+                        for tests in equips.values() {
+                            for agg in tests.values() {
+                                test_labels.insert(agg.test_name.clone());
+                            }
+                        }
+                        let labels_vec: Vec<&str> =
+                            test_labels.iter().map(String::as_str).collect();
+                        let line = format!(
+                            "Xét nghiệm {} ({} thông số): {}.",
+                            dept_name,
+                            labels_vec.len(),
+                            labels_vec.join(", ")
+                        );
+                        new_body.push_str(&clone_paragraph_with_text(sample, &line, false));
+                    }
+                }
+                inserted_depts = true;
+            }
+        } else if p_vis.contains("Thời gian thực hiện") {
+            new_body.push_str(&clone_paragraph_with_text(
+                p_xml,
+                &format!("4. Thời gian thực hiện: năm {}", req.year),
+                false,
+            ));
+        } else if p_vis.contains("DUYỆT LÃNH ĐẠO") {
+            new_body.push_str(&clone_paragraph_with_text(
+                p_xml,
+                &format!(
+                    "            DUYỆT LÃNH ĐẠO                                       {lab_upper}"
+                ),
+                false,
+            ));
+        } else {
+            // Giữ nguyên 100% nguyên bản (gồm `KẾ HOẠCH` kèm drawing line, `1. Thực hiện...`, `2. Kinh phí...`, `3. Người thực hiện...`)
+            new_body.push_str(p_xml);
         }
     }
+    if !inserted_table {
+        new_body.push_str(tpl_tbl);
+    }
 
-    body.push_str(&docx_paragraph(
-        "3. Chu kỳ rà soát tháng và xử lý sự cố không phù hợp",
-        "left",
-        true,
-        false,
-        22,
-        120,
-        40,
-    ));
-    body.push_str(&docx_paragraph(
-        "- Thực hiện rà soát dữ liệu nội kiểm định kỳ cuối mỗi tháng (đánh giá Mean, SD, CV%, Bias%, Six Sigma, CUSUM) và chốt sổ điện tử khóa băm SHA-256.\n- Mọi vi phạm quy tắc cảnh báo/từ chối (WARNING/REJECT) hoặc định tính không đạt (FAIL) phải được ghi nhận nguyên nhân, hành động khắc phục và liên kết phiếu SKPH (/capa) theo quy định.",
-        "left",
-        false,
-        false,
-        20,
-        20,
-        120,
-    ));
-
-    let sig_w = usable / 3;
-    body.push_str(&docx_table(
-        &[sig_w, sig_w, usable - sig_w * 2],
-        &[(
-            false,
-            vec![
-                DocxCell::text("NGƯỜI LẬP KẾ HOẠCH (QA)\n(Ký, ghi rõ họ tên)\n\n\n")
-                    .bold()
-                    .align("center")
-                    .size(19),
-                DocxCell::text("TRƯỞNG KHOA XÉT NGHIỆM\n(Ký, ghi rõ họ tên)\n\n\n")
-                    .bold()
-                    .align("center")
-                    .size(19),
-                DocxCell::text("PHÊ DUYỆT LÃNH ĐẠO\n(Ký, đóng dấu)\n\n\n")
-                    .bold()
-                    .align("center")
-                    .size(19),
-            ],
-        )],
-        false,
-    ));
-
-    let bytes = package_docx(
-        page,
-        &tenant.lab_name,
-        &format!("Kế hoạch thực hiện nội kiểm năm {}", req.year),
-        &format!(
-            "{} · Hệ thống quản lý chất lượng VIETQORA",
-            tenant.organization_name
-        ),
-        &body,
-    )?;
+    let final_doc = format!("{doc_prefix}{new_body}{doc_suffix}");
+    tpl.set_utf8("word/document.xml", final_doc);
+    let bytes = tpl.into_zip_bytes()?;
 
     let filename = format!("ke-hoach-noi-kiem-nam-{}.docx", req.year);
     build_attachment_response(DOCX_CONTENT_TYPE, &filename, bytes)
@@ -2750,6 +3169,7 @@ pub(super) async fn annual_plan_docx(
 // 9. Phôi 4A — Phiếu / Sổ Đánh giá IQC Định tính (Vạch C/T) (.docx)
 // =============================================================================
 
+#[allow(dead_code)]
 struct QualRecordExport {
     id: Uuid,
     record_code: String,
@@ -2772,6 +3192,7 @@ struct QualRecordExport {
     capa_code: Option<String>,
 }
 
+#[allow(dead_code)]
 struct QualReadingExport {
     control_type: String,
     control_code: String,
@@ -2811,7 +3232,7 @@ pub(super) async fn qualitative_log_docx(
     let mut tx = begin_read(&state, &ctx).await?;
     let tenant = load_tenant_meta(&mut tx).await?;
 
-    let (records, range_label, filename) = if let Some(record_id) = req.record_id {
+    let (records, _range_label, filename) = if let Some(record_id) = req.record_id {
         let row = sqlx::query(
             "SELECT qr.id,
                     qr.record_code,
@@ -2963,298 +3384,281 @@ pub(super) async fn qualitative_log_docx(
 
     tx.commit().await?;
 
-    let page = PageSetup::A4_PORTRAIT;
-    let usable = page.usable_width();
-    let half = usable / 2;
-    let mut body = String::new();
+    let mut tpl = ZipTemplate::from_bytes(TPL_P4A_QUALITATIVE)?;
+    let orig_doc_xml = tpl.get_utf8("word/document.xml")?;
+    let (doc_prefix, orig_body, doc_suffix) = extract_body_parts(&orig_doc_xml)?;
 
+    let orig_ps = split_direct_children_spans(orig_body, "w:p");
+    let (tbl_s, tbl_e) =
+        find_nth_element_span(orig_body, "w:tbl", 0).ok_or_else(ApiError::internal)?;
+    let tpl_tbl = &orig_body[tbl_s..tbl_e];
+    let tpl_tbl_rows = split_direct_children_spans(tpl_tbl, "w:tr");
+    let tpl_hdr_row = tpl_tbl_rows
+        .first()
+        .map(|&(a, b)| &tpl_tbl[a..b])
+        .ok_or_else(ApiError::internal)?;
+    let tpl_dat_row = tpl_tbl_rows
+        .get(1)
+        .map(|&(a, b)| &tpl_tbl[a..b])
+        .ok_or_else(ApiError::internal)?;
+    let tpl_dat_cells = split_direct_children_spans(tpl_dat_row, "w:tc");
+    if tpl_dat_cells.len() < 4 {
+        return Err(ApiError::internal());
+    }
+
+    let find_p = |needle: &str| -> &str {
+        orig_ps
+            .iter()
+            .filter(|&&(a, b)| !(a >= tbl_s && b <= tbl_e))
+            .map(|&(a, b)| &orig_body[a..b])
+            .find(|p| xml_visible_text(p).contains(needle))
+            .unwrap_or("<w:p/>")
+    };
+    let p_title = find_p("PHIẾU ĐÁNH GIÁ");
+    let p_date = find_p("Ngày thực hiện");
+    let p_reagent = find_p("Tên sinh phẩm");
+    let p_lot = find_p("Lot:");
+    let p_hsd = find_p("HSD:");
+    let p_source = find_p("nguồn gốc");
+    let p_codes = find_p("Mã số mẫu chứng");
+    let p_res_lbl = find_p("Kết quả:");
+    let p_concl = find_p("Kết luận:");
+    let p_sign = find_p("Người xem xét");
+
+    let mut new_body = String::new();
     if records.is_empty() {
-        body.push_str(&docx_paragraph(
+        new_body.push_str(&clone_paragraph_with_text(
+            p_title,
             "PHIẾU ĐÁNH GIÁ KẾT QUẢ NỘI KIỂM ĐỊNH TÍNH",
-            "center",
-            true,
             false,
-            26,
-            100,
-            60,
         ));
-        body.push_str(&docx_paragraph(
-            &format!("Không có phiếu đánh giá nội kiểm định tính trong phạm vi: {range_label}."),
-            "center",
+        new_body.push_str(&clone_paragraph_with_text(
+            p_date,
+            &format!("Đơn vị: {} — {}", tenant.organization_name, tenant.lab_name),
             false,
-            true,
-            20,
-            100,
-            100,
+        ));
+        new_body.push_str(&clone_paragraph_with_text(
+            p_reagent,
+            "Không có phiếu đánh giá nội kiểm định tính trong khoảng thời gian đã chọn.",
+            false,
         ));
     } else {
-        for (idx, rec) in records.iter().enumerate() {
-            if idx > 0 {
-                body.push_str(docx_page_break());
+        for (rec_idx, rec) in records.iter().enumerate() {
+            if rec_idx > 0 {
+                new_body.push_str(docx_page_break());
             }
+            let readings = readings_by_rec
+                .get(&rec.id)
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
+            let neg_codes: Vec<&str> = readings
+                .iter()
+                .filter(|r| r.control_type == "NEGATIVE" && !r.control_code.trim().is_empty())
+                .map(|r| r.control_code.as_str())
+                .collect();
+            let pos_codes: Vec<&str> = readings
+                .iter()
+                .filter(|r| r.control_type == "POSITIVE" && !r.control_code.trim().is_empty())
+                .map(|r| r.control_code.as_str())
+                .collect();
+            let neg_code_str = if neg_codes.is_empty() {
+                rec.negative_control_code
+                    .as_deref()
+                    .and_then(non_empty_trimmed)
+                    .unwrap_or("—")
+                    .to_owned()
+            } else {
+                neg_codes.join(", ")
+            };
+            let pos_code_str = if pos_codes.is_empty() {
+                rec.positive_control_code
+                    .as_deref()
+                    .and_then(non_empty_trimmed)
+                    .unwrap_or("—")
+                    .to_owned()
+            } else {
+                pos_codes.join(", ")
+            };
+            let title_suffix = rec
+                .test_display
+                .as_deref()
+                .and_then(non_empty_trimmed)
+                .unwrap_or(&rec.record_code);
+            let hsd_str = format_vn_date(rec.reagent_expiry_date);
+            let source_txt = non_empty_trimmed(&rec.control_source)
+                .unwrap_or("mẫu chuẩn kiểm tra chất lượng đã được xác nhận");
 
-            body.push_str(&docx_table(
-                &[half, usable - half],
-                &[(
-                    false,
-                    vec![
-                        DocxCell::text(format!(
-                            "{}\n{}",
-                            tenant.organization_name, tenant.lab_name
-                        ))
-                        .bold()
-                        .size(19),
-                        DocxCell::text(format!(
-                            "Mã phiếu: {}\nNgày thực hiện: {}",
-                            rec.record_code,
-                            format_vn_date(rec.performed_date)
-                        ))
-                        .align("right")
-                        .size(19),
-                    ],
-                )],
+            new_body.push_str(&clone_paragraph_with_text(
+                p_title,
+                &format!("PHIẾU ĐÁNH GIÁ KẾT QUẢ NỘI KIỂM ĐỊNH TÍNH {title_suffix}"),
                 false,
             ));
-
-            body.push_str(&docx_paragraph(
-                "PHIẾU ĐÁNH GIÁ KẾT QUẢ NỘI KIỂM ĐỊNH TÍNH",
-                "center",
-                true,
+            new_body.push_str(&clone_paragraph_with_text(
+                p_date,
+                &format!("Ngày thực hiện: {}", format_vn_date(rec.performed_date)),
                 false,
-                26,
-                120,
-                80,
             ));
-
-            let meta_rows = vec![
-                (
-                    false,
-                    vec![
-                        DocxCell::text(format!("Bộ phận: {}", rec.department)).size(20),
-                        DocxCell::text(format!(
-                            "Xét nghiệm: {}",
-                            rec.test_display.as_deref().unwrap_or("—")
-                        ))
-                        .size(20),
-                    ],
-                ),
-                (
-                    false,
-                    vec![
-                        DocxCell::text(format!("Tên sinh phẩm: {}", rec.reagent_name)).size(20),
-                        DocxCell::text(format!(
-                            "Thiết bị: {}",
-                            rec.equipment_name
-                                .as_deref()
-                                .unwrap_or("Test nhanh / Thủ công")
-                        ))
-                        .size(20),
-                    ],
-                ),
-                (
-                    false,
-                    vec![
-                        DocxCell::text(format!("Số lô (Lot): {}", rec.reagent_lot)).size(20),
-                        DocxCell::text(format!(
-                            "Hạn sử dụng (HSD): {}",
-                            format_vn_date(rec.reagent_expiry_date)
-                        ))
-                        .size(20),
-                    ],
-                ),
-                (
-                    false,
-                    vec![
-                        DocxCell::text(format!(
-                            "Mã mẫu chứng Âm: {}",
-                            rec.negative_control_code.as_deref().unwrap_or("—")
-                        ))
-                        .size(20),
-                        DocxCell::text(format!(
-                            "Mã mẫu chứng Dương: {}",
-                            rec.positive_control_code.as_deref().unwrap_or("—")
-                        ))
-                        .size(20),
-                    ],
-                ),
-            ];
-            body.push_str(&docx_table(&[half, usable - half], &meta_rows, false));
-
-            body.push_str(&docx_paragraph(
-                &format!("Nguồn mẫu đối chứng (Zero-PII): {}", rec.control_source),
-                "left",
+            new_body.push_str(&clone_paragraph_with_text(
+                p_reagent,
+                &format!("Tên sinh phẩm: {}", rec.reagent_name),
                 false,
-                false,
-                20,
-                40,
-                80,
             ));
+            new_body.push_str(&clone_paragraph_with_text(
+                p_lot,
+                &format!("Lot: {}", rec.reagent_lot),
+                false,
+            ));
+            new_body.push_str(&clone_paragraph_with_text(
+                p_hsd,
+                &format!("HSD: {hsd_str}"),
+                false,
+            ));
+            // Zero-PII tuyệt đối: thay câu mẫu gốc bằng nguồn mẫu chuẩn / ngoại kiểm không PII
+            new_body.push_str(&clone_paragraph_with_text(
+                p_source,
+                &format!(
+                    "Mẫu sử dụng để làm nội kiểm là mẫu chuẩn kiểm soát chất lượng ({source_txt}). Gồm 2 mẫu chứng Âm và chứng Dương."
+                ),
+                false,
+            ));
+            new_body.push_str(&clone_paragraph_with_text(
+                p_codes,
+                &format!(
+                    "Mã số mẫu chứng Âm: {neg_code_str}          Mã số mẫu chứng Dương: {pos_code_str}"
+                ),
+                false,
+            ));
+            new_body.push_str(&clone_paragraph_with_text(p_res_lbl, "Kết quả:", false));
 
-            // Bảng kết quả Vạch C / Vạch T
-            let r_cols = [1450, 1450, 950, 950, 1550, 1450, usable - 7800];
-            let mut tbl_rows: Vec<(bool, Vec<DocxCell>)> = vec![(
-                true,
-                vec![
-                    DocxCell::text("Mẫu chứng")
-                        .bold()
-                        .align("center")
-                        .size(18)
-                        .fill("0F4C81")
-                        .color("FFFFFF"),
-                    DocxCell::text("Mã chứng")
-                        .bold()
-                        .align("center")
-                        .size(18)
-                        .fill("0F4C81")
-                        .color("FFFFFF"),
-                    DocxCell::text("Vạch C")
-                        .bold()
-                        .align("center")
-                        .size(18)
-                        .fill("0F4C81")
-                        .color("FFFFFF"),
-                    DocxCell::text("Vạch T")
-                        .bold()
-                        .align("center")
-                        .size(18)
-                        .fill("0F4C81")
-                        .color("FFFFFF"),
-                    DocxCell::text("Kết quả đọc")
-                        .bold()
-                        .align("center")
-                        .size(18)
-                        .fill("0F4C81")
-                        .color("FFFFFF"),
-                    DocxCell::text("Kỳ vọng")
-                        .bold()
-                        .align("center")
-                        .size(18)
-                        .fill("0F4C81")
-                        .color("FFFFFF"),
-                    DocxCell::text("Đánh giá")
-                        .bold()
-                        .align("center")
-                        .size(18)
-                        .fill("0F4C81")
-                        .color("FFFFFF"),
-                ],
-            )];
-
-            if let Some(readings) = readings_by_rec.get(&rec.id) {
-                for r in readings {
-                    let eval_cell = if r.is_pass {
-                        DocxCell::text("Đạt")
-                            .bold()
-                            .align("center")
-                            .size(18)
-                            .fill("DCFCE7")
-                            .color("166534")
+            let mut tbl_rows = vec![tpl_hdr_row.to_owned()];
+            if readings.is_empty() {
+                for fallback_lbl in ["Chứng Âm", "Chứng Dương"] {
+                    let cells = vec![
+                        clone_cell_with_text(
+                            &tpl_dat_row[tpl_dat_cells[0].0..tpl_dat_cells[0].1],
+                            fallback_lbl,
+                            None,
+                            None,
+                            None,
+                        ),
+                        clone_cell_with_text(
+                            &tpl_dat_row[tpl_dat_cells[1].0..tpl_dat_cells[1].1],
+                            "—",
+                            None,
+                            None,
+                            None,
+                        ),
+                        clone_cell_with_text(
+                            &tpl_dat_row[tpl_dat_cells[2].0..tpl_dat_cells[2].1],
+                            "—",
+                            None,
+                            None,
+                            None,
+                        ),
+                        clone_cell_with_text(
+                            &tpl_dat_row[tpl_dat_cells[3].0..tpl_dat_cells[3].1],
+                            "—",
+                            None,
+                            None,
+                            None,
+                        ),
+                    ];
+                    tbl_rows.push(clone_row_with_cells(tpl_dat_row, &cells));
+                }
+            } else {
+                for rd in readings {
+                    let ctrl_lbl = if rd.control_code.trim().is_empty() {
+                        translate_control_type(&rd.control_type).to_owned()
                     } else {
-                        DocxCell::text("Không đạt")
-                            .bold()
-                            .align("center")
-                            .size(18)
-                            .fill("FEE2E2")
-                            .color("991B1B")
+                        format!(
+                            "{} ({})",
+                            translate_control_type(&rd.control_type),
+                            rd.control_code
+                        )
                     };
-                    let mut obs = r.observed_result.clone();
-                    if let Some(note) = r.notes.as_deref().and_then(non_empty_trimmed) {
-                        obs.push_str(&format!("\n({note})"));
-                    }
-                    tbl_rows.push((
-                        false,
-                        vec![
-                            DocxCell::text(translate_control_type(&r.control_type)).size(18),
-                            DocxCell::text(&r.control_code).align("center").size(18),
-                            DocxCell::text(&r.control_line_c).align("center").size(18),
-                            DocxCell::text(&r.test_line_t).align("center").size(18),
-                            DocxCell::text(obs).align("center").size(18),
-                            DocxCell::text(&r.expected_result).align("center").size(18),
-                            eval_cell,
-                        ],
-                    ));
+                    let res_str = if rd.is_pass {
+                        format!("{} — Đạt", rd.observed_result)
+                    } else {
+                        format!("{} — Không đạt", rd.observed_result)
+                    };
+                    let cells = vec![
+                        clone_cell_with_text(
+                            &tpl_dat_row[tpl_dat_cells[0].0..tpl_dat_cells[0].1],
+                            &ctrl_lbl,
+                            None,
+                            None,
+                            None,
+                        ),
+                        clone_cell_with_text(
+                            &tpl_dat_row[tpl_dat_cells[1].0..tpl_dat_cells[1].1],
+                            &rd.control_line_c,
+                            None,
+                            None,
+                            None,
+                        ),
+                        clone_cell_with_text(
+                            &tpl_dat_row[tpl_dat_cells[2].0..tpl_dat_cells[2].1],
+                            &rd.test_line_t,
+                            None,
+                            None,
+                            None,
+                        ),
+                        clone_cell_with_text(
+                            &tpl_dat_row[tpl_dat_cells[3].0..tpl_dat_cells[3].1],
+                            &res_str,
+                            None,
+                            None,
+                            None,
+                        ),
+                    ];
+                    tbl_rows.push(clone_row_with_cells(tpl_dat_row, &cells));
                 }
             }
-            body.push_str(&docx_table(&r_cols, &tbl_rows, true));
+            new_body.push_str(&rebuild_table_from_template(tpl_tbl, None, &tbl_rows)?);
 
-            let mut concl_line = format!(
-                "Kết luận: {} · Trạng thái: {}",
-                translate_conclusion(&rec.conclusion),
-                translate_approval(&rec.approval_status)
-            );
-            if let Some(capa) = rec.capa_code.as_deref() {
-                concl_line.push_str(&format!(" · Mã phiếu SKPH: {capa}"));
-            }
-            body.push_str(&docx_paragraph(
-                &concl_line,
-                "left",
-                true,
-                false,
-                20,
-                100,
-                40,
-            ));
-
-            if let Some(n) = rec.notes.as_deref().and_then(non_empty_trimmed) {
-                body.push_str(&docx_paragraph(
-                    &format!("Ghi chú thực hiện: {n}"),
-                    "left",
-                    false,
-                    false,
-                    19,
-                    20,
-                    30,
-                ));
-            }
-            if let Some(rn) = rec.review_note.as_deref().and_then(non_empty_trimmed) {
-                body.push_str(&docx_paragraph(
-                    &format!("Nhận xét người xem xét: {rn}"),
-                    "left",
-                    false,
-                    false,
-                    19,
-                    20,
-                    40,
-                ));
-            }
-
-            let rev_sig = if rec.reviewer.is_empty() {
-                "NGƯỜI XEM XÉT\n(Ký, ghi rõ họ tên)\n\n\n".to_owned()
-            } else {
-                format!("NGƯỜI XEM XÉT\n(Ký, ghi rõ họ tên)\n\n\n{}", rec.reviewer)
+            let extra_note = rec
+                .review_note
+                .as_deref()
+                .and_then(non_empty_trimmed)
+                .or_else(|| rec.notes.as_deref().and_then(non_empty_trimmed));
+            let conclusion_text = match extra_note {
+                Some(note) => format!(
+                    "Kết luận: {} ({}) — {note}",
+                    translate_conclusion(&rec.conclusion),
+                    translate_approval(&rec.approval_status)
+                ),
+                None => format!(
+                    "Kết luận: {} ({})",
+                    translate_conclusion(&rec.conclusion),
+                    translate_approval(&rec.approval_status)
+                ),
             };
-            let perf_sig = if rec.performer.is_empty() {
-                "NGƯỜI THỰC HIỆN\n(Ký, ghi rõ họ tên)\n\n\n".to_owned()
+            new_body.push_str(&clone_paragraph_with_text(p_concl, &conclusion_text, false));
+            new_body.push_str(p_sign);
+            let reviewer_name = if rec.reviewer.is_empty() {
+                "—"
             } else {
-                format!(
-                    "NGƯỜI THỰC HIỆN\n(Ký, ghi rõ họ tên)\n\n\n{}",
-                    rec.performer
-                )
+                rec.reviewer.as_str()
             };
-            body.push_str(&docx_table(
-                &[half, usable - half],
-                &[(
-                    false,
-                    vec![
-                        DocxCell::text(rev_sig).bold().align("center").size(19),
-                        DocxCell::text(perf_sig).bold().align("center").size(19),
-                    ],
-                )],
+            let performer_name = if rec.performer.is_empty() {
+                "—"
+            } else {
+                rec.performer.as_str()
+            };
+            new_body.push_str(&clone_paragraph_with_text(
+                p_concl,
+                &format!(
+                    "          {reviewer_name}                                              {performer_name}"
+                ),
                 false,
             ));
         }
     }
 
-    let bytes = package_docx(
-        page,
-        &tenant.lab_name,
-        &format!("Phiếu đánh giá kết quả nội kiểm định tính · {range_label}"),
-        &format!(
-            "{} · Hệ thống quản lý chất lượng VIETQORA",
-            tenant.organization_name
-        ),
-        &body,
-    )?;
+    let final_doc = format!("{doc_prefix}{new_body}{doc_suffix}");
+    tpl.set_utf8("word/document.xml", final_doc);
+    let bytes = tpl.into_zip_bytes()?;
+
     build_attachment_response(DOCX_CONTENT_TYPE, &filename, bytes)
 }
 
@@ -3300,7 +3704,6 @@ pub(super) async fn aliquot_batch_docx(
     Extension(ctx): Extension<TenantContext>,
     Path(id_docx): Path<String>,
 ) -> Result<Response<Body>, ApiError> {
-    let mut tx = begin_read(&state, &ctx).await?;
     let Some(raw_id) = id_docx.strip_suffix(".docx") else {
         return Err(ApiError::not_found(
             "Đường dẫn phiếu tách chiết phải kết thúc bằng .docx.",
@@ -3308,6 +3711,7 @@ pub(super) async fn aliquot_batch_docx(
     };
     let batch_id = Uuid::parse_str(raw_id)
         .map_err(|_| ApiError::validation("Mã đợt tách chiết không phải UUID hợp lệ."))?;
+    let mut tx = begin_read(&state, &ctx).await?;
     let tenant = load_tenant_meta(&mut tx).await?;
 
     let batch = sqlx::query(
@@ -3415,423 +3819,366 @@ pub(super) async fn aliquot_batch_docx(
     let perf_code: Option<String> = batch.try_get("perf_code").map_err(database_error)?;
     let performer = display_actor(perf_name.as_deref(), perf_code.as_deref());
 
-    let page = PageSetup::A4_PORTRAIT;
-    let usable = page.usable_width();
-    let half = usable / 2;
-    let mut body = String::new();
+    let mut tpl = ZipTemplate::from_bytes(TPL_P4B_ALIQUOT)?;
+    let orig_doc_xml = tpl.get_utf8("word/document.xml")?;
+    let (doc_prefix, orig_body, doc_suffix) = extract_body_parts(&orig_doc_xml)?;
 
-    body.push_str(&docx_table(
-        &[half, usable - half],
-        &[(
-            false,
-            vec![
-                DocxCell::text(format!("{}\n{}", tenant.organization_name, tenant.lab_name))
-                    .bold()
-                    .size(19),
-                DocxCell::text(format!(
-                    "Mã lô tách chiết: {batch_code}\nNgày tách chiết: {}",
-                    format_vn_date(aliquot_date)
-                ))
-                .align("right")
-                .size(19),
-            ],
-        )],
-        false,
-    ));
+    let orig_ps = split_direct_children_spans(orig_body, "w:p");
+    let (tbl1_s, tbl1_e) =
+        find_nth_element_span(orig_body, "w:tbl", 0).ok_or_else(ApiError::internal)?;
+    let (tbl2_s, tbl2_e) =
+        find_nth_element_span(orig_body, "w:tbl", 1).ok_or_else(ApiError::internal)?;
+    let tpl_tbl1 = &orig_body[tbl1_s..tbl1_e];
+    let tpl_tbl2 = &orig_body[tbl2_s..tbl2_e];
 
-    body.push_str(&docx_paragraph(
-        "PHIẾU TÁCH CHIẾT MẪU NỘI KIỂM",
-        "center",
-        true,
-        false,
-        26,
-        120,
-        80,
-    ));
-
-    // Phần 1: Thông tin mẫu nguồn
-    body.push_str(&docx_paragraph(
-        "1. Thông tin mẫu ngoại kiểm / nguồn mẫu",
-        "left",
-        true,
-        false,
-        21,
-        80,
-        40,
-    ));
-    let info_rows = vec![
-        (
-            false,
-            vec![
-                DocxCell::text(format!(
-                    "Nguồn mẫu: {}",
-                    translate_source_type(&source_type)
-                ))
-                .size(19),
-                DocxCell::text(format!("Bộ phận: {department}")).size(19),
-            ],
-        ),
-        (
-            false,
-            vec![
-                DocxCell::text(format!("Đơn vị ngoại kiểm: {eqa_provider}")).size(19),
-                DocxCell::text(format!("Mã đợt ngoại kiểm: {eqa_round_code}")).size(19),
-            ],
-        ),
-        (
-            false,
-            vec![
-                DocxCell::text(format!(
-                    "Ngày trả kết quả: {}",
-                    eqa_result_date
-                        .map(format_vn_date)
-                        .unwrap_or_else(|| "—".to_owned())
-                ))
-                .size(19),
-                DocxCell::text(format!(
-                    "Hạn dùng sau tách chiết: {}",
-                    expiry_date
-                        .map(format_vn_date)
-                        .unwrap_or_else(|| "—".to_owned())
-                ))
-                .size(19),
-            ],
-        ),
-        (
-            false,
-            vec![
-                DocxCell::text(format!("Sinh phẩm thử lại: {retest_reagent_name}")).size(19),
-                DocxCell::text(format!(
-                    "Lô / HSD sinh phẩm: {} / {}",
-                    retest_reagent_lot.as_deref().unwrap_or("—"),
-                    retest_reagent_expiry
-                        .map(format_vn_date)
-                        .unwrap_or_else(|| "—".to_owned())
-                ))
-                .size(19),
-            ],
-        ),
-        (
-            false,
-            vec![
-                DocxCell::text(format!(
-                    "Xét nghiệm: {}",
-                    test_display.as_deref().unwrap_or("—")
-                ))
-                .size(19),
-                DocxCell::text(format!(
-                    "Thiết bị: {}",
-                    equipment_name.as_deref().unwrap_or("—")
-                ))
-                .size(19),
-            ],
-        ),
-    ];
-    body.push_str(&docx_table(&[half, usable - half], &info_rows, false));
-
-    // Phần 2: Bảng đối chiếu kết quả gốc vs thử lại
-    body.push_str(&docx_paragraph(
-        "2. Đối chiếu kết quả đơn vị ngoại kiểm và kết quả thử lại",
-        "left",
-        true,
-        false,
-        21,
-        100,
-        40,
-    ));
-    let comp_cols = [560, 1450, 1200, 1950, 1950, 1100, usable - 8210];
-    let mut comp_tbl: Vec<(bool, Vec<DocxCell>)> = vec![(
-        true,
-        vec![
-            DocxCell::text("STT")
-                .bold()
-                .align("center")
-                .size(17)
-                .fill("0F4C81")
-                .color("FFFFFF"),
-            DocxCell::text("Mã mẫu")
-                .bold()
-                .align("center")
-                .size(17)
-                .fill("0F4C81")
-                .color("FFFFFF"),
-            DocxCell::text("Loại chứng")
-                .bold()
-                .align("center")
-                .size(17)
-                .fill("0F4C81")
-                .color("FFFFFF"),
-            DocxCell::text("Kết quả gốc")
-                .bold()
-                .align("center")
-                .size(17)
-                .fill("0F4C81")
-                .color("FFFFFF"),
-            DocxCell::text("Kết quả thử lại")
-                .bold()
-                .align("center")
-                .size(17)
-                .fill("0F4C81")
-                .color("FFFFFF"),
-            DocxCell::text("Tương đồng")
-                .bold()
-                .align("center")
-                .size(17)
-                .fill("0F4C81")
-                .color("FFFFFF"),
-            DocxCell::text("Ghi chú")
-                .bold()
-                .align("center")
-                .size(17)
-                .fill("0F4C81")
-                .color("FFFFFF"),
-        ],
-    )];
-    if comp_rows.is_empty() {
-        comp_tbl.push((
-            false,
-            vec![
-                DocxCell::text("Chưa ghi nhận mẫu đối chiếu trong đợt tách chiết này.")
-                    .italic()
-                    .align("center")
-                    .size(18)
-                    .span(7),
-            ],
-        ));
-    } else {
-        for (idx, row) in comp_rows.iter().enumerate() {
-            let sample_code: String = row.try_get("eqa_sample_code").map_err(database_error)?;
-            let role: String = row.try_get("sample_role").map_err(database_error)?;
-            let prov: String = row.try_get("provider_result").map_err(database_error)?;
-            let retest: String = row.try_get("retest_result").map_err(database_error)?;
-            let conc: bool = row.try_get("is_concordant").map_err(database_error)?;
-            let note: Option<String> = row.try_get("notes").map_err(database_error)?;
-            let conc_cell = if conc {
-                DocxCell::text("Tương đồng")
-                    .bold()
-                    .align("center")
-                    .size(17)
-                    .fill("DCFCE7")
-                    .color("166534")
-            } else {
-                DocxCell::text("Không khớp")
-                    .bold()
-                    .align("center")
-                    .size(17)
-                    .fill("FEE2E2")
-                    .color("991B1B")
-            };
-            comp_tbl.push((
-                false,
-                vec![
-                    DocxCell::text((idx + 1).to_string())
-                        .align("center")
-                        .size(17),
-                    DocxCell::text(sample_code).align("center").size(17),
-                    DocxCell::text(translate_sample_role(&role))
-                        .align("center")
-                        .size(17),
-                    DocxCell::text(prov).align("center").size(17),
-                    DocxCell::text(retest).align("center").size(17),
-                    conc_cell,
-                    DocxCell::text(note.unwrap_or_default()).size(17),
-                ],
-            ));
-        }
+    struct CompItem {
+        eqa_sample_code: String,
+        provider_result: String,
+        retest_result: String,
+        is_concordant: bool,
     }
-    body.push_str(&docx_table(&comp_cols, &comp_tbl, true));
-
-    // Phần 3: Thông số quy trình tách chiết
-    body.push_str(&docx_paragraph(
-        "3. Thông số quy trình tách chiết và bảo quản",
-        "left",
-        true,
-        false,
-        21,
-        100,
-        40,
-    ));
-    let mut step_lines = Vec::new();
-    match (centrifuge_rpm, centrifuge_minutes.filter(|v| v.is_finite())) {
-        (Some(rpm), Some(min)) => {
-            step_lines.push(format!(
-                "- Ly tâm mẫu ở tốc độ {rpm} vòng/phút trong {} phút.",
-                format_compact_num(min)
-            ));
-        }
-        (Some(rpm), None) => step_lines.push(format!("- Ly tâm mẫu ở tốc độ {rpm} vòng/phút.")),
-        (None, Some(min)) => {
-            step_lines.push(format!(
-                "- Thời gian ly tâm: {} phút.",
-                format_compact_num(min)
-            ));
-        }
-        (None, None) => {}
+    let mut comp_items = Vec::with_capacity(comp_rows.len());
+    for row in comp_rows {
+        comp_items.push(CompItem {
+            eqa_sample_code: row.try_get("eqa_sample_code").map_err(database_error)?,
+            provider_result: row.try_get("provider_result").map_err(database_error)?,
+            retest_result: row.try_get("retest_result").map_err(database_error)?,
+            is_concordant: row.try_get("is_concordant").map_err(database_error)?,
+        });
     }
-    if let Some(vol) = aliquot_volume_ul.filter(|v| v.is_finite()) {
-        step_lines.push(format!(
-            "- Thể tích tách chiết mỗi ống eppendorf: {} µL.",
-            format_compact_num(vol)
-        ));
-    }
-    if let Some(temp) = storage_temp_c.filter(|v| v.is_finite()) {
-        step_lines.push(format!(
-            "- Nhiệt độ bảo quản mẫu sau tách chiết: {} °C.",
-            format_compact_num(temp)
-        ));
-    }
-    step_lines.push(
-        "- Quy ước dán nhãn mã lưu mẫu: [Mã mẫu]/[D1..Dn] đối với Chứng dương và [Mã mẫu]/[A1..An] đối với Chứng âm."
-            .to_owned(),
-    );
-    if let Some(pn) = process_notes.as_deref().and_then(non_empty_trimmed) {
-        step_lines.push(format!("- Ghi chú quy trình: {pn}"));
-    }
-    body.push_str(&docx_paragraph(
-        &step_lines.join("\n"),
-        "left",
-        false,
-        false,
-        19,
-        20,
-        60,
-    ));
-
-    // Phần 4: Danh sách mã ống lưu mẫu (D1..Dn & A1..An)
-    body.push_str(&docx_paragraph(
-        "4. Danh sách mã ống mẫu nội kiểm đã tách chiết (D1..Dn & A1..An)",
-        "left",
-        true,
-        false,
-        21,
-        80,
-        40,
-    ));
-
-    // Gom nhóm ống theo (control_type, eqa_sample_code)
-    type TubeGroupKey = (u8, String, String);
-    type TubeGroupValue = (Vec<String>, BTreeSet<String>);
-    let mut tube_groups: BTreeMap<TubeGroupKey, TubeGroupValue> = BTreeMap::new();
+    let mut pos_tubes: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut neg_tubes: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for row in tube_rows {
         let sample_code: String = row.try_get("eqa_sample_code").map_err(database_error)?;
-        let ct: String = row.try_get("control_type").map_err(database_error)?;
-        let code: String = row.try_get("tube_code").map_err(database_error)?;
-        let loc: Option<String> = row.try_get("storage_location").map_err(database_error)?;
-        let order_key: u8 = if ct == "POSITIVE" { 0 } else { 1 };
-        let entry = tube_groups
-            .entry((order_key, ct, sample_code))
-            .or_insert_with(|| (Vec::new(), BTreeSet::new()));
-        entry.0.push(code);
-        if let Some(l) = loc.as_deref().and_then(non_empty_trimmed) {
-            entry.1.insert(l.to_owned());
+        let ctrl_type: String = row.try_get("control_type").map_err(database_error)?;
+        let tube_code: String = row.try_get("tube_code").map_err(database_error)?;
+        if ctrl_type == "POSITIVE" {
+            pos_tubes.entry(sample_code).or_default().push(tube_code);
+        } else {
+            neg_tubes.entry(sample_code).or_default().push(tube_code);
         }
     }
 
-    let tube_cols = [1400, 1500, 4400, 750, usable - 8050];
-    let mut tube_tbl: Vec<(bool, Vec<DocxCell>)> = vec![(
-        true,
-        vec![
-            DocxCell::text("Loại chứng")
-                .bold()
-                .align("center")
-                .size(17)
-                .fill("0F4C81")
-                .color("FFFFFF"),
-            DocxCell::text("Mã mẫu gốc")
-                .bold()
-                .align("center")
-                .size(17)
-                .fill("0F4C81")
-                .color("FFFFFF"),
-            DocxCell::text("Danh sách mã ống nội kiểm")
-                .bold()
-                .align("center")
-                .size(17)
-                .fill("0F4C81")
-                .color("FFFFFF"),
-            DocxCell::text("SL")
-                .bold()
-                .align("center")
-                .size(17)
-                .fill("0F4C81")
-                .color("FFFFFF"),
-            DocxCell::text("Vị trí lưu")
-                .bold()
-                .align("center")
-                .size(17)
-                .fill("0F4C81")
-                .color("FFFFFF"),
-        ],
-    )];
-
-    if tube_groups.is_empty() {
-        tube_tbl.push((
-            false,
-            vec![
-                DocxCell::text("Chưa sinh mã ống tách chiết (D1..Dn / A1..An) cho đợt này.")
-                    .italic()
-                    .align("center")
-                    .size(18)
-                    .span(5),
-            ],
-        ));
+    let round_display = if eqa_round_code == "—" {
+        batch_code.as_str()
     } else {
-        for ((_, ct, sample_code), (codes, locs)) in tube_groups {
-            let loc_str = if locs.is_empty() {
-                "—".to_owned()
-            } else {
-                locs.into_iter().collect::<Vec<_>>().join(", ")
-            };
-            tube_tbl.push((
-                false,
-                vec![
-                    DocxCell::text(translate_control_type(&ct))
-                        .align("center")
-                        .size(17),
-                    DocxCell::text(sample_code).align("center").size(17),
-                    DocxCell::text(codes.join("   ")).size(17),
-                    DocxCell::text(codes.len().to_string())
-                        .align("center")
-                        .size(17),
-                    DocxCell::text(loc_str).size(17),
-                ],
-            ));
-        }
-    }
-    body.push_str(&docx_table(&tube_cols, &tube_tbl, true));
-
-    // Khung chữ ký
-    let perf_sig = if performer.is_empty() {
-        "NGƯỜI THỰC HIỆN\n(Ký, ghi rõ họ tên)\n\n\n".to_owned()
-    } else {
-        format!("NGƯỜI THỰC HIỆN\n(Ký, ghi rõ họ tên)\n\n\n{performer}")
+        eqa_round_code.as_str()
     };
-    body.push_str(&docx_paragraph("", "left", false, false, 16, 80, 20));
-    body.push_str(&docx_table(
-        &[half, usable - half],
-        &[(
-            false,
-            vec![
-                DocxCell::text("NGƯỜI KIỂM TRA\n(Ký, ghi rõ họ tên)\n\n\n")
-                    .bold()
-                    .align("center")
-                    .size(19),
-                DocxCell::text(perf_sig).bold().align("center").size(19),
-            ],
-        )],
-        false,
-    ));
+    let result_date_display = eqa_result_date
+        .map(format_vn_date)
+        .unwrap_or_else(|| "—".to_owned());
+    let rpm_str = centrifuge_rpm
+        .map(|v| v.to_string())
+        .unwrap_or_else(|| "3000".to_owned());
+    let min_str = centrifuge_minutes
+        .map(format_compact_num)
+        .unwrap_or_else(|| "10".to_owned());
+    let vol_str = aliquot_volume_ul
+        .map(format_compact_num)
+        .unwrap_or_else(|| "150".to_owned());
+    let temp_str = storage_temp_c
+        .map(format_compact_num)
+        .unwrap_or_else(|| "-20".to_owned());
 
-    let bytes = package_docx(
-        page,
-        &tenant.lab_name,
-        &format!("Phiếu tách chiết mẫu nội kiểm · {batch_code}"),
-        &format!(
-            "{} · Hệ thống quản lý chất lượng VIETQORA",
-            tenant.organization_name
-        ),
-        &body,
-    )?;
+    // Xây dựng [TBL #1]: đối chiếu kết quả nhà cung cấp EQA & thử lại bằng sinh phẩm tại khoa
+    let build_tbl1 = || -> Result<String, ApiError> {
+        let rows = split_direct_children_spans(tpl_tbl1, "w:tr");
+        let hdr_row = rows
+            .first()
+            .map(|&(a, b)| &tpl_tbl1[a..b])
+            .ok_or_else(ApiError::internal)?;
+        let dat_row = rows
+            .get(1)
+            .map(|&(a, b)| &tpl_tbl1[a..b])
+            .ok_or_else(ApiError::internal)?;
+        let hdr_cells = split_direct_children_spans(hdr_row, "w:tc");
+        let dat_cells = split_direct_children_spans(dat_row, "w:tc");
+        if hdr_cells.len() < 3 || dat_cells.len() < 3 {
+            return Err(ApiError::internal());
+        }
+        let lot_suffix = match (
+            retest_reagent_lot.as_deref().and_then(non_empty_trimmed),
+            retest_reagent_expiry,
+        ) {
+            (Some(l), Some(e)) => format!(" (Lot: {l}, HSD: {})", format_vn_date(e)),
+            (Some(l), None) => format!(" (Lot: {l})"),
+            _ => String::new(),
+        };
+        let new_hdr_cells = vec![
+            clone_cell_with_text(
+                &hdr_row[hdr_cells[0].0..hdr_cells[0].1],
+                "Mã số",
+                Some(true),
+                None,
+                None,
+            ),
+            clone_cell_with_text(
+                &hdr_row[hdr_cells[1].0..hdr_cells[1].1],
+                &format!("KẾT QUẢ {}", eqa_provider.to_uppercase()),
+                Some(true),
+                None,
+                None,
+            ),
+            clone_cell_with_text(
+                &hdr_row[hdr_cells[2].0..hdr_cells[2].1],
+                &format!("THỬ LẠI / Sinh phẩm: {retest_reagent_name}{lot_suffix}"),
+                Some(true),
+                None,
+                None,
+            ),
+        ];
+        let mut out_rows = vec![clone_row_with_cells(hdr_row, &new_hdr_cells)];
+        if comp_items.is_empty() {
+            let empty_cells = vec![
+                clone_cell_with_text(
+                    &dat_row[dat_cells[0].0..dat_cells[0].1],
+                    "—",
+                    None,
+                    None,
+                    None,
+                ),
+                clone_cell_with_text(
+                    &dat_row[dat_cells[1].0..dat_cells[1].1],
+                    "Chưa có mẫu nguồn",
+                    None,
+                    None,
+                    None,
+                ),
+                clone_cell_with_text(
+                    &dat_row[dat_cells[2].0..dat_cells[2].1],
+                    "—",
+                    None,
+                    None,
+                    None,
+                ),
+            ];
+            out_rows.push(clone_row_with_cells(dat_row, &empty_cells));
+        } else {
+            for s in &comp_items {
+                let retest_txt = if s.is_concordant {
+                    format!("{} (Tương đồng)", s.retest_result)
+                } else {
+                    format!("{} (Không tương đồng)", s.retest_result)
+                };
+                let cells = vec![
+                    clone_cell_with_text(
+                        &dat_row[dat_cells[0].0..dat_cells[0].1],
+                        &s.eqa_sample_code,
+                        None,
+                        None,
+                        None,
+                    ),
+                    clone_cell_with_text(
+                        &dat_row[dat_cells[1].0..dat_cells[1].1],
+                        &s.provider_result,
+                        None,
+                        None,
+                        None,
+                    ),
+                    clone_cell_with_text(
+                        &dat_row[dat_cells[2].0..dat_cells[2].1],
+                        &retest_txt,
+                        None,
+                        None,
+                        None,
+                    ),
+                ];
+                out_rows.push(clone_row_with_cells(dat_row, &cells));
+            }
+        }
+        rebuild_table_from_template(tpl_tbl1, None, &out_rows)
+    };
+
+    // Xây dựng [TBL #2]: danh sách ống tách chiết gộp dọc `<w:vMerge>` theo Chứng dương / Chứng âm
+    let build_tbl2 = || -> Result<String, ApiError> {
+        let rows = split_direct_children_spans(tpl_tbl2, "w:tr");
+        let hdr_row = rows
+            .first()
+            .map(|&(a, b)| &tpl_tbl2[a..b])
+            .ok_or_else(ApiError::internal)?;
+        let dat_row = rows
+            .get(1)
+            .map(|&(a, b)| &tpl_tbl2[a..b])
+            .ok_or_else(ApiError::internal)?;
+        let dat_cells = split_direct_children_spans(dat_row, "w:tc");
+        if dat_cells.len() < 3 {
+            return Err(ApiError::internal());
+        }
+        let mut out_rows = vec![hdr_row.to_owned()];
+
+        let mut push_group = |role_label: &str, group: &BTreeMap<String, Vec<String>>| {
+            for (idx, (sample_code, tubes)) in group.iter().enumerate() {
+                let vm = if idx == 0 {
+                    VerticalMerge::Restart
+                } else {
+                    VerticalMerge::Continue
+                };
+                let lbl = if idx == 0 { role_label } else { "" };
+                let tubes_list = tubes.join("   ");
+                let cells = vec![
+                    clone_cell_with_text(
+                        &dat_row[dat_cells[0].0..dat_cells[0].1],
+                        lbl,
+                        Some(idx == 0),
+                        None,
+                        Some(vm),
+                    ),
+                    clone_cell_with_text(
+                        &dat_row[dat_cells[1].0..dat_cells[1].1],
+                        sample_code,
+                        None,
+                        None,
+                        None,
+                    ),
+                    clone_cell_with_text(
+                        &dat_row[dat_cells[2].0..dat_cells[2].1],
+                        &tubes_list,
+                        None,
+                        None,
+                        None,
+                    ),
+                ];
+                out_rows.push(clone_row_with_cells(dat_row, &cells));
+            }
+        };
+
+        if pos_tubes.is_empty() && neg_tubes.is_empty() {
+            let empty_cells = vec![
+                clone_cell_with_text(
+                    &dat_row[dat_cells[0].0..dat_cells[0].1],
+                    "—",
+                    None,
+                    None,
+                    None,
+                ),
+                clone_cell_with_text(
+                    &dat_row[dat_cells[1].0..dat_cells[1].1],
+                    "—",
+                    None,
+                    None,
+                    None,
+                ),
+                clone_cell_with_text(
+                    &dat_row[dat_cells[2].0..dat_cells[2].1],
+                    "Chưa có ống tách chiết",
+                    None,
+                    None,
+                    None,
+                ),
+            ];
+            out_rows.push(clone_row_with_cells(dat_row, &empty_cells));
+        } else {
+            push_group("Chứng dương", &pos_tubes);
+            push_group("Chứng âm", &neg_tubes);
+        }
+
+        rebuild_table_from_template(tpl_tbl2, None, &out_rows)
+    };
+
+    let mut new_body = String::new();
+    let mut inserted_tbl1 = false;
+    let mut inserted_tbl2 = false;
+
+    for &(ps, pe) in &orig_ps {
+        if !inserted_tbl1 && ps > tbl1_s {
+            new_body.push_str(&build_tbl1()?);
+            inserted_tbl1 = true;
+        }
+        if !inserted_tbl2 && ps > tbl2_s {
+            new_body.push_str(&build_tbl2()?);
+            inserted_tbl2 = true;
+        }
+        if (ps >= tbl1_s && pe <= tbl1_e) || (ps >= tbl2_s && pe <= tbl2_e) {
+            continue;
+        }
+
+        let p_xml = &orig_body[ps..pe];
+        let p_vis = xml_visible_text(p_xml);
+        if p_vis.contains("Mã ngoại kiểm:") {
+            let extra = match (equipment_name.as_deref(), test_display.as_deref()) {
+                (Some(eq), Some(td)) => format!(" ({department} · {eq} · {td})"),
+                _ => format!(" ({department})"),
+            };
+            new_body.push_str(&clone_paragraph_with_text(
+                p_xml,
+                &format!(
+                    "Mã ngoại kiểm / đợt: {round_display} · Nguồn: {} ({eqa_provider}){extra}",
+                    translate_source_type(&source_type)
+                ),
+                false,
+            ));
+        } else if p_vis.contains("Ngày trả kết quả") {
+            new_body.push_str(&clone_paragraph_with_text(
+                p_xml,
+                &format!("Ngày trả kết quả: {result_date_display}"),
+                false,
+            ));
+        } else if p_vis.contains("Ngày tách chiết:") {
+            let exp_txt = expiry_date
+                .map(|d| format!(" · HSD lưu mẫu: {}", format_vn_date(d)))
+                .unwrap_or_default();
+            new_body.push_str(&clone_paragraph_with_text(
+                p_xml,
+                &format!("Ngày tách chiết: {}{exp_txt}", format_vn_date(aliquot_date)),
+                false,
+            ));
+        } else if p_vis.contains("Người thực hiện:") {
+            new_body.push_str(&clone_paragraph_with_text(
+                p_xml,
+                &format!("Người thực hiện: {performer}"),
+                false,
+            ));
+        } else if p_vis.contains("Ly tâm mẫu ngoại kiểm") {
+            new_body.push_str(&clone_paragraph_with_text(
+                p_xml,
+                &format!("Ly tâm mẫu ngoại kiểm {rpm_str} vòng/phút trong {min_str} phút."),
+                false,
+            ));
+        } else if p_vis.contains("Chiết") && p_vis.contains("huyết thanh") {
+            new_body.push_str(&clone_paragraph_with_text(
+                p_xml,
+                &format!("Chiết {vol_str} µL huyết thanh ngoại kiểm vào eppendorf tương ứng."),
+                false,
+            ));
+        } else if p_vis.contains("nhiệt độ thấp hơn") {
+            let note_suffix = process_notes
+                .as_deref()
+                .and_then(non_empty_trimmed)
+                .map(|n| format!(" ({n})"))
+                .unwrap_or_default();
+            new_body.push_str(&clone_paragraph_with_text(
+                p_xml,
+                &format!("Lưu mẫu nội kiểm ở nhiệt độ thấp hơn {temp_str} °C.{note_suffix}"),
+                false,
+            ));
+        } else if p_vis.contains("tháng") && p_vis.contains("năm") {
+            new_body.push_str(&clone_paragraph_with_text(
+                p_xml,
+                &format!(
+                    "Ngày {:02} tháng {:02} năm {:04} ({})",
+                    aliquot_date.day(),
+                    aliquot_date.month(),
+                    aliquot_date.year(),
+                    tenant.lab_name
+                ),
+                false,
+            ));
+        } else {
+            // Giữ nguyên 100% các dòng hướng dẫn, tiêu đề, chữ ký gốc của phôi `phiêu tách chiêt.docx`
+            new_body.push_str(p_xml);
+        }
+    }
+    if !inserted_tbl1 {
+        new_body.push_str(&build_tbl1()?);
+    }
+    if !inserted_tbl2 {
+        new_body.push_str(&build_tbl2()?);
+    }
+
+    let final_doc = format!("{doc_prefix}{new_body}{doc_suffix}");
+    tpl.set_utf8("word/document.xml", final_doc);
+    let bytes = tpl.into_zip_bytes()?;
+
     let filename = format!("phieu-tach-chiet-{batch_code}.docx");
     build_attachment_response(DOCX_CONTENT_TYPE, &filename, bytes)
 }
@@ -3873,5 +4220,167 @@ mod unit_tests {
         );
         assert_eq!(sanitize_excel_cell("  =HYPERLINK()"), "'  =HYPERLINK()");
         assert_eq!(sanitize_excel_cell("Glucose (mg/dL)"), "Glucose (mg/dL)");
+    }
+
+    #[test]
+    fn classify_error_type_maps_westgard_rules_correctly() {
+        assert_eq!(
+            classify_error_type("REJECT", &["1-3s".to_owned()]),
+            "Sai số ngẫu nhiên"
+        );
+        assert_eq!(
+            classify_error_type("REJECT", &["2-2s".to_owned()]),
+            "Sai số hệ thống"
+        );
+        assert_eq!(
+            classify_error_type("REJECT", &["1-3s".to_owned(), "4-1s".to_owned()]),
+            "Sai số ngẫu nhiên & hệ thống"
+        );
+        assert_eq!(
+            classify_error_type("WARNING", &["1-2s".to_owned()]),
+            "Cảnh báo (1-2s)"
+        );
+        assert_eq!(classify_error_type("FAIL", &[]), "Định tính không đạt");
+    }
+
+    #[test]
+    fn daily_ledger_doc_code_matches_raw_templates() {
+        assert_eq!(daily_ledger_doc_code(None), "XN.QTQL.029-BM.01");
+        assert_eq!(
+            daily_ledger_doc_code(Some("Huyết học")),
+            "XN.QTQL.029-BM.02"
+        );
+        assert_eq!(
+            daily_ledger_doc_code(Some("Điện giải Ion")),
+            "XN.QTQL.029-BM.03"
+        );
+        assert_eq!(daily_ledger_doc_code(Some("HbA1c")), "XN.QTQL.029-BM.05");
+    }
+
+    #[test]
+    fn select_daily_ledger_template_covers_all_six_departments() {
+        assert_eq!(
+            select_daily_ledger_template(None).len(),
+            TPL_P1_SINH_HOA.len()
+        );
+        assert_eq!(
+            select_daily_ledger_template(Some("Huyết học")).len(),
+            TPL_P1_HUYET_HOC.len()
+        );
+        assert_eq!(
+            select_daily_ledger_template(Some("Điện giải Ion")).len(),
+            TPL_P1_ION.len()
+        );
+        assert_eq!(
+            select_daily_ledger_template(Some("Miễn dịch")).len(),
+            TPL_P1_MIEN_DICH.len()
+        );
+        assert_eq!(
+            select_daily_ledger_template(Some("Cồn / Ethanol")).len(),
+            TPL_P1_CON.len()
+        );
+        assert_eq!(
+            select_daily_ledger_template(Some("HbA1c")).len(),
+            TPL_P1_HBA1C.len()
+        );
+        assert_eq!(
+            select_daily_ledger_template(Some("Control Panel")).len(),
+            TPL_P1_SINH_HOA.len()
+        );
+    }
+
+    #[test]
+    fn package_nonconforming_xlsx_handles_zero_and_over_eight_rows_merges() {
+        let tenant = TenantMeta {
+            organization_name: "Khoa Xét nghiệm".to_owned(),
+            lab_name: "Phòng XN Trung tâm".to_owned(),
+        };
+        let d = NaiveDate::from_ymd_opt(2026, 12, 10).unwrap();
+
+        // 0 dòng -> gộp A6:J6 thông báo trống, chữ ký ở hàng 15..16, dimension A1:M16
+        let bytes_empty = package_nonconforming_xlsx(&tenant, d, d, None, &[]).unwrap();
+        let tpl_empty = ZipTemplate::from_bytes(&bytes_empty).unwrap();
+        let s_empty = tpl_empty.get_utf8("xl/worksheets/sheet2.xml").unwrap();
+        let ss_empty = tpl_empty.get_utf8("xl/sharedStrings.xml").unwrap();
+        assert!(ss_empty.contains("Khoa Xét nghiệm"));
+        assert!(ss_empty.contains("Phòng XN Trung tâm"));
+        assert!(s_empty.contains("<dimension ref=\"A1:M16\"/>"));
+        assert!(s_empty.contains("<mergeCell ref=\"A6:J6\"/>"));
+        assert!(s_empty.contains("<mergeCell ref=\"A15:D15\"/>"));
+        assert!(s_empty.contains("<selection pane=\"bottomLeft\""));
+
+        // 10 dòng (> 8 dòng mẫu) -> dữ liệu hàng 6..15, chữ ký dịch xuống 17..18, dimension A1:M18
+        let many: Vec<NonconformingRow> = (0..10)
+            .map(|i| NonconformingRow {
+                sort_ts: Utc::now(),
+                run_date_display: "10/12/2026".to_owned(),
+                equipment_display: "AU680".to_owned(),
+                test_display: format!("GLU-{i}"),
+                lot_display: "LOT-1".to_owned(),
+                level_display: "Mức 1".to_owned(),
+                status: "REJECT".to_owned(),
+                value_display: "6.40".to_owned(),
+                mean_sd_display: "5.50 ± 0.25".to_owned(),
+                z_score: Some(3.6),
+                rules_display: "1-3s".to_owned(),
+                error_type_display: "Sai số ngẫu nhiên".to_owned(),
+                capa_code: format!("CAPA-{i}"),
+                root_cause_action: "Hiệu chuẩn lại".to_owned(),
+                rerun_display: "5.52 (Đạt)".to_owned(),
+                performer: "KTV A".to_owned(),
+                approver: "QA B".to_owned(),
+            })
+            .collect();
+        let bytes_many = package_nonconforming_xlsx(&tenant, d, d, Some("AU680"), &many).unwrap();
+        let tpl_many = ZipTemplate::from_bytes(&bytes_many).unwrap();
+        let s_many = tpl_many.get_utf8("xl/worksheets/sheet2.xml").unwrap();
+        assert!(s_many.contains("<dimension ref=\"A1:M18\"/>"));
+        assert!(s_many.contains("<mergeCell ref=\"A17:D17\"/>"));
+        assert!(s_many.contains("<mergeCell ref=\"G18:J18\"/>"));
+        assert!(!s_many.contains("<mergeCell ref=\"A6:J6\"/>"));
+    }
+
+    #[test]
+    fn all_ten_embedded_raw_templates_decompress_with_valid_crc32() {
+        let templates: [(&str, &[u8]); 10] = [
+            ("PHIEU THEO DOI QC SINH HOA.docx", TPL_P1_SINH_HOA),
+            ("PHIEU THEO DOI QC huyet hoc.docx", TPL_P1_HUYET_HOC),
+            ("PHIEU THEO DOI QC Ion.docx", TPL_P1_ION),
+            ("PHIEU THEO DOI QC MIỄN DỊCH.docx", TPL_P1_MIEN_DICH),
+            ("PHIEU THEO DOI QC CỒN.docx", TPL_P1_CON),
+            ("PHIEU THEO DOI QC HbA1c.docx", TPL_P1_HBA1C),
+            (
+                "BANG GHI NHAN NỘI KIỂM KHÔNG ĐẠT.xlsx",
+                TPL_P2_NONCONFORMING,
+            ),
+            (
+                "kê hoạch triển khai thực hiện nội kiểm.docx",
+                TPL_P3_ANNUAL_PLAN,
+            ),
+            (
+                "PHIEU DANH GIA KQ NOI KIEM ĐỊNH TÍNH.docx",
+                TPL_P4A_QUALITATIVE,
+            ),
+            ("phiêu tách chiêt.docx", TPL_P4B_ALIQUOT),
+        ];
+        for (name, bytes) in templates {
+            let tpl = ZipTemplate::from_bytes(bytes)
+                .unwrap_or_else(|_| panic!("Giải nén phôi gốc {name} thất bại"));
+            assert!(!tpl.entries.is_empty(), "Phôi {name} không có entry nào");
+            if name.ends_with(".docx") {
+                let doc = tpl
+                    .get_utf8("word/document.xml")
+                    .expect("word/document.xml");
+                assert!(doc.contains("<w:body"), "Thiếu <w:body trong {name}");
+            } else {
+                let sheet = tpl
+                    .get_utf8("xl/worksheets/sheet2.xml")
+                    .expect("xl/worksheets/sheet2.xml");
+                assert!(
+                    sheet.contains("<sheetData>"),
+                    "Thiếu <sheetData> trong {name}"
+                );
+            }
+        }
     }
 }

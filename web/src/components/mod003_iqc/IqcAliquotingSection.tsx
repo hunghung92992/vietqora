@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
   CheckCircle2,
+  Download,
   Edit3,
   Eye,
   FlaskConical,
@@ -210,6 +211,41 @@ export function IqcAliquotingSection({
     tone: "success" | "destructive";
     message: string;
   } | null>(null);
+  const [exportingBatchId, setExportingBatchId] = React.useState<string | null>(
+    null,
+  );
+  const exportInFlightRef = React.useRef(false);
+
+  const handleExportBatchDocx = React.useCallback(
+    async (batch: AliquotBatchSummaryDto) => {
+      if (exportInFlightRef.current) return;
+      exportInFlightRef.current = true;
+      setFeedback(null);
+      setExportingBatchId(batch.id);
+      try {
+        const res = await apiClient.exportIqcAliquotBatchDocx(
+          batch.id,
+          batch.batch_code,
+        );
+        setFeedback({
+          tone: "success",
+          message: `Đã tải phiếu tách chiết ${res.filename}.`,
+        });
+      } catch (err) {
+        setFeedback({
+          tone: "destructive",
+          message: extractApiErrorMessage(
+            err,
+            "Không thể xuất phiếu tách chiết (.docx).",
+          ),
+        });
+      } finally {
+        exportInFlightRef.current = false;
+        setExportingBatchId(null);
+      }
+    },
+    [],
+  );
 
   // --- Drawer Tạo / Sửa đợt ---
   const [formDrawerOpen, setFormDrawerOpen] = React.useState(false);
@@ -918,6 +954,27 @@ export function IqcAliquotingSection({
                             >
                               <Eye className="size-3.5" aria-hidden="true" />
                               <span>Chi tiết</span>
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="h-7 px-2 text-xs"
+                              disabled={exportingBatchId !== null}
+                              onClick={() => void handleExportBatchDocx(b)}
+                              aria-label={`Xuất phiếu tách chiết ${b.batch_code} định dạng Word`}
+                            >
+                              {exportingBatchId === b.id ? (
+                                <>
+                                  <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                                  <span>Đang tạo...</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Download className="size-3.5" aria-hidden="true" />
+                                  <span>Xuất .docx</span>
+                                </>
+                              )}
                             </Button>
                             {canWrite && !isViewer ? (
                               <>

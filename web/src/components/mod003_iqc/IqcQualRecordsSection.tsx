@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   ClipboardCheck,
+  Download,
   Edit3,
   ExternalLink,
   Eye,
@@ -184,6 +185,40 @@ export function IqcQualRecordsSection({
     tone: "success" | "destructive";
     message: string;
   } | null>(null);
+  const [exportingRecordId, setExportingRecordId] = React.useState<
+    string | null
+  >(null);
+  const exportInFlightRef = React.useRef(false);
+
+  const handleExportRecordDocx = React.useCallback(
+    async (rec: QualRecordSummaryDto) => {
+      if (exportInFlightRef.current) return;
+      exportInFlightRef.current = true;
+      setFeedback(null);
+      setExportingRecordId(rec.id);
+      try {
+        const res = await apiClient.exportIqcQualitativeLogDocx({
+          record_id: rec.id,
+        });
+        setFeedback({
+          tone: "success",
+          message: `Đã tải phiếu định tính ${res.filename}.`,
+        });
+      } catch (err) {
+        setFeedback({
+          tone: "destructive",
+          message: extractApiErrorMessage(
+            err,
+            "Không thể xuất phiếu định tính (.docx).",
+          ),
+        });
+      } finally {
+        exportInFlightRef.current = false;
+        setExportingRecordId(null);
+      }
+    },
+    [],
+  );
 
   // --- Drawer Tạo / Sửa phiếu ---
   const [formDrawerOpen, setFormDrawerOpen] = React.useState(false);
@@ -993,6 +1028,27 @@ export function IqcQualRecordsSection({
                             >
                               <Eye className="size-3.5" aria-hidden="true" />
                               <span>Xem</span>
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="h-7 px-2 text-xs"
+                              disabled={exportingRecordId !== null}
+                              onClick={() => void handleExportRecordDocx(rec)}
+                              aria-label={`Xuất phiếu định tính ${rec.record_code} định dạng Word`}
+                            >
+                              {exportingRecordId === rec.id ? (
+                                <>
+                                  <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                                  <span>Đang tạo...</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Download className="size-3.5" aria-hidden="true" />
+                                  <span>Xuất .docx</span>
+                                </>
+                              )}
                             </Button>
                             {canEditRec ? (
                               <Button
