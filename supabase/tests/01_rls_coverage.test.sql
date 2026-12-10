@@ -7,14 +7,14 @@ begin;
 
 select plan(10);
 
--- 1) Đúng 54 bảng nghiệp vụ trong schema public.
+-- 1) Đúng 55 bảng nghiệp vụ trong schema public.
 select is(
   (select count(*)::integer from pg_tables where schemaname = 'public'),
-  54,
-  'Schema public bao gom cac bang nen, XN.QTQL.020, XN.QTQL.017 va MOD-003 M18'
+  55,
+  'Schema public bao gom cac bang nen, XN.QTQL.020, XN.QTQL.017 va MOD-003 M18-M19'
 );
 
--- 2) Danh sách 43 bảng khớp chính xác danh mục chuẩn v3.0-RS.
+-- 2) Danh sách 55 bảng khớp chính xác danh mục chuẩn v3.0-RS + M15-M19.
 select is(
   (select array_agg(tablename::text order by tablename::text)
      from pg_tables where schemaname = 'public'),
@@ -46,6 +46,7 @@ select is(
     'iqc_chains',
     'iqc_control_limits',
     'iqc_hard_lock_events',
+    'iqc_hard_lock_policies',
     'iqc_month_locks',
     'iqc_qualitative_readings',
     'iqc_qualitative_records',
@@ -74,10 +75,10 @@ select is(
     'validation_dossiers',
     'validation_studies'
   ]::text[],
-  'Danh sach bang public khop danh muc nen, XN.QTQL.020 va XN.QTQL.017'
+  'Danh sach bang public khop danh muc nen, XN.QTQL.020, XN.QTQL.017 va MOD-003 M18-M19'
 );
 
--- 3) 43/43 bảng bật ROW LEVEL SECURITY.
+-- 3) 55/55 bảng bật ROW LEVEL SECURITY.
 select is(
   (select count(*)::integer
      from pg_class c
@@ -90,7 +91,7 @@ select is(
   'Moi bang deu bat ENABLE ROW LEVEL SECURITY'
 );
 
--- 4) 43/43 bảng bật FORCE ROW LEVEL SECURITY.
+-- 4) 55/55 bảng bật FORCE ROW LEVEL SECURITY.
 select is(
   (select count(*)::integer
      from pg_class c
@@ -103,7 +104,7 @@ select is(
   'Moi bang deu bat FORCE ROW LEVEL SECURITY'
 );
 
--- 5) 43/43 bảng có policy SELECT dành cho role vietqora_api.
+-- 5) 55/55 bảng có policy SELECT dành cho role vietqora_api.
 select is(
   (select count(*)::integer
      from pg_class c
@@ -122,7 +123,7 @@ select is(
   'Moi bang co policy SELECT cho role vietqora_api'
 );
 
--- 6) Role anon có 0 quyền trên toàn bộ 43 bảng public.
+-- 6) Role anon có 0 quyền trên toàn bộ 55 bảng public.
 select is(
   (select count(*)::integer
      from pg_class c
@@ -140,7 +141,7 @@ select is(
   'Role anon co 0 quyen truy cap truc tiep bang public'
 );
 
--- 7) Role authenticated có 0 quyền trên toàn bộ 43 bảng public.
+-- 7) Role authenticated có 0 quyền trên toàn bộ 55 bảng public.
 select is(
   (select count(*)::integer
      from pg_class c

@@ -337,6 +337,153 @@ async fn load_event_by_id(
     })
 }
 
+#[derive(Serialize)]
+pub(super) struct HardLockPolicyDto {
+    enabled: bool,
+    reason: Option<String>,
+    updated_by: Option<Uuid>,
+    updated_by_name: Option<String>,
+    updated_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct UpdateHardLockPolicyRequest {
+    enabled: bool,
+    reason: Option<String>,
+}
+
+async fn is_tenant_hard_lock_enabled(tx: &mut TenantTx<'_>) -> Result<bool, ApiError> {
+    let enabled: Option<bool> = sqlx::query_scalar(
+        "SELECT enabled FROM public.iqc_hard_lock_policies WHERE tenant_id = $1",
+    )
+    .bind(tx.tenant_id())
+    .fetch_optional(tx.tx_mut().as_mut())
+    .await
+    .map_err(database_error)?;
+    Ok(enabled.unwrap_or(true))
+}
+
+async fn load_hard_lock_policy(tx: &mut TenantTx<'_>) -> Result<HardLockPolicyDto, ApiError> {
+    let row = sqlx::query(
+        "SELECT p.enabled, p.reason, p.updated_by, u.full_name AS updated_by_name, p.updated_at
+         FROM public.iqc_hard_lock_policies p
+         LEFT JOIN public.users u ON u.id = p.updated_by
+         WHERE p.tenant_id = $1",
+    )
+    .bind(tx.tenant_id())
+    .fetch_optional(tx.tx_mut().as_mut())
+    .await
+    .map_err(database_error)?;
+
+    Ok(match row {
+        Some(r) => HardLockPolicyDto {
+            enabled: r.get("enabled"),
+            reason: r.get("reason"),
+            updated_by: r.get("updated_by"),
+            updated_by_name: r.get("updated_by_name"),
+            updated_at: Some(r.get("updated_at")),
+        },
+        None => HardLockPolicyDto {
+            enabled: true,
+            reason: None,
+            updated_by: None,
+            updated_by_name: None,
+            updated_at: None,
+        },
+    })
+}
+
+pub(super) async fn get_hard_lock_policy(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<TenantContext>,
+) -> Result<ApiResponse<HardLockPolicyDto>, ApiError> {
+    let mut tx = begin_read(&state, &ctx).await?;
+    let policy = load_hard_lock_policy(&mut tx).await?;
+    tx.commit().await?;
+    Ok(ApiResponse::ok(policy))
+}
+
+pub(super) async fn update_hard_lock_policy(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<TenantContext>,
+    headers: HeaderMap,
+    axum::Json(req): axum::Json<UpdateHardLockPolicyRequest>,
+) -> Result<ApiResponse<HardLockPolicyDto>, ApiError> {
+    require_manage(&ctx)?;
+    let reason = match req.reason.as_deref() {
+        Some(raw) if !raw.trim().is_empty() => Some(validate_clean_text(
+            raw,
+            "Lý do thay đổi chế độ Khóa cứng",
+            1,
+            1000,
+        )?),
+        _ => None,
+    };
+
+    let mut tx = begin(&state, &ctx).await?;
+    lock_operations(&mut tx).await?;
+    let before = load_hard_lock_policy(&mut tx).await?;
+
+    if before.enabled == req.enabled && before.reason == reason {
+        tx.commit().await?;
+        return Ok(ApiResponse::ok(before));
+    }
+
+    let now = Utc::now();
+    sqlx::query(
+        "INSERT INTO public.iqc_hard_lock_policies (
+           tenant_id, enabled, reason, updated_by, created_at, updated_at
+         ) VALUES ($1, $2, $3, $4, $5, $5)
+         ON CONFLICT (tenant_id) DO UPDATE
+         SET enabled = EXCLUDED.enabled,
+             reason = EXCLUDED.reason,
+             updated_by = EXCLUDED.updated_by,
+             updated_at = EXCLUDED.updated_at",
+    )
+    .bind(tx.tenant_id())
+    .bind(req.enabled)
+    .bind(reason.as_deref())
+    .bind(ctx.user_id)
+    .bind(now)
+    .execute(tx.tx_mut().as_mut())
+    .await
+    .map_err(database_error)?;
+
+    let after = load_hard_lock_policy(&mut tx).await?;
+    let audit_reason = reason.clone().or_else(|| {
+        Some(if req.enabled {
+            "Bật chế độ Khóa cứng (Hard-Lock) toàn phòng xét nghiệm.".to_owned()
+        } else {
+            "Tắt chế độ Khóa cứng (Hard-Lock) toàn phòng xét nghiệm.".to_owned()
+        })
+    });
+
+    audit_with_risk(
+        &mut tx,
+        &headers,
+        "IQC_HARD_LOCK_POLICY_UPDATE",
+        true,
+        audit_reason,
+        Some(json!({
+            "enabled": before.enabled,
+            "reason": before.reason,
+            "updated_by": before.updated_by,
+            "updated_at": before.updated_at,
+        })),
+        json!({
+            "enabled": after.enabled,
+            "reason": after.reason,
+            "updated_by": after.updated_by,
+            "updated_at": after.updated_at,
+        }),
+    )
+    .await?;
+    tx.commit().await?;
+
+    Ok(ApiResponse::ok(after))
+}
+
 // =============================================================================
 // Hook tự động Hard-Lock khi `iqc::persist_run` ghi nhận điểm REJECT
 // =============================================================================
@@ -348,6 +495,9 @@ pub(super) async fn maybe_auto_lock_on_reject(
     point: &GradedPoint,
 ) -> Result<(), ApiError> {
     if point.status() != Status::Reject {
+        return Ok(());
+    }
+    if !is_tenant_hard_lock_enabled(tx).await? {
         return Ok(());
     }
     let tenant_id = tx.tenant_id();
@@ -1418,6 +1568,11 @@ pub(super) async fn manual_lock(
 
     let mut tx = begin(&state, &ctx).await?;
     lock_operations(&mut tx).await?;
+    if !is_tenant_hard_lock_enabled(&mut tx).await? {
+        return Err(ApiError::conflict(
+            "Chế độ Khóa cứng (Hard-Lock) toàn phòng xét nghiệm đang tắt. Vui lòng bật lại trước khi khóa thủ công.",
+        ));
+    }
     let tenant_id = tx.tenant_id();
 
     let row: Option<(Uuid, Uuid, Uuid, bool, bool)> = if let Some(sid) = req.schedule_id {
@@ -1611,6 +1766,17 @@ pub(super) async fn evaluate_overdue(
         if !exists {
             return Err(ApiError::not_found("Không tìm thấy lịch chạy IQC."));
         }
+    }
+
+    if !is_tenant_hard_lock_enabled(&mut tx).await? {
+        tx.commit().await?;
+        return Ok(ApiResponse::ok(EvaluateOverdueResponse {
+            on,
+            evaluated_at: Utc::now(),
+            locked_count: 0,
+            locked_schedule_ids: Vec::new(),
+            events: Vec::new(),
+        }));
     }
 
     let (schedules, runs_by_chain) =

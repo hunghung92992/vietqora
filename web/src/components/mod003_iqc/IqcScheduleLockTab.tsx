@@ -152,6 +152,12 @@ export function IqcScheduleLockTab({
   const [deleteTarget, setDeleteTarget] =
     React.useState<IqcScheduleItemDto | null>(null);
 
+  // --- Dialog xác nhận Bật/Tắt chế độ Khóa cứng toàn Lab ---
+  const [pendingPolicyTarget, setPendingPolicyTarget] =
+    React.useState<boolean | null>(null);
+  const [lastPolicyTarget, setLastPolicyTarget] = React.useState<boolean>(false);
+  const [policyReason, setPolicyReason] = React.useState("");
+
   // --- Dialog khóa thủ công ---
   const [manualLockOpen, setManualLockOpen] = React.useState(false);
   const [manualLockScheduleId, setManualLockScheduleId] = React.useState("");
@@ -201,6 +207,11 @@ export function IqcScheduleLockTab({
         include_events: true,
         events_limit: 50,
       }),
+  });
+
+  const policyQuery = useQuery({
+    queryKey: ["iqc-hard-lock-policy"],
+    queryFn: () => apiClient.getIqcHardLockPolicy(),
   });
 
   // Khi mở hộp thoại gỡ Hard-Lock: tải lịch sử chạy gần nhất (không lọc status=PASS ở mức batch để không bỏ sót mức đạt trong batch hỗn hợp) + danh sách SKPH IQC
@@ -339,6 +350,7 @@ export function IqcScheduleLockTab({
     void queryClient.invalidateQueries({ queryKey: ["iqc-schedules"] });
     void queryClient.invalidateQueries({ queryKey: ["iqc-schedules-compliance"] });
     void queryClient.invalidateQueries({ queryKey: ["iqc-hard-locks"] });
+    void queryClient.invalidateQueries({ queryKey: ["iqc-hard-lock-policy"] });
     void queryClient.invalidateQueries({ queryKey: ["mod003-iqc"] });
     void queryClient.invalidateQueries({ queryKey: ["iqc-unlock-pass-runs"] });
     void queryClient.invalidateQueries({ queryKey: ["iqc-unlock-capa-list"] });
@@ -428,6 +440,26 @@ export function IqcScheduleLockTab({
       setFeedback({
         tone: "success",
         message: "Đã xóa lịch chạy IQC.",
+      });
+      invalidateAll();
+    },
+  });
+
+  const updatePolicyMutation = useMutation({
+    mutationFn: (nextEnabled: boolean) =>
+      apiClient.updateIqcHardLockPolicy({
+        enabled: nextEnabled,
+        reason: policyReason.trim() || undefined,
+      }),
+    onSuccess: (res) => {
+      queryClient.setQueryData(["iqc-hard-lock-policy"], res);
+      setPendingPolicyTarget(null);
+      setPolicyReason("");
+      setFeedback({
+        tone: res.enabled ? "success" : "warning",
+        message: res.enabled
+          ? "Đã bật chế độ Khóa cứng (Hard-Lock) toàn phòng xét nghiệm."
+          : "Đã tắt chế độ Khóa cứng (Hard-Lock) — hệ thống chỉ ghi nhận cảnh báo vi phạm, không tự động chặn kênh xét nghiệm.",
       });
       invalidateAll();
     },
@@ -609,6 +641,18 @@ export function IqcScheduleLockTab({
   };
 
   const compSummary = complianceQuery.data?.summary;
+  const policyLoaded = Boolean(policyQuery.data) && !policyQuery.isError;
+  const hardLockPolicyEnabled = policyQuery.data?.enabled ?? true;
+  const switchChecked = policyLoaded && hardLockPolicyEnabled;
+  const isHardLockOff = policyLoaded && !hardLockPolicyEnabled;
+  const hardLockActionsBlocked =
+    policyQuery.isLoading || policyQuery.isError || !hardLockPolicyEnabled;
+  const isRefreshing =
+    complianceQuery.isFetching ||
+    schedulesQuery.isFetching ||
+    hardLocksQuery.isFetching ||
+    policyQuery.isFetching;
+  const dialogPolicyTarget = pendingPolicyTarget ?? lastPolicyTarget;
   const activeLockCount = department
     ? visibleHardLocks.filter((item) => item.hard_lock_active).length
     : (hardLocksQuery.data?.active_count ?? 0);
@@ -660,7 +704,7 @@ export function IqcScheduleLockTab({
             <div className="space-y-0.5">
               <CardTitle className="flex items-center gap-2 text-base">
                 <CalendarClock className="size-4 text-primary" aria-hidden="true" />
-                Tình trạng tuân thủ lịch chạy IQC
+                Tình trạng Lịch Chạy QC
               </CardTitle>
               <CardDescription>
                 Theo dõi số lượt nội kiểm hoàn thành so với lịch ca trực theo ngày và bộ phận.
@@ -674,15 +718,12 @@ export function IqcScheduleLockTab({
                 void complianceQuery.refetch();
                 void schedulesQuery.refetch();
                 void hardLocksQuery.refetch();
+                void policyQuery.refetch();
               }}
-              disabled={complianceQuery.isFetching || schedulesQuery.isFetching}
+              disabled={isRefreshing}
             >
               <RefreshCw
-                className={cn(
-                  "size-3.5",
-                  (complianceQuery.isFetching || schedulesQuery.isFetching) &&
-                    "animate-spin",
-                )}
+                className={cn("size-3.5", isRefreshing && "animate-spin")}
                 aria-hidden="true"
               />
               <span>Làm mới</span>
@@ -926,8 +967,11 @@ export function IqcScheduleLockTab({
         <CardHeader className="border-b border-border pb-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="space-y-0.5">
-              <CardTitle className="flex items-center gap-2 text-base">
-                <ShieldAlert className="size-4 text-destructive" aria-hidden="true" />
+              <CardTitle className="flex flex-wrap items-center gap-2 text-base">
+                <ShieldAlert
+                  className="size-4 shrink-0 text-destructive"
+                  aria-hidden="true"
+                />
                 Quản lý Khóa cứng (Hard-Lock)
                 {hardLocksQuery.isError ? (
                   <Badge variant="destructive">Lỗi tải trạng thái</Badge>
@@ -949,17 +993,91 @@ export function IqcScheduleLockTab({
 
             {canManageIqc && !isViewer ? (
               <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex min-h-[32px] items-center gap-2 rounded-md border border-border bg-background px-2.5 py-1">
+                  <label
+                    htmlFor={`${baseId}-hl-policy-switch`}
+                    className={cn(
+                      "select-none text-xs font-medium text-foreground",
+                      policyQuery.isLoading ||
+                        policyQuery.isError ||
+                        updatePolicyMutation.isPending
+                        ? "cursor-not-allowed opacity-70"
+                        : "cursor-pointer",
+                    )}
+                  >
+                    Khóa cứng
+                  </label>
+                  <button
+                    id={`${baseId}-hl-policy-switch`}
+                    type="button"
+                    role="switch"
+                    aria-checked={switchChecked}
+                    disabled={
+                      policyQuery.isLoading ||
+                      policyQuery.isError ||
+                      updatePolicyMutation.isPending
+                    }
+                    onClick={() => {
+                      const nextTarget = !hardLockPolicyEnabled;
+                      updatePolicyMutation.reset();
+                      setPolicyReason("");
+                      setLastPolicyTarget(nextTarget);
+                      setPendingPolicyTarget(nextTarget);
+                    }}
+                    className={cn(
+                      "relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50",
+                      !policyLoaded
+                        ? "bg-muted-foreground/40"
+                        : hardLockPolicyEnabled
+                          ? "bg-primary"
+                          : "bg-slate-500",
+                    )}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        "pointer-events-none block size-5 rounded-full bg-white shadow-sm transition-transform",
+                        switchChecked ? "translate-x-5" : "translate-x-0",
+                      )}
+                    />
+                  </button>
+                  <Badge
+                    variant={
+                      policyQuery.isError
+                        ? "destructive"
+                        : policyQuery.isLoading
+                          ? "secondary"
+                          : hardLockPolicyEnabled
+                            ? "success"
+                            : "warning"
+                    }
+                    className="whitespace-nowrap"
+                  >
+                    {policyQuery.isError
+                      ? "Lỗi tải"
+                      : policyQuery.isLoading
+                        ? "Đang tải…"
+                        : hardLockPolicyEnabled
+                          ? "Đang bật"
+                          : "Đang tắt"}
+                  </Badge>
+                </div>
+
                 <Button
                   type="button"
                   variant="outline"
                   size="sm"
                   title={
-                    department
-                      ? "Đánh giá quá hạn áp dụng cho toàn phòng xét nghiệm (hoặc theo máy đang lọc)"
-                      : undefined
+                    isHardLockOff
+                      ? "Khóa cứng đang tắt — không thể tự động khóa quá hạn"
+                      : department
+                        ? "Đánh giá quá hạn áp dụng cho toàn phòng xét nghiệm (hoặc theo máy đang lọc)"
+                        : undefined
                   }
                   disabled={
-                    evaluateOverdueMutation.isPending || complianceDate > todayVn
+                    hardLockActionsBlocked ||
+                    evaluateOverdueMutation.isPending ||
+                    complianceDate > todayVn
                   }
                   onClick={() => evaluateOverdueMutation.mutate()}
                 >
@@ -974,8 +1092,15 @@ export function IqcScheduleLockTab({
                   type="button"
                   variant="destructive"
                   size="sm"
+                  title={
+                    isHardLockOff
+                      ? "Khóa cứng đang tắt — bật lại chế độ Khóa cứng để khóa thủ công"
+                      : undefined
+                  }
                   disabled={
-                    schedulesQuery.isLoading || lockableSchedules.length === 0
+                    hardLockActionsBlocked ||
+                    schedulesQuery.isLoading ||
+                    lockableSchedules.length === 0
                   }
                   onClick={() => openManualLockModal()}
                 >
@@ -983,11 +1108,68 @@ export function IqcScheduleLockTab({
                   <span>Khóa thủ công</span>
                 </Button>
               </div>
-            ) : null}
+            ) : (
+              <div className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+                <span>Chế độ:</span>
+                {policyQuery.isError ? (
+                  <Badge variant="destructive">Lỗi tải trạng thái</Badge>
+                ) : policyQuery.isLoading ? (
+                  <Badge variant="secondary">Đang kiểm tra…</Badge>
+                ) : (
+                  <Badge variant={hardLockPolicyEnabled ? "success" : "warning"}>
+                    {hardLockPolicyEnabled ? "Đang bật" : "Đang tắt"}
+                  </Badge>
+                )}
+              </div>
+            )}
           </div>
         </CardHeader>
 
         <CardContent className="space-y-4 p-4">
+          {policyQuery.isError ? (
+            <Alert variant="destructive">
+              <AlertCircle className="size-4" aria-hidden="true" />
+              <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  {extractApiErrorMessage(
+                    policyQuery.error,
+                    "Không thể tải cấu hình Bật/Tắt Khóa cứng của phòng xét nghiệm.",
+                  )}
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void policyQuery.refetch()}
+                >
+                  Thử lại
+                </Button>
+              </AlertDescription>
+            </Alert>
+          ) : isHardLockOff ? (
+            <Alert variant="warning">
+              <AlertTriangle className="size-4" aria-hidden="true" />
+              <AlertDescription className="space-y-1">
+                <p className="font-medium">
+                  Khóa cứng đang tắt — hệ thống chỉ ghi nhận cảnh báo vi phạm, không tự động chặn kênh xét nghiệm
+                </p>
+                {policyQuery.data?.updated_at ? (
+                  <p className="text-[11px] text-amber-900/80">
+                    Cập nhật lúc{" "}
+                    <span className="tabular-nums">
+                      {formatDateTimeVn(policyQuery.data.updated_at)}
+                    </span>
+                    {policyQuery.data.updated_by_name
+                      ? ` bởi ${policyQuery.data.updated_by_name}`
+                      : ""}
+                    {policyQuery.data.reason
+                      ? ` · Lý do: ${policyQuery.data.reason}`
+                      : ""}
+                  </p>
+                ) : null}
+              </AlertDescription>
+            </Alert>
+          ) : null}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <label className="inline-flex min-h-[36px] cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
               <input
@@ -1170,7 +1352,12 @@ export function IqcScheduleLockTab({
                                 variant="outline"
                                 size="sm"
                                 className="h-7 px-2.5 text-xs text-destructive hover:text-destructive"
-                                disabled={!item.is_active}
+                                title={
+                                  isHardLockOff
+                                    ? "Khóa cứng đang tắt — bật lại chế độ Khóa cứng để khóa thủ công"
+                                    : undefined
+                                }
+                                disabled={!item.is_active || hardLockActionsBlocked}
                                 onClick={() => openManualLockModal(item.id)}
                               >
                                 <Lock className="size-3.5" aria-hidden="true" />
@@ -1799,6 +1986,70 @@ export function IqcScheduleLockTab({
           </div>
         </form>
       </RightDrawer>
+
+      {/* ================================================================= */}
+      {/* DIALOG XÁC NHẬN BẬT / TẮT CHẾ ĐỘ KHÓA CỨNG TOÀN LAB               */}
+      {/* ================================================================= */}
+      <ConfirmDialog
+        open={pendingPolicyTarget !== null}
+        onClose={() => {
+          updatePolicyMutation.reset();
+          setPendingPolicyTarget(null);
+          setPolicyReason("");
+        }}
+        onConfirm={() => {
+          if (updatePolicyMutation.isPending || pendingPolicyTarget === null) {
+            return;
+          }
+          updatePolicyMutation.mutate(pendingPolicyTarget);
+        }}
+        title={
+          dialogPolicyTarget
+            ? "Xác nhận bật chế độ Khóa cứng (Hard-Lock)"
+            : "Xác nhận tắt chế độ Khóa cứng (Hard-Lock)"
+        }
+        description={
+          dialogPolicyTarget
+            ? "Hệ thống sẽ tự động khóa kênh xét nghiệm khi phát sinh vi phạm REJECT hoặc quá hạn lịch chạy theo cấu hình từng chuỗi."
+            : "Khi tắt, hệ thống chỉ ghi nhận cảnh báo vi phạm và không tự động chặn kênh xét nghiệm. Lịch sử khóa cũ được giữ nguyên và vẫn có thể gỡ khóa các kênh đang khóa từ trước."
+        }
+        confirmLabel={dialogPolicyTarget ? "Bật Khóa cứng" : "Tắt Khóa cứng"}
+        cancelLabel="Hủy bỏ"
+        destructive={!dialogPolicyTarget}
+        focusCancel
+        busy={updatePolicyMutation.isPending}
+      >
+        <div className="space-y-3">
+          {updatePolicyMutation.isError ? (
+            <Alert variant="destructive">
+              <AlertCircle className="size-4" aria-hidden="true" />
+              <AlertDescription>
+                {extractApiErrorMessage(
+                  updatePolicyMutation.error,
+                  "Không thể cập nhật chế độ Khóa cứng.",
+                )}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          <div className="space-y-1.5">
+            <Label htmlFor={`${baseId}-hl-policy-reason`} className="text-xs">
+              Lý do thay đổi (tùy chọn — ghi Nhật ký Kiểm toán, không nhập thông tin bệnh nhân)
+            </Label>
+            <Textarea
+              id={`${baseId}-hl-policy-reason`}
+              rows={2}
+              maxLength={1000}
+              value={policyReason}
+              onChange={(e) => setPolicyReason(e.target.value)}
+              placeholder={
+                pendingPolicyTarget
+                  ? "Ví dụ: Hoàn tất hiệu chuẩn định kỳ, kích hoạt lại Khóa cứng…"
+                  : "Ví dụ: Tạm tắt trong giai đoạn chạy thử nghiệm / hiệu chuẩn máy…"
+              }
+            />
+          </div>
+        </div>
+      </ConfirmDialog>
 
       {/* ================================================================= */}
       {/* DIALOG XÓA LỊCH CHẠY                                              */}

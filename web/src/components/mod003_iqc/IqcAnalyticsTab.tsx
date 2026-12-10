@@ -653,7 +653,7 @@ export function IqcAnalyticsTab({
             <div className="space-y-0.5">
               <CardTitle className="flex items-center gap-2 text-base">
                 <TrendingUp className="size-4 text-primary" aria-hidden="true" />
-                Thống kê năng lực quá trình (Six Sigma, CUSUM, Youden &amp; OPSpecs)
+                Thống kê Six Sigma, CUSUM, Youden &amp; OPSpecs
               </CardTitle>
               <CardDescription>
                 Tự động loại trừ điểm bị loại trừ và điểm chờ duyệt; áp dụng cho các chuỗi
@@ -1778,7 +1778,7 @@ export function IqcAnalyticsTab({
             <div className="space-y-0.5">
               <CardTitle className="flex items-center gap-2 text-base">
                 <Lock className="size-4 text-super" aria-hidden="true" />
-                Chốt sổ tháng nội kiểm bất biến (SHA-256)
+                Hồ sơ nội kiểm tháng
               </CardTitle>
               <CardDescription>
                 {simplified
@@ -2147,7 +2147,7 @@ export function IqcAnalyticsTab({
                 className="flex items-center gap-1.5 text-sm font-semibold text-foreground"
               >
                 <ShieldCheck className="size-4 text-super" aria-hidden="true" />
-                Lịch sử hồ sơ chốt sổ tháng
+                Lịch sử hồ sơ tháng
               </h3>
 
               <div className="flex flex-wrap items-center gap-2">

@@ -784,10 +784,24 @@ async fn iqc_pkg2_monthly_lock_reopen_rbac_and_immutability() {
 // 3) Tab 4: Lịch chạy IQC, tuân thủ lịch & Hard-Lock (auto-reject, overdue, manual, unlock)
 // =============================================================================
 
+// Tuần tự hóa các test chạm vào chính sách Hard-Lock singleton của tenant LABA
+static HARD_LOCK_POLICY_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 #[tokio::test]
 async fn iqc_pkg2_schedules_compliance_and_hard_lock_lifecycle() {
+    let _policy_guard = HARD_LOCK_POLICY_TEST_LOCK.lock().await;
     let (app, state) = test_env();
     let admin = login(&app, "LABA-ADM").await;
+    // Đảm bảo chính sách Hard-Lock của LABA đang bật (no-op nếu đã bật)
+    let (st, _) = request(
+        &app,
+        Method::PATCH,
+        &format!("{BASE}/hard-locks/policy"),
+        Some(&admin),
+        json!({ "enabled": true }),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
     let tk = login(&app, "LABA-TK").await;
     let qa = login(&app, "LABA-QA").await;
     let staff = login(&app, "LABA-KTV").await;
@@ -1696,6 +1710,293 @@ async fn iqc_pkg2_aliquoting_race_condition_and_qualitative_ct_capa() {
         let (st, _) = request(&app, method, &uri, Some(&admin_b), payload).await;
         assert_eq!(st, StatusCode::NOT_FOUND, "cross-tenant {uri} phải trả 404");
     }
+
+    assert_audit_chain_valid(&app, &admin).await;
+}
+
+// =============================================================================
+// 5) Chính sách Bật/Tắt Khóa cứng (Hard-Lock) cấp Lab, Audit Hash Chain & RBAC
+// =============================================================================
+
+#[tokio::test]
+async fn iqc_pkg2_hard_lock_tenant_policy_toggle_and_rbac() {
+    let _policy_guard = HARD_LOCK_POLICY_TEST_LOCK.lock().await;
+    let (app, state) = test_env();
+    let admin = login(&app, "LABA-ADM").await;
+    let qa = login(&app, "LABA-QA").await;
+    let tk = login(&app, "LABA-TK").await;
+    let staff = login(&app, "LABA-KTV").await;
+    let viewer = login(&app, "LABA-VWR").await;
+    let admin_b = login(&app, "LABB-ADM").await;
+
+    let today = vietnam_today();
+    let f = seed_quant_fixture(&state, "LABA-ADM", Some(10.0), today, 100.0, 2.0).await;
+
+    // 1) Tất cả vai trò đọc được policy mặc định (enabled = true)
+    for token in [&admin, &qa, &tk, &staff, &viewer] {
+        let (st, body) = request(
+            &app,
+            Method::GET,
+            &format!("{BASE}/hard-locks/policy"),
+            Some(token),
+            Value::Null,
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "get policy: {body}");
+        assert_eq!(body["data"]["enabled"], true);
+    }
+
+    // 2) LAB_STAFF & VIEWER bị chặn 403 khi cố cập nhật policy
+    for token in [&staff, &viewer] {
+        let (st, _) = request(
+            &app,
+            Method::PATCH,
+            &format!("{BASE}/hard-locks/policy"),
+            Some(token),
+            json!({ "enabled": false, "reason": "Khong co quyen tat khoa cung" }),
+        )
+        .await;
+        assert_eq!(st, StatusCode::FORBIDDEN);
+    }
+
+    // 3) Zero-PII chặn chuỗi HL7 PID| -> 422
+    let (st, _) = request(
+        &app,
+        Method::PATCH,
+        &format!("{BASE}/hard-locks/policy"),
+        Some(&admin),
+        json!({ "enabled": false, "reason": "PID|12345|NGUYEN VAN A" }),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Tạo lịch bật cả auto_lock_on_reject & auto_lock_on_overdue + khóa thủ công 1 lần khi đang BẬT
+    let (st, sched_body) = request(
+        &app,
+        Method::POST,
+        &format!("{BASE}/schedules"),
+        Some(&qa),
+        json!({
+            "chain_id": f.chains[0],
+            "frequency": "DAILY",
+            "shift_rule": { "shifts": ["00:00"] },
+            "grace_minutes": 0,
+            "hard_lock_enabled": true,
+            "auto_lock_on_reject": true,
+            "auto_lock_on_overdue": true
+        }),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED, "create schedule: {sched_body}");
+    let schedule_id = Uuid::parse_str(sched_body["data"]["id"].as_str().unwrap()).unwrap();
+
+    let (st, _) = request(
+        &app,
+        Method::POST,
+        &format!("{BASE}/hard-locks/lock"),
+        Some(&qa),
+        json!({
+            "schedule_id": schedule_id,
+            "reason": "Khoa truoc khi tat chinh sach Hard-Lock toan Lab"
+        }),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+
+    // 4) QA tắt chế độ Hard-Lock toàn Lab A -> 200 OK
+    let (st, off_body) = request(
+        &app,
+        Method::PATCH,
+        &format!("{BASE}/hard-locks/policy"),
+        Some(&qa),
+        json!({
+            "enabled": false,
+            "reason": "Tam tat khoa cung trong dot hieu chuan he thong"
+        }),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "disable policy: {off_body}");
+    assert_eq!(off_body["data"]["enabled"], false);
+    assert_eq!(
+        off_body["data"]["reason"],
+        "Tam tat khoa cung trong dot hieu chuan he thong"
+    );
+    assert!(off_body["data"]["updated_at"].is_string());
+
+    // Cô lập tenant: Lab B vẫn đang bật enabled = true
+    let (st, b_policy) = request(
+        &app,
+        Method::GET,
+        &format!("{BASE}/hard-locks/policy"),
+        Some(&admin_b),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(b_policy["data"]["enabled"], true);
+
+    // 5) Khi đang TẮT: lịch sử khóa cũ vẫn còn & vẫn gỡ được kênh đang khóa từ trước
+    let (st, hl_before) = request(
+        &app,
+        Method::GET,
+        &format!("{BASE}/hard-locks?chain_id={}", f.chains[0]),
+        Some(&viewer),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(hl_before["data"]["active_count"], 1);
+    assert!(
+        !hl_before["data"]["recent_events"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+
+    let (st, ul_body) = request(
+        &app,
+        Method::POST,
+        &format!("{BASE}/hard-lock/unlock"),
+        Some(&qa),
+        json!({
+            "schedule_id": schedule_id,
+            "mode": "EMERGENCY",
+            "reason": "Go kenh dang khoa tu truoc khi Hard-Lock dang tat"
+        }),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "unlock while disabled: {ul_body}");
+    assert_eq!(ul_body["data"]["schedule"]["hard_lock_active"], false);
+
+    // 6) Khi đang TẮT: khóa thủ công trả 409 Conflict
+    let (st, _) = request(
+        &app,
+        Method::POST,
+        &format!("{BASE}/hard-locks/lock"),
+        Some(&admin),
+        json!({
+            "schedule_id": schedule_id,
+            "reason": "Thu khoa thu cong khi chinh sach dang tat"
+        }),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT);
+
+    // 7) Khi đang TẮT: evaluate-overdue bỏ qua thao tác khóa (locked_count = 0)
+    let (st, ovd_body) = request(
+        &app,
+        Method::POST,
+        &format!("{BASE}/hard-locks/evaluate-overdue"),
+        Some(&admin),
+        json!({ "on": today, "schedule_id": schedule_id }),
+    )
+    .await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "evaluate-overdue while disabled: {ovd_body}"
+    );
+    assert_eq!(ovd_body["data"]["locked_count"], 0);
+    assert_eq!(ovd_body["data"]["events"].as_array().unwrap().len(), 0);
+
+    // 8) Khi đang TẮT: điểm REJECT vẫn ghi nhận vi phạm bình thường nhưng KHÔNG tự động Hard-Lock
+    let t1 = Utc::now() - Duration::minutes(10);
+    let (st, rej1) = post_run(
+        &app,
+        &staff,
+        t1,
+        json!([{ "chain_id": f.chains[0], "value": 108.0 }]),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED, "reject run while disabled: {rej1}");
+    assert_eq!(rej1["data"]["status"], "REJECT");
+    assert!(
+        !rej1["data"]["points"][0]["violations"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+
+    let (st, hl_after_rej1) = request(
+        &app,
+        Method::GET,
+        &format!(
+            "{BASE}/hard-locks?chain_id={}&only_active=true",
+            f.chains[0]
+        ),
+        Some(&viewer),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(
+        hl_after_rej1["data"]["active_count"], 0,
+        "Không được tự động Hard-Lock khi policy đang tắt"
+    );
+
+    // 9) TRUONG_KHOA bật lại chế độ Hard-Lock -> 200 OK
+    let (st, on_body) = request(
+        &app,
+        Method::PATCH,
+        &format!("{BASE}/hard-locks/policy"),
+        Some(&tk),
+        json!({
+            "enabled": true,
+            "reason": "Bat lai che do Hard-Lock sau hieu chuan"
+        }),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "re-enable policy: {on_body}");
+    assert_eq!(on_body["data"]["enabled"], true);
+
+    // 10) Sau khi bật lại: điểm REJECT mới tự động kích hoạt Hard-Lock trở lại
+    let t2 = Utc::now() - Duration::minutes(2);
+    let (st, rej2) = post_run(
+        &app,
+        &staff,
+        t2,
+        json!([{ "chain_id": f.chains[0], "value": 109.0 }]),
+    )
+    .await;
+    assert_eq!(
+        st,
+        StatusCode::CREATED,
+        "reject run after re-enable: {rej2}"
+    );
+    assert_eq!(rej2["data"]["status"], "REJECT");
+
+    let (st, hl_after_rej2) = request(
+        &app,
+        Method::GET,
+        &format!(
+            "{BASE}/hard-locks?chain_id={}&only_active=true",
+            f.chains[0]
+        ),
+        Some(&viewer),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(hl_after_rej2["data"]["active_count"], 1);
+    assert_eq!(
+        hl_after_rej2["data"]["locks"][0]["hard_lock_trigger"],
+        "REJECT"
+    );
+
+    // 11) Kiểm chứng Audit Hash Chain có ghi vết IQC_HARD_LOCK_POLICY_UPDATE và hợp lệ
+    let (st, audit_body) = request(
+        &app,
+        Method::GET,
+        "/api/v1/audit-logs?module_code=MOD-003&action=IQC_HARD_LOCK_POLICY_UPDATE",
+        Some(&admin),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "audit logs policy: {audit_body}");
+    assert!(
+        audit_body["data"]["items"].as_array().unwrap().len() >= 2,
+        "Phải ghi ít nhất 2 bản ghi Audit Hash Chain cho thao tác Tắt và Bật lại Hard-Lock"
+    );
 
     assert_audit_chain_valid(&app, &admin).await;
 }

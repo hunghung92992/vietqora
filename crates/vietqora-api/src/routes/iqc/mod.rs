@@ -96,6 +96,10 @@ pub fn router() -> Router<AppState> {
             get(schedule_lock::list_hard_locks),
         )
         .route(
+            "/api/v1/iqc/hard-locks/policy",
+            get(schedule_lock::get_hard_lock_policy).patch(schedule_lock::update_hard_lock_policy),
+        )
+        .route(
             "/api/v1/iqc/hard-locks/lock",
             post(schedule_lock::manual_lock),
         )

@@ -2604,6 +2604,19 @@ export interface HardLockActionResponse {
   event: HardLockEventDto;
 }
 
+export interface HardLockPolicyDto {
+  enabled: boolean;
+  reason: string | null;
+  updated_by: string | null;
+  updated_by_name: string | null;
+  updated_at: string | null;
+}
+
+export interface UpdateHardLockPolicyRequest {
+  enabled: boolean;
+  reason?: string;
+}
+
 // Tab 5 — Tách chiết mẫu nội kiểm (Aliquoting) & IQC Định tính (Vạch C/T)
 export type AliquotSourceType =
   | "EQA_SAMPLE"

@@ -55,6 +55,7 @@ import type {
   GenerateTubesRequest,
   GenerateTubesResponse,
   HardLockActionResponse,
+  HardLockPolicyDto,
   HardLocksResponse,
   HealthResponse,
   InventoryItemDto,
@@ -130,6 +131,7 @@ import type {
   UpdateCapaIncidentRequest,
   UpdateControlLimitRequest,
   UpdateEquipmentRequest,
+  UpdateHardLockPolicyRequest,
   UpdateInventoryItemRequest,
   UpdateInventoryLotRequest,
   UpdateIqcChainRequest,
@@ -1353,6 +1355,15 @@ export const apiClient = {
         events_limit: params.events_limit,
       })}`,
     ),
+
+  getIqcHardLockPolicy: () =>
+    apiRequest<HardLockPolicyDto>("/iqc/hard-locks/policy"),
+
+  updateIqcHardLockPolicy: (body: UpdateHardLockPolicyRequest) =>
+    apiRequest<HardLockPolicyDto>("/iqc/hard-locks/policy", {
+      method: "PATCH",
+      body,
+    }),
 
   manualLockIqcHardLock: (body: ManualHardLockRequest) =>
     apiRequest<HardLockActionResponse>("/iqc/hard-locks/lock", {
