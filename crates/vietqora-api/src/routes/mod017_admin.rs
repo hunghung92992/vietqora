@@ -194,11 +194,10 @@ type RawUserRow = (
 
 fn map_user_row(r: RawUserRow) -> Result<AdminUserDto, ApiError> {
     let role = RoleCode::from_code(&r.5).ok_or_else(ApiError::internal)?;
-    let permission_flags = r
-        .6
-        .iter()
-        .filter_map(|s| PermissionFlag::from_code(s))
-        .collect();
+    let permission_flags =
+        r.6.iter()
+            .filter_map(|s| PermissionFlag::from_code(s))
+            .collect();
     let scoped_permissions = serde_json::from_value(r.7).unwrap_or_default();
 
     Ok(AdminUserDto {
@@ -553,10 +552,7 @@ async fn update_user(
 
     validate_viewer_permission_constraints(new_role, &final_flags, &final_scoped)?;
 
-    let mut new_flags: Vec<String> = final_flags
-        .iter()
-        .map(|f| f.as_str().to_owned())
-        .collect();
+    let mut new_flags: Vec<String> = final_flags.iter().map(|f| f.as_str().to_owned()).collect();
     new_flags.sort_unstable();
     new_flags.dedup();
     let new_scoped = serde_json::to_value(&final_scoped)
@@ -785,7 +781,10 @@ async fn update_lab_settings(
 
     if let Some(v) = req.department_name {
         let clean = validate_human_name(&v, "Tên khoa", 0, 200)?;
-        settings_map.insert("department_name".to_owned(), serde_json::Value::String(clean));
+        settings_map.insert(
+            "department_name".to_owned(),
+            serde_json::Value::String(clean),
+        );
     }
     if let Some(v) = req.sop_footer {
         let clean = validate_human_name(&v, "Chân trang biểu mẫu SOP", 0, 300)?;
@@ -1085,7 +1084,10 @@ fn validate_logo_s3_key(tenant_id: Uuid, raw: &str) -> Result<(), ApiError> {
 }
 
 fn validate_quiet_hours(qh: &QuietHoursConfig) -> Result<(), ApiError> {
-    for val in [qh.start.as_deref(), qh.end.as_deref()].into_iter().flatten() {
+    for val in [qh.start.as_deref(), qh.end.as_deref()]
+        .into_iter()
+        .flatten()
+    {
         if !is_valid_hhmm(val) {
             return Err(ApiError::validation(
                 "Giờ yên tĩnh (`quiet_hours.start` / `end`) phải theo định dạng HH:MM (00:00–23:59).",

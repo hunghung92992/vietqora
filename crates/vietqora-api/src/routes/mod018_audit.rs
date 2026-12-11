@@ -102,7 +102,9 @@ async fn list_audit_logs(
 
     let page = query.page.unwrap_or(DEFAULT_PAGE);
     if page == 0 {
-        return Err(ApiError::validation("Số trang (`page`) phải lớn hơn hoặc bằng 1."));
+        return Err(ApiError::validation(
+            "Số trang (`page`) phải lớn hơn hoặc bằng 1.",
+        ));
     }
     let per_page = query.per_page.unwrap_or(DEFAULT_PER_PAGE);
     if per_page == 0 || per_page > MAX_PER_PAGE {

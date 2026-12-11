@@ -8,7 +8,9 @@ use uuid::Uuid;
 macro_rules! define_id {
     ($name:ident, $doc:literal) => {
         #[doc = $doc]
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+        #[derive(
+            Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
+        )]
         #[serde(transparent)]
         pub struct $name(pub Uuid);
 
@@ -52,13 +54,28 @@ macro_rules! define_id {
     };
 }
 
-define_id!(TenantId, "Mã định danh duy nhất của Phòng xét nghiệm (`tenants.id`).");
-define_id!(UserId, "Mã định danh người dùng (`public.users.id` = `auth.users.id`).");
+define_id!(
+    TenantId,
+    "Mã định danh duy nhất của Phòng xét nghiệm (`tenants.id`)."
+);
+define_id!(
+    UserId,
+    "Mã định danh người dùng (`public.users.id` = `auth.users.id`)."
+);
 define_id!(EquipmentId, "Mã định danh thiết bị (`equipment.id`).");
-define_id!(TestCatalogId, "Mã định danh xét nghiệm (`test_catalogs.id`).");
+define_id!(
+    TestCatalogId,
+    "Mã định danh xét nghiệm (`test_catalogs.id`)."
+);
 define_id!(QcLotId, "Mã định danh lô QC (`qc_lots.id`).");
-define_id!(EvidenceFileId, "Mã định danh tệp bằng chứng (`evidence_files.id`).");
-define_id!(SuperSessionId, "Mã phiên can thiệp Super Admin (`super_lab_sessions.id`).");
+define_id!(
+    EvidenceFileId,
+    "Mã định danh tệp bằng chứng (`evidence_files.id`)."
+);
+define_id!(
+    SuperSessionId,
+    "Mã phiên can thiệp Super Admin (`super_lab_sessions.id`)."
+);
 
 #[cfg(test)]
 mod tests {
@@ -69,9 +86,6 @@ mod tests {
         let raw = Uuid::nil();
         let tid = TenantId::from_uuid(raw);
         assert_eq!(tid.as_uuid(), raw);
-        assert_eq!(
-            serde_json::to_string(&tid).unwrap(),
-            format!("\"{raw}\"")
-        );
+        assert_eq!(serde_json::to_string(&tid).unwrap(), format!("\"{raw}\""));
     }
 }

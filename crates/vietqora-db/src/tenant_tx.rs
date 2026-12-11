@@ -131,7 +131,11 @@ pub async fn set_tenant(tx: &mut PgTx<'_>, ctx: &TenantContext) -> Result<(), Ap
     )
     .bind(ctx.tenant_id.to_string())
     .bind(ctx.user_id.to_string())
-    .bind(if ctx.actor_is_super() { "true" } else { "false" })
+    .bind(if ctx.actor_is_super() {
+        "true"
+    } else {
+        "false"
+    })
     .bind(if ctx.is_viewer() { "true" } else { "false" })
     .bind(flags_csv)
     .execute(&mut **tx)

@@ -43,10 +43,7 @@ pub fn require_iso2429_chapter_edit(ctx: &TenantContext, chapter: u8) -> Result<
 }
 
 /// Kiểm tra quyền mở Content Studio cho phân hệ Tri thức (`MOD-005`..`MOD-010`).
-pub fn require_knowledge_mod_edit(
-    ctx: &TenantContext,
-    module_code: &str,
-) -> Result<(), ApiError> {
+pub fn require_knowledge_mod_edit(ctx: &TenantContext, module_code: &str) -> Result<(), ApiError> {
     ctx.ensure_lab_active()?;
     if ctx.can_edit_knowledge_mod(module_code) {
         Ok(())

@@ -179,7 +179,9 @@ mod tests {
         let jti2 = Uuid::new_v4();
         let now = 1_700_000_000;
 
-        store.register_mfa_challenge(jti1, uid, now + 300, now).await;
+        store
+            .register_mfa_challenge(jti1, uid, now + 300, now)
+            .await;
         assert!(store.verify_challenge_active(jti1, uid, now).await.is_ok());
 
         // Tiêu thụ lần 1 -> thành công
@@ -198,7 +200,9 @@ mod tests {
         );
 
         // Đăng ký challenge mới jti2 nhưng replay cùng bước TOTP 50_000 -> bị chặn (RFC 6238 §5.2)
-        store.register_mfa_challenge(jti2, uid, now + 300, now).await;
+        store
+            .register_mfa_challenge(jti2, uid, now + 300, now)
+            .await;
         assert_eq!(
             store
                 .consume_challenge_and_totp_step(jti2, uid, 50_000, now)

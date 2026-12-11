@@ -205,9 +205,7 @@ impl GoTrueClient {
         if status.as_u16() == 409 || status.as_u16() == 422 {
             let body = res.text().await.unwrap_or_default();
             let lower = body.to_ascii_lowercase();
-            if lower.contains("already")
-                || lower.contains("exists")
-                || lower.contains("duplicate")
+            if lower.contains("already") || lower.contains("exists") || lower.contains("duplicate")
             {
                 return Err(GoTrueError::EmailAlreadyExists);
             }

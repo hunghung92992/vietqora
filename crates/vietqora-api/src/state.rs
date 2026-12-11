@@ -44,19 +44,28 @@ impl AppState {
             Some(raw) => TotpCrypto::from_raw_key(raw),
             None => TotpCrypto::dev_fallback(),
         };
-        let storage = config.storage.clone().and_then(|cfg| match StorageClient::new(cfg) {
-            Ok(client) => Some(client),
-            Err(err) => {
-                tracing::warn!(error = %err, "Không khởi tạo được StorageClient S3");
-                None
-            }
-        });
+        let storage = config
+            .storage
+            .clone()
+            .and_then(|cfg| match StorageClient::new(cfg) {
+                Ok(client) => Some(client),
+                Err(err) => {
+                    tracing::warn!(error = %err, "Không khởi tạo được StorageClient S3");
+                    None
+                }
+            });
         let cookie_secure = !config.app_env.eq_ignore_ascii_case("development")
             && !config.app_env.eq_ignore_ascii_case("test");
 
+        let jwks = JwksVerifier::new(jwks_url, Duration::from_secs(3600)).map_err(|e| {
+            sqlx::Error::Configuration(Box::new(std::io::Error::other(format!(
+                "JWKS verifier init: {e}"
+            ))))
+        })?;
+
         Ok(Self {
             db,
-            jwks: JwksVerifier::new(jwks_url, Duration::from_secs(3600)),
+            jwks,
             gotrue,
             totp,
             auth_security: AuthSecurityStore::new(),

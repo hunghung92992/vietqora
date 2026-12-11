@@ -230,9 +230,7 @@ pub fn validate_magic_bytes(mime_type: &str, head_bytes: &[u8]) -> Result<(), Ap
         "image/png" => head_bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]),
         "image/jpeg" => head_bytes.starts_with(&[0xFF, 0xD8, 0xFF]),
         "image/webp" => {
-            head_bytes.len() >= 12
-                && &head_bytes[0..4] == b"RIFF"
-                && &head_bytes[8..12] == b"WEBP"
+            head_bytes.len() >= 12 && &head_bytes[0..4] == b"RIFF" && &head_bytes[8..12] == b"WEBP"
         }
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         | "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" => {
@@ -378,13 +376,16 @@ mod tests {
         let owner = Uuid::new_v4();
         let file_id = Uuid::new_v4();
 
-        let key = build_tenant_s3_key(tenant, "MOD-012", owner, file_id, "bien ban 2429.pdf")
-            .unwrap();
+        let key =
+            build_tenant_s3_key(tenant, "MOD-012", owner, file_id, "bien ban 2429.pdf").unwrap();
         assert!(key.starts_with(&format!("{tenant}/MOD-012/{owner}/{file_id}_")));
         assert!(key.ends_with("bien_ban_2429.pdf"));
 
         let staging = build_staging_s3_key(tenant, file_id, "bien ban 2429.pdf").unwrap();
-        assert_eq!(staging, format!("{tenant}/_staging/{file_id}_bien_ban_2429.pdf"));
+        assert_eq!(
+            staging,
+            format!("{tenant}/_staging/{file_id}_bien_ban_2429.pdf")
+        );
 
         for bad in ["../etc/passwd", "a/b.pdf", "a\\b.pdf", ".hidden"] {
             assert!(build_tenant_s3_key(tenant, "MOD-012", owner, file_id, bad).is_err());
@@ -453,7 +454,9 @@ mod tests {
         let good_key = format!("{tenant_a}/MOD-012/{}/file.pdf", Uuid::new_v4());
         assert!(validate_tenant_s3_key(tenant_a, &good_key).is_ok());
         assert!(validate_tenant_s3_key(tenant_b, &good_key).is_err());
-        assert!(validate_tenant_s3_key(tenant_a, &format!("{tenant_a}/../{tenant_b}/a.pdf")).is_err());
+        assert!(
+            validate_tenant_s3_key(tenant_a, &format!("{tenant_a}/../{tenant_b}/a.pdf")).is_err()
+        );
         assert!(validate_tenant_s3_key(tenant_a, &format!("{tenant_a}//MOD-012/a.pdf")).is_err());
 
         assert_eq!(
@@ -482,7 +485,8 @@ mod tests {
         );
         assert!(validate_tenant_logo_s3_key(tenant_a, &format!("{tenant_a}/.png")).is_err());
         assert!(
-            validate_tenant_logo_s3_key(tenant_a, &format!("{tenant_a}/branding/evil.svg")).is_err()
+            validate_tenant_logo_s3_key(tenant_a, &format!("{tenant_a}/branding/evil.svg"))
+                .is_err()
         );
         assert!(
             validate_tenant_logo_s3_key(tenant_a, &format!("{tenant_a}/branding/doc.pdf")).is_err()

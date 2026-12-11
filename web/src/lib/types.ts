@@ -335,7 +335,7 @@ export interface UpdateLabSettingsRequest {
   hospital_name?: string;
   department_name?: string;
   sop_footer?: string;
-  logo_s3_key?: string | null;
+  logo_s3_key?: string | null | undefined; // undefined = keep current, null = clear, string = set
   auto_lock_minutes?: number;
   require_2fa?: boolean;
   quiet_hours?: QuietHoursConfig;

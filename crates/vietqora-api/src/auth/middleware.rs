@@ -108,10 +108,7 @@ async fn authenticate_and_authorize(
         .await
         .map_err(|_| ApiError::unauthorized())?;
 
-    let user_id: Uuid = claims
-        .sub
-        .parse()
-        .map_err(|_| ApiError::unauthorized())?;
+    let user_id: Uuid = claims.sub.parse().map_err(|_| ApiError::unauthorized())?;
 
     let super_session_header = match headers.get("x-super-session-id") {
         Some(v) => {

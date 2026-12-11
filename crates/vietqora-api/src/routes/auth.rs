@@ -44,8 +44,7 @@ use crate::state::AppState;
 
 const MFA_CHALLENGE_TTL_SECS: u64 = 300;
 const UNKNOWN_USER_TIMING_FLOOR_MS: u64 = 120;
-pub(crate) const SYSTEM_TENANT_ID: Uuid =
-    Uuid::from_u128(0x00000000_0000_4000_8000_000000000001);
+pub(crate) const SYSTEM_TENANT_ID: Uuid = Uuid::from_u128(0x00000000_0000_4000_8000_000000000001);
 
 /// Các route xác thực công khai (không đi qua `auth_middleware`).
 pub fn public_router() -> Router<AppState> {
@@ -392,7 +391,7 @@ async fn login(
             } else {
                 Some(user.tenant_id)
             };
-            return Err(handle_failed_credential_attempt(
+            let api_err = handle_failed_credential_attempt(
                 &state,
                 log_tid,
                 user.user_id,
@@ -401,7 +400,10 @@ async fn login(
                 ip_addr.as_deref(),
                 user_agent.as_deref(),
             )
-            .await?);
+            .await?;
+            // Cân bằng thời gian phản hồi tối thiểu nhằm giảm kênh phụ dò tài khoản tồn tại
+            equalize_failure_latency(started).await;
+            return Err(api_err);
         }
         Err(other) => return Err(other.to_api_error()),
     };
@@ -552,7 +554,10 @@ async fn setup_2fa(
         ));
     }
 
-    state.auth_security.revoke_user_challenges(ctx.user_id).await;
+    state
+        .auth_security
+        .revoke_user_challenges(ctx.user_id)
+        .await;
 
     let ip_addr = extract_client_ip(&headers);
     record_auth_audit(
@@ -600,6 +605,7 @@ async fn verify_2fa(
 
         let user_lock = state.auth_security.user_lock(payload.user_id).await;
         let _lock_guard = user_lock.lock().await;
+        let started = Instant::now();
 
         state
             .auth_security
@@ -669,7 +675,7 @@ async fn verify_2fa(
             } else {
                 Some(user.tenant_id)
             };
-            return Err(handle_failed_credential_attempt(
+            let api_err = handle_failed_credential_attempt(
                 &state,
                 log_tid,
                 user.user_id,
@@ -678,7 +684,9 @@ async fn verify_2fa(
                 ip_addr.as_deref(),
                 user_agent.as_deref(),
             )
-            .await?);
+            .await?;
+            equalize_failure_latency(started).await;
+            return Err(api_err);
         };
 
         // Tiêu thụ nguyên tử `jti` (single-use) + ghi bước TOTP chống replay (RFC 6238 §5.2)
@@ -766,10 +774,7 @@ async fn verify_2fa(
         .verify(token, now_unix)
         .await
         .map_err(|_| ApiError::unauthorized())?;
-    let user_id: Uuid = claims
-        .sub
-        .parse()
-        .map_err(|_| ApiError::unauthorized())?;
+    let user_id: Uuid = claims.sub.parse().map_err(|_| ApiError::unauthorized())?;
 
     let loaded = pre_auth::load_auth_context(&state.db, user_id, None).await?;
     if loaded.ctx.role != RoleCode::SuperAdmin && !loaded.ctx.lab_status.allows_business_access() {
@@ -944,25 +949,30 @@ async fn unlock_session(
         return Err(ApiError::account_locked(retry_after));
     }
 
-    let session = match state
-        .gotrue
-        .sign_in_with_password(&meta.email, &req.password)
-        .await
-    {
-        Ok(s) => s,
-        Err(GoTrueError::InvalidCredentials) => {
-            return Err(handle_failed_credential_attempt(
-                &state,
-                log_tenant_id,
-                ctx.user_id,
-                &meta.email,
-                "LOGIN_FAIL",
-                ip_addr.as_deref(),
-                user_agent.as_deref(),
-            )
-            .await?);
+    let session = {
+        let started = Instant::now();
+        match state
+            .gotrue
+            .sign_in_with_password(&meta.email, &req.password)
+            .await
+        {
+            Ok(s) => s,
+            Err(GoTrueError::InvalidCredentials) => {
+                let api_err = handle_failed_credential_attempt(
+                    &state,
+                    log_tenant_id,
+                    ctx.user_id,
+                    &meta.email,
+                    "LOGIN_FAIL",
+                    ip_addr.as_deref(),
+                    user_agent.as_deref(),
+                )
+                .await?;
+                equalize_failure_latency(started).await;
+                return Err(api_err);
+            }
+            Err(other) => return Err(other.to_api_error()),
         }
-        Err(other) => return Err(other.to_api_error()),
     };
 
     if session.user_id != ctx.user_id {
@@ -1129,7 +1139,12 @@ async fn get_lab_status(
     headers: HeaderMap,
     Query(query): Query<LabStatusQuery>,
 ) -> Result<Response, ApiError> {
-    if let Some(code) = query.code.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    if let Some(code) = query
+        .code
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         let summary = pre_auth::lookup_public_lab_status_by_code(&state.db, code)
             .await?
             .ok_or_else(|| ApiError::not_found("Không tìm thấy phòng xét nghiệm với mã này."))?;
@@ -1142,10 +1157,7 @@ async fn get_lab_status(
             .verify(token, unix_now())
             .await
             .map_err(|_| ApiError::unauthorized())?;
-        let user_id: Uuid = claims
-            .sub
-            .parse()
-            .map_err(|_| ApiError::unauthorized())?;
+        let user_id: Uuid = claims.sub.parse().map_err(|_| ApiError::unauthorized())?;
         let loaded = pre_auth::load_auth_context(&state.db, user_id, None).await?;
         let summary = pre_auth::lookup_lab_status_by_id(&state.db, loaded.ctx.tenant_id)
             .await?
@@ -1452,7 +1464,11 @@ pub(crate) fn validate_human_name(
 
 pub(crate) fn normalize_and_validate_email(raw: &str) -> Result<String, ApiError> {
     let email = raw.trim().to_ascii_lowercase();
-    if email.len() > 255 || email.bytes().any(|b| b.is_ascii_whitespace() || b.is_ascii_control()) {
+    if email.len() > 255
+        || email
+            .bytes()
+            .any(|b| b.is_ascii_whitespace() || b.is_ascii_control())
+    {
         return Err(ApiError::validation("Email không hợp lệ."));
     }
     let Some((local, domain)) = email.split_once('@') else {
@@ -1474,9 +1490,9 @@ pub(crate) fn normalize_employee_code(raw: &str) -> Result<String, ApiError> {
     let code = raw.trim().to_ascii_uppercase();
     if code.len() < 2
         || code.len() > 64
-        || !code
-            .bytes()
-            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_' | b'.'))
+        || !code.bytes().all(|b| {
+            b.is_ascii_uppercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_' | b'.')
+        })
     {
         return Err(ApiError::validation(
             "Mã nhân viên phải dài 2–64 ký tự, chỉ gồm chữ, số, `.`, `-`, `_` (không chứa `@` hoặc khoảng trắng).",

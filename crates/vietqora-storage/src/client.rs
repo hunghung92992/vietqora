@@ -163,13 +163,7 @@ impl StorageClient {
             .headers()
             .get(reqwest::header::CONTENT_TYPE)
             .and_then(|v| v.to_str().ok())
-            .map(|s| {
-                s.split(';')
-                    .next()
-                    .unwrap_or(s)
-                    .trim()
-                    .to_ascii_lowercase()
-            });
+            .map(|s| s.split(';').next().unwrap_or(s).trim().to_ascii_lowercase());
 
         Ok(ObjectHead::Present {
             content_length,

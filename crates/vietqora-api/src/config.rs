@@ -107,8 +107,8 @@ impl Config {
         let supabase_jwks_url = var("SUPABASE_JWKS_URL");
         let totp_enc_key = var("TOTP_ENC_KEY");
 
-        let is_dev_or_test = app_env.eq_ignore_ascii_case("development")
-            || app_env.eq_ignore_ascii_case("test");
+        let is_dev_or_test =
+            app_env.eq_ignore_ascii_case("development") || app_env.eq_ignore_ascii_case("test");
         if !is_dev_or_test {
             let key = totp_enc_key
                 .as_deref()
@@ -116,7 +116,8 @@ impl Config {
             if key.len() < 32 {
                 return Err(ConfigError::Invalid {
                     name: "TOTP_ENC_KEY",
-                    reason: "phải dài tối thiểu 32 ký tự (khuyến nghị 64 ký tự hex 256-bit)".to_owned(),
+                    reason: "phải dài tối thiểu 32 ký tự (khuyến nghị 64 ký tự hex 256-bit)"
+                        .to_owned(),
                 });
             }
         }

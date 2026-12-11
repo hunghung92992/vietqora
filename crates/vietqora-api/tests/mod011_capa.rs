@@ -114,7 +114,11 @@ async fn test_capa_full_lifecycle_rbac_evidence_reopen_and_audit() {
         })),
     )
     .await;
-    assert_eq!(st, StatusCode::CREATED, "KTV tạo phiếu sự cố lỗi: {created}");
+    assert_eq!(
+        st,
+        StatusCode::CREATED,
+        "KTV tạo phiếu sự cố lỗi: {created}"
+    );
     let ticket_id = created["data"]["id"].as_str().unwrap().to_owned();
     let ticket_code = created["data"]["ticket_code"].as_str().unwrap().to_owned();
     assert!(
@@ -160,7 +164,11 @@ async fn test_capa_full_lifecycle_rbac_evidence_reopen_and_audit() {
         })),
     )
     .await;
-    assert_eq!(st, StatusCode::CONFLICT, "nhảy cóc phải trả 409: {jump_body}");
+    assert_eq!(
+        st,
+        StatusCode::CONFLICT,
+        "nhảy cóc phải trả 409: {jump_body}"
+    );
 
     // 4. QA chuyển NEW -> ANALYZING
     let (st, body) = send_req(
@@ -260,7 +268,11 @@ async fn test_capa_full_lifecycle_rbac_evidence_reopen_and_audit() {
         Some(json!({ "completed": true })),
     )
     .await;
-    assert_eq!(st, StatusCode::OK, "KTV hoàn thành action được giao lỗi: {done_res}");
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "KTV hoàn thành action được giao lỗi: {done_res}"
+    );
     assert!(done_res["data"]["completed_at"].is_string());
 
     // 10. Đính kèm minh chứng 2 bước SHA-256 cho MOD-011
@@ -305,7 +317,10 @@ async fn test_capa_full_lifecycle_rbac_evidence_reopen_and_audit() {
     .await;
     assert_eq!(st, StatusCode::OK, "presign MOD-011 lỗi: {presign_ok}");
     let file_id = presign_ok["data"]["file_id"].as_str().unwrap().to_owned();
-    let upload_url = presign_ok["data"]["upload_url"].as_str().unwrap().to_owned();
+    let upload_url = presign_ok["data"]["upload_url"]
+        .as_str()
+        .unwrap()
+        .to_owned();
 
     let put_res = reqwest::Client::new()
         .put(&upload_url)
@@ -314,7 +329,11 @@ async fn test_capa_full_lifecycle_rbac_evidence_reopen_and_audit() {
         .send()
         .await
         .expect("PUT lên S3 staging phải thành công");
-    assert!(put_res.status().is_success(), "PUT S3 lỗi: {}", put_res.status());
+    assert!(
+        put_res.status().is_success(),
+        "PUT S3 lỗi: {}",
+        put_res.status()
+    );
 
     let (st, commit_ok) = send_req(
         &app,
@@ -368,10 +387,7 @@ async fn test_capa_full_lifecycle_rbac_evidence_reopen_and_audit() {
     assert_eq!(closed["data"]["status"], "CLOSED");
     assert_eq!(closed["data"]["effectiveness_status"], "EFFECTIVE");
     assert!(closed["data"]["closed_at"].is_string());
-    assert_eq!(
-        closed["data"]["integrity_hash"].as_str().unwrap().len(),
-        64
-    );
+    assert_eq!(closed["data"]["integrity_hash"].as_str().unwrap().len(), 64);
     assert_eq!(closed["data"]["evidence_files"][0]["is_locked"], true);
 
     // 12. Phiếu đã đóng bị khóa bất biến (PATCH, thêm action, presign mới đều trả 409 RECORD_LOCKED)
@@ -454,7 +470,10 @@ async fn test_capa_full_lifecycle_rbac_evidence_reopen_and_audit() {
     )
     .await;
     assert_eq!(st, StatusCode::OK, "verify-chain lỗi: {chain}");
-    assert_eq!(chain["data"]["valid"], true, "audit chain không hợp lệ: {chain}");
+    assert_eq!(
+        chain["data"]["valid"], true,
+        "audit chain không hợp lệ: {chain}"
+    );
 }
 
 #[tokio::test]
@@ -562,9 +581,23 @@ async fn test_capa_zero_pii_isolation_and_viewer_lock() {
     assert_eq!(st, StatusCode::NOT_FOUND);
 
     // 5. Khóa VIEWER 2 lớp: đọc được summary/list/detail (200), mọi thao tác ghi trả 403
-    let (st, _) = send_req(&app, Method::GET, "/api/v1/capa/summary", Some(&vwr_a), None).await;
+    let (st, _) = send_req(
+        &app,
+        Method::GET,
+        "/api/v1/capa/summary",
+        Some(&vwr_a),
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::OK);
-    let (st, _) = send_req(&app, Method::GET, "/api/v1/capa/incidents", Some(&vwr_a), None).await;
+    let (st, _) = send_req(
+        &app,
+        Method::GET,
+        "/api/v1/capa/incidents",
+        Some(&vwr_a),
+        None,
+    )
+    .await;
     assert_eq!(st, StatusCode::OK);
     let (st, _) = send_req(
         &app,
@@ -599,7 +632,11 @@ async fn test_capa_zero_pii_isolation_and_viewer_lock() {
         ),
     ] {
         let (st, _) = send_req(&app, method, &uri, Some(&vwr_a), Some(payload)).await;
-        assert_eq!(st, StatusCode::FORBIDDEN, "VIEWER phải bị chặn 403 tại {uri}");
+        assert_eq!(
+            st,
+            StatusCode::FORBIDDEN,
+            "VIEWER phải bị chặn 403 tại {uri}"
+        );
     }
 
     // 6. Ghim các lỗ hổng bảo mật từ BugHunter (CRIT-01, HIGH-01, HIGH-02, HIGH-03, HIGH-04)
@@ -695,7 +732,11 @@ async fn test_capa_zero_pii_isolation_and_viewer_lock() {
         })),
     )
     .await;
-    assert_eq!(st, StatusCode::FORBIDDEN, "HIGH-03: KTV không được tải tệp vào khe PART_B_RCA");
+    assert_eq!(
+        st,
+        StatusCode::FORBIDDEN,
+        "HIGH-03: KTV không được tải tệp vào khe PART_B_RCA"
+    );
 
     // 6e. HIGH-04: Giả mạo reopen_history/approved_by trong PATCH bị loại bỏ & đóng phiếu EFFECTIVE với action chưa hoàn thành bị chặn 422
     let (st, patched) = send_req(

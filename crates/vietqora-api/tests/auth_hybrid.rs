@@ -22,7 +22,8 @@ fn test_env() -> (Router, AppState) {
     // Nạp `.env` từ thư mục gốc workspace nếu đang chạy trong crate con
     let _ = dotenvy::from_filename("../../.env");
     let _ = dotenvy::dotenv();
-    let cfg = Config::from_env().expect("cấu hình .env cục bộ phải đầy đủ DATABASE_URL & SUPABASE_*");
+    let cfg =
+        Config::from_env().expect("cấu hình .env cục bộ phải đầy đủ DATABASE_URL & SUPABASE_*");
     let state = AppState::from_config(&cfg).expect("khởi tạo AppState");
     let app = build_router(state.clone(), &cfg.cors_allowed_origins);
     (app, state)
@@ -229,7 +230,11 @@ async fn dual_login_email_and_employee_code_and_duplicate_code_requires_tenant_c
         })),
     )
     .await;
-    assert_eq!(st_a, StatusCode::OK, "login kèm tenant_code LAB-A lỗi: {body_a}");
+    assert_eq!(
+        st_a,
+        StatusCode::OK,
+        "login kèm tenant_code LAB-A lỗi: {body_a}"
+    );
     assert_eq!(body_a["data"]["tenant"]["id"], LAB_A_ID);
 
     // Truyền tenant_code = LAB-B -> đăng nhập đúng tài khoản Lab B
@@ -245,7 +250,11 @@ async fn dual_login_email_and_employee_code_and_duplicate_code_requires_tenant_c
         })),
     )
     .await;
-    assert_eq!(st_b, StatusCode::OK, "login kèm tenant_code LAB-B lỗi: {body_b}");
+    assert_eq!(
+        st_b,
+        StatusCode::OK,
+        "login kèm tenant_code LAB-B lỗi: {body_b}"
+    );
     assert_eq!(body_b["data"]["tenant"]["id"], LAB_B_ID);
 
     deactivate_temp_user(&state.db, uid_a).await;
@@ -292,10 +301,17 @@ async fn lockout_5_attempts_1m_and_11_attempts_30m_across_email_and_emp_code() {
         Some(json!({ "identifier": email, "password": "WrongPassword#5" })),
     )
     .await;
-    assert_eq!(st_5, StatusCode::TOO_MANY_REQUESTS, "lần 5 phải bị 429: {body_5}");
+    assert_eq!(
+        st_5,
+        StatusCode::TOO_MANY_REQUESTS,
+        "lần 5 phải bị 429: {body_5}"
+    );
     assert_eq!(body_5["code"], "ACCOUNT_LOCKED");
     let retry_1m = body_5["errors"]["retry_after_seconds"].as_u64().unwrap();
-    assert!((1..=65).contains(&retry_1m), "khóa 1 phút bất thường: {retry_1m}");
+    assert!(
+        (1..=65).contains(&retry_1m),
+        "khóa 1 phút bất thường: {retry_1m}"
+    );
 
     // Đang trong thời gian khóa 1p: dù nhập đúng mật khẩu qua Mã NV vẫn bị chặn 429
     let (st_blocked, _, body_blocked) = json_req(
@@ -310,11 +326,13 @@ async fn lockout_5_attempts_1m_and_11_attempts_30m_across_email_and_emp_code() {
     assert_eq!(body_blocked["code"], "ACCOUNT_LOCKED");
 
     // Giả lập hết 1 phút khóa (giữ nguyên failed_login_attempts = 5)
-    sqlx::query("UPDATE public.users SET locked_until = now() - interval '2 seconds' WHERE id = $1")
-        .bind(uid)
-        .execute(&state.db)
-        .await
-        .unwrap();
+    sqlx::query(
+        "UPDATE public.users SET locked_until = now() - interval '2 seconds' WHERE id = $1",
+    )
+    .bind(uid)
+    .execute(&state.db)
+    .await
+    .unwrap();
 
     // Lần 6..10: sai tiếp xen kẽ Mã NV <-> Email -> trả 401
     for attempt in 6..=10 {
@@ -331,7 +349,11 @@ async fn lockout_5_attempts_1m_and_11_attempts_30m_across_email_and_emp_code() {
             Some(json!({ "identifier": ident, "password": "WrongPassword#N" })),
         )
         .await;
-        assert_eq!(st, StatusCode::UNAUTHORIZED, "lần {attempt} phải là 401: {body}");
+        assert_eq!(
+            st,
+            StatusCode::UNAUTHORIZED,
+            "lần {attempt} phải là 401: {body}"
+        );
         assert_eq!(body["code"], "INVALID_CREDENTIALS");
     }
 
@@ -344,7 +366,11 @@ async fn lockout_5_attempts_1m_and_11_attempts_30m_across_email_and_emp_code() {
         Some(json!({ "identifier": emp_code, "password": "WrongPassword#11" })),
     )
     .await;
-    assert_eq!(st_11, StatusCode::TOO_MANY_REQUESTS, "lần 11 phải bị 429: {body_11}");
+    assert_eq!(
+        st_11,
+        StatusCode::TOO_MANY_REQUESTS,
+        "lần 11 phải bị 429: {body_11}"
+    );
     assert_eq!(body_11["code"], "ACCOUNT_LOCKED");
     let retry_30m = body_11["errors"]["retry_after_seconds"].as_u64().unwrap();
     assert!(
@@ -353,22 +379,23 @@ async fn lockout_5_attempts_1m_and_11_attempts_30m_across_email_and_emp_code() {
     );
 
     // Xác nhận nhật ký `auth_sessions_log` đã ghi đủ LOCKOUT_1M và LOCKOUT_30M
-    let events: Vec<(String,)> = sqlx::query_as(
-        "SELECT event_type FROM public.auth_sessions_log WHERE user_id = $1",
-    )
-    .bind(uid)
-    .fetch_all(&state.db)
-    .await
-    .unwrap();
+    let events: Vec<(String,)> =
+        sqlx::query_as("SELECT event_type FROM public.auth_sessions_log WHERE user_id = $1")
+            .bind(uid)
+            .fetch_all(&state.db)
+            .await
+            .unwrap();
     assert!(events.iter().any(|(e,)| e == "LOCKOUT_1M"));
     assert!(events.iter().any(|(e,)| e == "LOCKOUT_30M"));
 
     // Giả lập hết 30 phút -> đăng nhập đúng -> thành công và reset bộ đếm về 0
-    sqlx::query("UPDATE public.users SET locked_until = now() - interval '2 seconds' WHERE id = $1")
-        .bind(uid)
-        .execute(&state.db)
-        .await
-        .unwrap();
+    sqlx::query(
+        "UPDATE public.users SET locked_until = now() - interval '2 seconds' WHERE id = $1",
+    )
+    .bind(uid)
+    .execute(&state.db)
+    .await
+    .unwrap();
 
     let (st_ok, _, body_ok) = json_req(
         &app,
@@ -378,14 +405,20 @@ async fn lockout_5_attempts_1m_and_11_attempts_30m_across_email_and_emp_code() {
         Some(json!({ "identifier": email, "password": password })),
     )
     .await;
-    assert_eq!(st_ok, StatusCode::OK, "login sau khi hết khóa phải thành công: {body_ok}");
+    assert_eq!(
+        st_ok,
+        StatusCode::OK,
+        "login sau khi hết khóa phải thành công: {body_ok}"
+    );
 
     let (attempts_after, locked_after): (i32, Option<chrono::DateTime<chrono::Utc>>) =
-        sqlx::query_as("SELECT failed_login_attempts, locked_until FROM public.users WHERE id = $1")
-            .bind(uid)
-            .fetch_one(&state.db)
-            .await
-            .unwrap();
+        sqlx::query_as(
+            "SELECT failed_login_attempts, locked_until FROM public.users WHERE id = $1",
+        )
+        .bind(uid)
+        .fetch_one(&state.db)
+        .await
+        .unwrap();
     assert_eq!(attempts_after, 0);
     assert!(locked_after.is_none());
 
@@ -538,8 +571,7 @@ async fn inactive_labs_and_viewer_mutations_return_403() {
 
     // 4c. VIEWER đăng nhập bình thường, đọc được `/api/v1/me` nhưng mọi lệnh ghi bị chặn 403
     let viewer_tok = login_token(&app, "viewer.a@vietqora.local", SEED_PASSWORD).await;
-    let (st_v_me, _, _) =
-        json_req(&app, Method::GET, "/api/v1/me", Some(&viewer_tok), None).await;
+    let (st_v_me, _, _) = json_req(&app, Method::GET, "/api/v1/me", Some(&viewer_tok), None).await;
     assert_eq!(st_v_me, StatusCode::OK);
 
     let (st_v_post, _, body_v_post) = json_req(
@@ -641,14 +673,19 @@ async fn totp_2fa_setup_verify_and_mfa_required_login_flow() {
     let (app, state) = test_env();
     let admin_a_tok = login_token(&app, "admin.a@vietqora.local", SEED_PASSWORD).await;
     let emp_code = format!("MFA-{}", rand_tag());
-    let (uid, email, password) =
-        create_temp_lab_user(&app, &admin_a_tok, "QA", &emp_code).await;
+    let (uid, email, password) = create_temp_lab_user(&app, &admin_a_tok, "QA", &emp_code).await;
 
     let tok = login_token(&app, &email, &password).await;
 
     // 1. Setup 2FA
-    let (st_setup, _, body_setup) =
-        json_req(&app, Method::POST, "/api/v1/auth/2fa/setup", Some(&tok), None).await;
+    let (st_setup, _, body_setup) = json_req(
+        &app,
+        Method::POST,
+        "/api/v1/auth/2fa/setup",
+        Some(&tok),
+        None,
+    )
+    .await;
     assert_eq!(st_setup, StatusCode::OK, "2fa setup lỗi: {body_setup}");
     let secret_b32 = body_setup["data"]["secret_base32"]
         .as_str()
@@ -659,13 +696,12 @@ async fn totp_2fa_setup_verify_and_mfa_required_login_flow() {
     assert_eq!(body_setup["data"]["totp_enabled"], false);
 
     // Kiểm chứng DB không lưu plaintext secret (phải là ciphertext AES-256-GCM `v1:...`)
-    let (secret_enc_db, totp_enabled_db): (Option<String>, bool) = sqlx::query_as(
-        "SELECT totp_secret_enc, totp_enabled FROM public.users WHERE id = $1",
-    )
-    .bind(uid)
-    .fetch_one(&state.db)
-    .await
-    .unwrap();
+    let (secret_enc_db, totp_enabled_db): (Option<String>, bool) =
+        sqlx::query_as("SELECT totp_secret_enc, totp_enabled FROM public.users WHERE id = $1")
+            .bind(uid)
+            .fetch_one(&state.db)
+            .await
+            .unwrap();
     let secret_enc = secret_enc_db.expect("totp_secret_enc phải được lưu");
     assert!(secret_enc.starts_with("v1:"));
     assert!(!secret_enc.contains(&secret_b32));
@@ -773,7 +809,11 @@ async fn totp_2fa_setup_verify_and_mfa_required_login_flow() {
         None,
     )
     .await;
-    assert_eq!(st_resetup, StatusCode::CONFLICT, "2fa/setup lại phải trả 409: {body_resetup}");
+    assert_eq!(
+        st_resetup,
+        StatusCode::CONFLICT,
+        "2fa/setup lại phải trả 409: {body_resetup}"
+    );
 
     // Token sau MFA gọi `/api/v1/me` thành công
     let (st_me, _, body_me) =
@@ -797,8 +837,7 @@ async fn unlock_shares_brute_force_lockout_and_concurrent_failures_preserve_lock
         create_temp_lab_user(&app, &admin_a_tok, "LAB_STAFF", &emp_code).await;
 
     let tok = login_token(&app, &email, &password).await;
-    let (st_lock, _, _) =
-        json_req(&app, Method::POST, "/api/v1/auth/lock", Some(&tok), None).await;
+    let (st_lock, _, _) = json_req(&app, Method::POST, "/api/v1/auth/lock", Some(&tok), None).await;
     assert_eq!(st_lock, StatusCode::OK);
 
     // Gửi 4 lần sai mật khẩu vào `/auth/unlock` -> 401

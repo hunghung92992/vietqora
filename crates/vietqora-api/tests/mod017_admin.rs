@@ -174,7 +174,11 @@ async fn super_admin_approves_new_lab_and_switches_lab_context_safely() {
         })),
     )
     .await;
-    assert_eq!(st_approve, StatusCode::OK, "PATCH duyệt Lab lỗi: {body_approve}");
+    assert_eq!(
+        st_approve,
+        StatusCode::OK,
+        "PATCH duyệt Lab lỗi: {body_approve}"
+    );
     assert_eq!(body_approve["data"]["status"], "ACTIVE");
     assert_eq!(body_approve["data"]["plan_code"], "PRO_1Y");
     assert_eq!(body_approve["data"]["storage_quota_gb"], 200);
@@ -203,10 +207,15 @@ async fn super_admin_approves_new_lab_and_switches_lab_context_safely() {
         })),
     )
     .await;
-    assert_eq!(st_direct, StatusCode::CREATED, "POST /super/labs lỗi: {body_direct}");
+    assert_eq!(
+        st_direct,
+        StatusCode::CREATED,
+        "POST /super/labs lỗi: {body_direct}"
+    );
     assert_eq!(body_direct["data"]["lab"]["status"], "ACTIVE");
     assert_eq!(body_direct["data"]["lab"]["plan_code"], "PRO_2Y");
-    let direct_lab_id = Uuid::parse_str(body_direct["data"]["lab"]["id"].as_str().unwrap()).unwrap();
+    let direct_lab_id =
+        Uuid::parse_str(body_direct["data"]["lab"]["id"].as_str().unwrap()).unwrap();
     let _direct_owner_tok = login_token(&app, &direct_email, &direct_pwd).await;
 
     // Chủ Lab mới giờ đăng nhập thành công
@@ -253,7 +262,11 @@ async fn super_admin_approves_new_lab_and_switches_lab_context_safely() {
         None,
     )
     .await;
-    assert_eq!(st_users, StatusCode::OK, "super xem user Lab A lỗi: {body_users}");
+    assert_eq!(
+        st_users,
+        StatusCode::OK,
+        "super xem user Lab A lỗi: {body_users}"
+    );
     let users = body_users["data"]["users"].as_array().unwrap();
     assert!(users.iter().any(|u| u["email"] == "admin.a@vietqora.local"));
     assert!(
@@ -415,7 +428,11 @@ async fn lab_admin_manages_users_two_layer_rbac_and_isolated_from_other_labs() {
         })),
     )
     .await;
-    assert_eq!(st_create, StatusCode::CREATED, "tạo QA user lỗi: {body_create}");
+    assert_eq!(
+        st_create,
+        StatusCode::CREATED,
+        "tạo QA user lỗi: {body_create}"
+    );
     let new_uid = Uuid::parse_str(body_create["data"]["id"].as_str().unwrap()).unwrap();
 
     // Không được nâng quyền user này lên SUPER_ADMIN qua PATCH
@@ -448,15 +465,23 @@ async fn lab_admin_manages_users_two_layer_rbac_and_isolated_from_other_labs() {
         })),
     )
     .await;
-    assert_eq!(st_upd, StatusCode::OK, "cập nhật phân quyền lỗi: {body_upd}");
+    assert_eq!(
+        st_upd,
+        StatusCode::OK,
+        "cập nhật phân quyền lỗi: {body_upd}"
+    );
     assert_eq!(body_upd["data"]["role"], "TRUONG_KHOA");
 
     // Đăng nhập bằng tài khoản mới qua Mã NV và xác minh đầy đủ cờ quyền trên `/api/v1/me`
     let new_tok = login_token(&app, &new_emp, &new_pwd).await;
-    let (st_me, body_me) = send_req(&app, Method::GET, "/api/v1/me", Some(&new_tok), None, None).await;
+    let (st_me, body_me) =
+        send_req(&app, Method::GET, "/api/v1/me", Some(&new_tok), None, None).await;
     assert_eq!(st_me, StatusCode::OK);
     assert_eq!(body_me["data"]["role"], "TRUONG_KHOA");
-    assert_eq!(body_me["data"]["scoped_permissions"]["documents_editor"], true);
+    assert_eq!(
+        body_me["data"]["scoped_permissions"]["documents_editor"],
+        true
+    );
     let flags = body_me["data"]["permission_flags"].as_array().unwrap();
     assert!(flags.iter().any(|f| f == "REOPEN_LOCKED_PERIOD"));
     assert!(flags.iter().any(|f| f == "APPROVE_VALIDATION_DOSSIER"));
@@ -538,7 +563,11 @@ async fn lab_admin_reads_and_updates_lab_settings() {
         })),
     )
     .await;
-    assert_eq!(st_patch, StatusCode::OK, "update lab-settings lỗi: {body_patch}");
+    assert_eq!(
+        st_patch,
+        StatusCode::OK,
+        "update lab-settings lỗi: {body_patch}"
+    );
     assert_eq!(
         body_patch["data"]["settings_json"]["sop_footer"],
         "XN.QTQL.016-BM.01 — Ban hanh 02"
@@ -768,7 +797,11 @@ async fn lab_admin_reads_and_updates_lab_settings() {
         Some(json!({ "file_id": logo_file_id, "s3_key": logo_s3_key, "sha256": png_sha })),
     )
     .await;
-    assert_eq!(st_commit, StatusCode::CREATED, "commit logo lỗi: {body_commit}");
+    assert_eq!(
+        st_commit,
+        StatusCode::CREATED,
+        "commit logo lỗi: {body_commit}"
+    );
 
     // PATCH với organization_name + logo_s3_key đã COMMITTED -> 200 OK & sinh logo_url Presigned GET
     let (st_ok_logo, body_ok_logo) = send_req(
@@ -789,7 +822,10 @@ async fn lab_admin_reads_and_updates_lab_settings() {
         "Bệnh viện Đa khoa Thử nghiệm"
     );
     assert_eq!(body_ok_logo["data"]["logo_s3_key"], logo_s3_key);
-    assert_eq!(body_ok_logo["data"]["settings_json"]["logo_s3_key"], logo_s3_key);
+    assert_eq!(
+        body_ok_logo["data"]["settings_json"]["logo_s3_key"],
+        logo_s3_key
+    );
     let settings_logo_url = body_ok_logo["data"]["logo_url"]
         .as_str()
         .expect("lab-settings phải trả về logo_url Presigned GET");

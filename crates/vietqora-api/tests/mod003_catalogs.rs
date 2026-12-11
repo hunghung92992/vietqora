@@ -335,7 +335,11 @@ async fn qc_lots_inventory_link_clsi_c24_immutability_westgard_and_clone() {
         Some(json!({ "level": "L1", "department": "BIOCHEMISTRY" })),
     )
     .await;
-    assert_eq!(st_push, StatusCode::CREATED, "push-to-qc-lot lỗi: {push_body}");
+    assert_eq!(
+        st_push,
+        StatusCode::CREATED,
+        "push-to-qc-lot lỗi: {push_body}"
+    );
     let qc_lot_id = push_body["data"]["qc_lot_id"].as_str().unwrap().to_owned();
 
     // Xác minh GET /catalogs/qc-lots?from_inventory=true hiển thị [Từ Kho] & KHÔNG rò rỉ unit_price
@@ -390,7 +394,11 @@ async fn qc_lots_inventory_link_clsi_c24_immutability_westgard_and_clone() {
         })),
     )
     .await;
-    assert_eq!(st_lim, StatusCode::CREATED, "tạo mốc CLSI C24 lỗi: {lim_body}");
+    assert_eq!(
+        st_lim,
+        StatusCode::CREATED,
+        "tạo mốc CLSI C24 lỗi: {lim_body}"
+    );
     let limit_id = lim_body["data"]["id"].as_str().unwrap().to_owned();
     assert_eq!(lim_body["data"]["is_locked_by_runs"], false);
     assert!((lim_body["data"]["upper_2sd"].as_f64().unwrap() - 5.50).abs() < 1e-6);
@@ -486,7 +494,11 @@ async fn qc_lots_inventory_link_clsi_c24_immutability_westgard_and_clone() {
         })),
     )
     .await;
-    assert_eq!(st_overlap, StatusCode::CONFLICT, "mốc trùng ngày IQC: {overlap_body}");
+    assert_eq!(
+        st_overlap,
+        StatusCode::CONFLICT,
+        "mốc trùng ngày IQC: {overlap_body}"
+    );
 
     // Tạo phiên bản mốc hiệu lực mới thay thế mốc cũ
     let (st_lim2, lim2_body) = send_req(
@@ -538,7 +550,10 @@ async fn qc_lots_inventory_link_clsi_c24_immutability_westgard_and_clone() {
     )
     .await;
     assert_eq!(st_wg, StatusCode::OK, "lưu westgard lỗi: {wg_body}");
-    assert_eq!(wg_body["data"]["enabled_rules"].as_array().unwrap().len(), 7);
+    assert_eq!(
+        wg_body["data"]["enabled_rules"].as_array().unwrap().len(),
+        7
+    );
     assert_eq!(wg_body["data"]["auto_sigma_mode"], true);
 
     // 2.6 Clone Lô QC sang Lô mới kèm chạy thử EP26-A có điểm ngoại lai >3SD

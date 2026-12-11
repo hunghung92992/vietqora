@@ -120,7 +120,7 @@ export function InventoryTab({
   const queryClient = useQueryClient();
   const [warehousePanel, setWarehousePanel] = React.useState<WarehousePanel | null>(null);
   const isShiftOpsKtv = isLabStaff && !canApprove;
-  const canSeeProcurement = isViewer || canApprove;
+  const canSeeProcurement = canApprove;
   const visibleSubTabs = isShiftOpsKtv ? KTV_SUB_TABS
     : canSeeProcurement ? [...SUB_TABS, PROCUREMENT_SUB_TAB] : SUB_TABS;
   const subTabRefs = React.useRef<Partial<Record<InventorySubTab, HTMLButtonElement | null>>>({});
@@ -344,24 +344,29 @@ export function InventoryTab({
         itemsQuery.error ||
         lotsQuery.error ||
         ledgerQuery.error ||
-        stockCardQuery.error) && (
-        <Alert variant="destructive">
-          <AlertCircle className="size-4" aria-hidden="true" />
-          <AlertDescription>
-            {(() => {
-              const err =
-                summaryQuery.error ||
-                itemsQuery.error ||
-                lotsQuery.error ||
-                ledgerQuery.error ||
-                stockCardQuery.error;
-              return err instanceof ApiError
-                ? err.detail
-                : "Không thể tải dữ liệu kho FEFO.";
-            })()}
-          </AlertDescription>
-        </Alert>
-      )}
+        stockCardQuery.error) && (() => {
+          const errors = [
+            summaryQuery.error,
+            itemsQuery.error,
+            lotsQuery.error,
+            ledgerQuery.error,
+            stockCardQuery.error,
+          ].filter(Boolean);
+          return (
+            <Alert variant="destructive">
+              <AlertCircle className="size-4" aria-hidden="true" />
+              <AlertDescription>
+                <ul className="list-disc pl-4 space-y-1">
+                  {errors.map((e, i) => (
+                    <li key={i}>
+                      {e instanceof ApiError ? e.detail : "Không thể tải dữ liệu kho FEFO."}
+                    </li>
+                  ))}
+                </ul>
+              </AlertDescription>
+            </Alert>
+          );
+        })()}
 
       <div
         className="flex w-full min-w-0 items-center gap-1 overflow-x-auto rounded-lg border border-border bg-card p-1"

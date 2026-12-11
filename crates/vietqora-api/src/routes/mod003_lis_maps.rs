@@ -467,9 +467,7 @@ async fn create_lis_map(
 
     let lis_test_code = clean_text("Mã xét nghiệm từ máy (LIS)", &req.lis_test_code, 80)?;
     let qc_sample_pattern = match req.qc_sample_pattern.as_deref() {
-        Some(v) if !v.trim().is_empty() => {
-            Some(clean_text("Mẫu nhận diện QC", v, 120)?)
-        }
+        Some(v) if !v.trim().is_empty() => Some(clean_text("Mẫu nhận diện QC", v, 120)?),
         _ => None,
     };
     validate_conversion_factor(req.conversion_factor)?;
@@ -571,13 +569,13 @@ async fn update_lis_map(
     }
 
     let next_pattern = match req.qc_sample_pattern {
-        Some(Some(v)) if !v.trim().is_empty() => {
-            Some(clean_text("Mẫu nhận diện QC", &v, 120)?)
-        }
+        Some(Some(v)) if !v.trim().is_empty() => Some(clean_text("Mẫu nhận diện QC", &v, 120)?),
         Some(_) => None,
         None => before_dto.qc_sample_pattern.clone(),
     };
-    let next_factor = req.conversion_factor.unwrap_or(before_dto.conversion_factor);
+    let next_factor = req
+        .conversion_factor
+        .unwrap_or(before_dto.conversion_factor);
     validate_conversion_factor(next_factor)?;
     let next_active = req.is_active.unwrap_or(before_dto.is_active);
 
@@ -654,7 +652,9 @@ async fn delete_lis_map(
         ApiError::database_unavailable()
     })?;
     if locked_id.is_none() {
-        return Err(ApiError::not_found("Không tìm thấy cấu hình ánh xạ LIS để xóa."));
+        return Err(ApiError::not_found(
+            "Không tìm thấy cấu hình ánh xạ LIS để xóa.",
+        ));
     }
 
     let existing = fetch_lis_map_by_id(&mut tx, tenant_id, id)
@@ -662,14 +662,17 @@ async fn delete_lis_map(
         .ok_or_else(|| ApiError::not_found("Không tìm thấy cấu hình ánh xạ LIS để xóa."))?;
     let before_dto = existing.into_dto();
 
-    let del_res = sqlx::query("DELETE FROM public.lis_device_test_maps WHERE id = $1 AND tenant_id = $2")
-        .bind(id)
-        .bind(tenant_id)
-        .execute(tx.tx_mut().as_mut())
-        .await
-        .map_err(map_catalog_write_err)?;
+    let del_res =
+        sqlx::query("DELETE FROM public.lis_device_test_maps WHERE id = $1 AND tenant_id = $2")
+            .bind(id)
+            .bind(tenant_id)
+            .execute(tx.tx_mut().as_mut())
+            .await
+            .map_err(map_catalog_write_err)?;
     if del_res.rows_affected() == 0 {
-        return Err(ApiError::not_found("Không tìm thấy cấu hình ánh xạ LIS để xóa."));
+        return Err(ApiError::not_found(
+            "Không tìm thấy cấu hình ánh xạ LIS để xóa.",
+        ));
     }
 
     append_audit_log(
@@ -1122,11 +1125,11 @@ async fn ensure_equipment_and_test_exist(
     let eq_exists: Option<Uuid> = sqlx::query_scalar(
         "SELECT id FROM public.equipment WHERE id = $1 AND tenant_id = $2 AND NOT is_deleted",
     )
-            .bind(equipment_id)
-            .bind(tenant_id)
-            .fetch_optional(tx.tx_mut().as_mut())
-            .await
-            .map_err(|_| ApiError::database_unavailable())?;
+    .bind(equipment_id)
+    .bind(tenant_id)
+    .fetch_optional(tx.tx_mut().as_mut())
+    .await
+    .map_err(|_| ApiError::database_unavailable())?;
     if eq_exists.is_none() {
         return Err(ApiError::not_found(
             "Không tìm thấy thiết bị trong phòng xét nghiệm.",
@@ -1186,7 +1189,9 @@ fn wildcard_matches(pattern: &str, text: &str) -> bool {
     if parts.is_empty() {
         return true;
     }
-    parts.into_iter().any(|sub| wildcard_matches_single(sub, text))
+    parts
+        .into_iter()
+        .any(|sub| wildcard_matches_single(sub, text))
 }
 
 fn wildcard_matches_single(pattern: &str, text: &str) -> bool {

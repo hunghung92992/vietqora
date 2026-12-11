@@ -418,7 +418,10 @@ fn validate_slot_code(raw: Option<&str>) -> Result<Option<String>, ApiError> {
 }
 
 pub(crate) fn module_is_enabled_for_tenant(enabled_modules: &[String], owner_module: &str) -> bool {
-    if enabled_modules.iter().any(|m| m.eq_ignore_ascii_case(owner_module)) {
+    if enabled_modules
+        .iter()
+        .any(|m| m.eq_ignore_ascii_case(owner_module))
+    {
         return true;
     }
     match owner_module {
@@ -793,7 +796,9 @@ async fn finalize_commit_tx(
     match current_status.as_ref().map(|(s,)| s.as_str()) {
         None => {
             return Err((
-                ApiError::not_found("Không tìm thấy phiên tải tệp bằng chứng trong phòng xét nghiệm."),
+                ApiError::not_found(
+                    "Không tìm thấy phiên tải tệp bằng chứng trong phòng xét nghiệm.",
+                ),
                 false,
                 false,
             ));
@@ -946,7 +951,12 @@ async fn commit_upload(
     if let Some(ref supplied_key) = req.s3_key {
         validate_tenant_s3_key(ctx.tenant_id, supplied_key.trim())?;
     }
-    let supplied_sha256 = match req.sha256.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+    let supplied_sha256 = match req
+        .sha256
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
         Some(raw) => Some(validate_sha256_hex(raw)?),
         None => None,
     };
@@ -1085,14 +1095,7 @@ async fn commit_upload(
 
     // 5. Giao dịch ngắn thuần SQL: khóa `evidence_files FOR UPDATE` -> kiểm thực thể cha & quota -> chốt COMMITTED
     let ip_addr = extract_client_ip(&headers);
-    let finalize_res = finalize_commit_tx(
-        &state,
-        &ctx,
-        &pending,
-        &verified_sha256,
-        ip_addr,
-    )
-    .await;
+    let finalize_res = finalize_commit_tx(&state, &ctx, &pending, &verified_sha256, ip_addr).await;
 
     // Luôn dọn bản chụp `_verifying/` dù thành công hay thất bại
     let _ = storage.delete_object(&verifying_key).await;

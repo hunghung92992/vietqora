@@ -50,12 +50,8 @@ const ALLOWED_LOG_TYPES: [&str; 6] = [
 
 const ALLOWED_DECON_REASONS: [&str; 4] = ["CALIBRATION", "MAINTENANCE", "REPAIR", "LIQUIDATION"];
 
-const ALLOWED_DECON_POST_STATUSES: [&str; 4] = [
-    "NORMAL",
-    "SENT_CALIBRATION",
-    "SENT_REPAIR",
-    "LIQUIDATION",
-];
+const ALLOWED_DECON_POST_STATUSES: [&str; 4] =
+    ["NORMAL", "SENT_CALIBRATION", "SENT_REPAIR", "LIQUIDATION"];
 
 const ALLOWED_CAL_RESULTS: [&str; 3] = ["PASS", "FAIL", "PASS_WITH_CORRECTION"];
 
@@ -79,7 +75,10 @@ const CALIBRATION_WARN_DAYS: i64 = 30;
 
 pub fn router() -> Router<AppState> {
     Router::new()
-        .route("/api/v1/equipment", get(list_equipment).post(create_equipment))
+        .route(
+            "/api/v1/equipment",
+            get(list_equipment).post(create_equipment),
+        )
         .route("/api/v1/equipment/logs", get(list_lab_equipment_logs))
         .route("/api/v1/equipment/{id}", patch(update_equipment))
         .route(
@@ -211,9 +210,7 @@ fn validate_lis_driver_profile(
     let serialized = serde_json::to_string(&val)
         .map_err(|_| ApiError::validation("Cấu hình driver LIS không hợp lệ."))?;
     if serialized.len() > 32 * 1024 {
-        return Err(ApiError::validation(
-            "Cấu hình driver LIS tối đa 32 KB.",
-        ));
+        return Err(ApiError::validation("Cấu hình driver LIS tối đa 32 KB."));
     }
     ensure_zero_pii_json(&val)?;
     Ok(Some(val))
@@ -628,8 +625,8 @@ fn compute_calibration_status(
 
 fn map_equipment_row(r: RawEquipmentRow, today: NaiveDate) -> EquipmentDto {
     let status = parse_device_status(&r.status).unwrap_or(DeviceStatus::Active);
-    let connection_config =
-        serde_json::from_value::<ConnectionType>(r.connection_config).unwrap_or(ConnectionType::None);
+    let connection_config = serde_json::from_value::<ConnectionType>(r.connection_config)
+        .unwrap_or(ConnectionType::None);
     let calibration_status = compute_calibration_status(status, r.next_calibration_date, today);
 
     EquipmentDto {
@@ -1060,8 +1057,9 @@ async fn update_equipment(
     .ok_or_else(|| ApiError::not_found("Không tìm thấy thiết bị trong phòng xét nghiệm."))?;
 
     let existing_status = parse_device_status(&existing.status).unwrap_or(DeviceStatus::Active);
-    let existing_conn = serde_json::from_value::<ConnectionType>(existing.connection_config.clone())
-        .unwrap_or(ConnectionType::None);
+    let existing_conn =
+        serde_json::from_value::<ConnectionType>(existing.connection_config.clone())
+            .unwrap_or(ConnectionType::None);
 
     let before_snapshot = serde_json::json!({
         "equipment_id": existing.id,
@@ -1589,7 +1587,9 @@ async fn list_lab_equipment_logs(
         let eq_status_raw: String = row.try_get("equipment_status").unwrap_or_default();
         let cost_raw: Option<f64> = row.try_get("cost_amount").unwrap_or(None);
         items.push(EquipmentLogWithDeviceDto {
-            id: row.try_get("id").map_err(|_| ApiError::database_unavailable())?,
+            id: row
+                .try_get("id")
+                .map_err(|_| ApiError::database_unavailable())?,
             tenant_id: row
                 .try_get("tenant_id")
                 .map_err(|_| ApiError::database_unavailable())?,
@@ -1865,7 +1865,10 @@ async fn create_maintenance_log(
             DeviceStatus::Maintenance
         } else if req.completed_at.is_some()
             && matches!(log_type.as_str(), "REPAIR" | "MAINTENANCE" | "CALIBRATION")
-            && matches!(current_status, DeviceStatus::Broken | DeviceStatus::Maintenance)
+            && matches!(
+                current_status,
+                DeviceStatus::Broken | DeviceStatus::Maintenance
+            )
         {
             DeviceStatus::Active
         } else {
@@ -2091,7 +2094,9 @@ async fn upsert_equipment_usage_log(
     let notes = match req.notes.as_deref().map(str::trim) {
         Some(s) if !s.is_empty() => {
             if s.chars().count() > 2000 {
-                return Err(ApiError::validation("Ghi chú phiếu sử dụng tối đa 2000 ký tự."));
+                return Err(ApiError::validation(
+                    "Ghi chú phiếu sử dụng tối đa 2000 ký tự.",
+                ));
             }
             ensure_zero_pii_text(s)?;
             Some(s.to_owned())
@@ -2119,7 +2124,9 @@ async fn upsert_equipment_usage_log(
     let serialized = serde_json::to_string(&details_json)
         .map_err(|_| ApiError::validation("Dữ liệu phiếu sử dụng BM.03 không hợp lệ."))?;
     if serialized.len() > 32 * 1024 {
-        return Err(ApiError::validation("Dữ liệu phiếu sử dụng BM.03 tối đa 32 KB."));
+        return Err(ApiError::validation(
+            "Dữ liệu phiếu sử dụng BM.03 tối đa 32 KB.",
+        ));
     }
 
     let mut tx = TenantTx::begin(&state.db, &ctx).await?;
@@ -2146,17 +2153,17 @@ async fn upsert_equipment_usage_log(
         ));
     };
 
-    let actor_name: Option<String> = sqlx::query_scalar(
-        "SELECT full_name FROM public.users WHERE id = $1 AND tenant_id = $2",
-    )
-    .bind(ctx.user_id)
-    .bind(tenant_id)
-    .fetch_optional(tx.tx_mut().as_mut())
-    .await
-    .unwrap_or(None);
+    let actor_name: Option<String> =
+        sqlx::query_scalar("SELECT full_name FROM public.users WHERE id = $1 AND tenant_id = $2")
+            .bind(ctx.user_id)
+            .bind(tenant_id)
+            .fetch_optional(tx.tx_mut().as_mut())
+            .await
+            .unwrap_or(None);
 
-    let previous: Option<(Uuid, serde_json::Value, Option<String>, DateTime<Utc>)> = sqlx::query_as(
-        r#"
+    let previous: Option<(Uuid, serde_json::Value, Option<String>, DateTime<Utc>)> =
+        sqlx::query_as(
+            r#"
         SELECT id, details_json, notes, updated_at
         FROM public.equipment_maintenance_logs
         WHERE tenant_id = $1
@@ -2164,16 +2171,18 @@ async fn upsert_equipment_usage_log(
           AND log_type = 'USAGE_LOG'
           AND details_json->>'month' = $3
         "#,
-    )
-    .bind(tenant_id)
-    .bind(equipment_id)
-    .bind(&month)
-    .fetch_optional(tx.tx_mut().as_mut())
-    .await
-    .map_err(|_| ApiError::database_unavailable())?;
+        )
+        .bind(tenant_id)
+        .bind(equipment_id)
+        .bind(&month)
+        .fetch_optional(tx.tx_mut().as_mut())
+        .await
+        .map_err(|_| ApiError::database_unavailable())?;
 
     if previous.as_ref().map(|row| row.3) != req.expected_updated_at {
-        return Err(ApiError::conflict("Phiếu BM.03 đã thay đổi. Hãy tải lại phiếu trước khi lưu."));
+        return Err(ApiError::conflict(
+            "Phiếu BM.03 đã thay đổi. Hãy tải lại phiếu trước khi lưu.",
+        ));
     }
     let notes = notes.or_else(|| previous.as_ref().and_then(|row| row.2.clone()));
 
@@ -2257,9 +2266,9 @@ fn normalize_equipment_code(raw: &str) -> Result<String, ApiError> {
     let code = raw.trim().to_ascii_uppercase();
     if code.len() < 2
         || code.len() > 64
-        || !code
-            .bytes()
-            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_' | b'.'))
+        || !code.bytes().all(|b| {
+            b.is_ascii_uppercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_' | b'.')
+        })
     {
         return Err(ApiError::validation(
             "Mã thiết bị phải dài 2–64 ký tự, chỉ gồm chữ in hoa, số, `.`, `-`, `_`.",
@@ -2285,7 +2294,9 @@ fn normalize_department(raw: Option<&str>) -> Result<String, ApiError> {
     };
     let clean = val.to_ascii_uppercase();
     if clean.len() > 64 || clean.chars().any(|c| c.is_control()) {
-        return Err(ApiError::validation("Mã bộ phận không hợp lệ (tối đa 64 ký tự)."));
+        return Err(ApiError::validation(
+            "Mã bộ phận không hợp lệ (tối đa 64 ký tự).",
+        ));
     }
     Ok(clean)
 }
@@ -2429,9 +2440,9 @@ fn validate_log_details(
 
     match log_type {
         "DECONTAMINATION" => {
-            let map = val
-                .as_object_mut()
-                .ok_or_else(|| ApiError::validation("Chi tiết phiếu khử nhiễm BM.11 phải là JSON."))?;
+            let map = val.as_object_mut().ok_or_else(|| {
+                ApiError::validation("Chi tiết phiếu khử nhiễm BM.11 phải là JSON.")
+            })?;
             let reason = map
                 .get("decon_reason")
                 .and_then(|v| v.as_str())
@@ -2471,9 +2482,9 @@ fn validate_log_details(
             );
         }
         "DECOMMISSION" => {
-            let map = val
-                .as_object_mut()
-                .ok_or_else(|| ApiError::validation("Chi tiết phiếu thanh lý BM.10 phải là JSON."))?;
+            let map = val.as_object_mut().ok_or_else(|| {
+                ApiError::validation("Chi tiết phiếu thanh lý BM.10 phải là JSON.")
+            })?;
             let damage = map
                 .get("damage_status")
                 .and_then(|v| v.as_str())
@@ -2485,7 +2496,10 @@ fn validate_log_details(
                     "Vui lòng mô tả tình trạng hư hỏng (`damage_status`, từ 2 đến 2000 ký tự) cho Phiếu đề nghị thanh lý BM.10.",
                 ));
             }
-            map.insert("damage_status".to_owned(), serde_json::Value::String(damage));
+            map.insert(
+                "damage_status".to_owned(),
+                serde_json::Value::String(damage),
+            );
 
             if let Some(dec_val) = map.get("director_decision").and_then(|v| v.as_str()) {
                 let dec = dec_val.trim().to_ascii_uppercase();
@@ -2501,7 +2515,9 @@ fn validate_log_details(
             }
             if let Some(targets_val) = map.get("director_transfer_targets") {
                 let arr = targets_val.as_array().ok_or_else(|| {
-                    ApiError::validation("Danh sách chuyển xử lý (`director_transfer_targets`) phải là mảng.")
+                    ApiError::validation(
+                        "Danh sách chuyển xử lý (`director_transfer_targets`) phải là mảng.",
+                    )
                 })?;
                 let mut normalized = Vec::with_capacity(arr.len());
                 for item in arr {
@@ -2533,7 +2549,9 @@ fn validate_log_details(
                     "reviewed_at",
                 ] {
                     if map.get(field).is_some_and(|value| !value.is_string()) {
-                        return Err(ApiError::validation("Thông tin phiếu hiệu chuẩn phải là văn bản."));
+                        return Err(ApiError::validation(
+                            "Thông tin phiếu hiệu chuẩn phải là văn bản.",
+                        ));
                     }
                 }
                 if let Some(res_raw) = map.get("overall_result").and_then(|v| v.as_str()) {
@@ -2543,14 +2561,13 @@ fn validate_log_details(
                             "Kết quả xem xét hiệu chuẩn (`overall_result`) chỉ hỗ trợ: PASS, FAIL, PASS_WITH_CORRECTION.",
                         ));
                     }
-                    map.insert(
-                        "overall_result".to_owned(),
-                        serde_json::Value::String(res),
-                    );
+                    map.insert("overall_result".to_owned(), serde_json::Value::String(res));
                 }
                 if let Some(pts) = map.get("points") {
                     let arr = pts.as_array().ok_or_else(|| {
-                        ApiError::validation("Danh sách điểm đo hiệu chuẩn (`points`) phải là mảng.")
+                        ApiError::validation(
+                            "Danh sách điểm đo hiệu chuẩn (`points`) phải là mảng.",
+                        )
                     })?;
                     if arr.len() > 50 {
                         return Err(ApiError::validation(
@@ -2563,11 +2580,15 @@ fn validate_log_details(
                         })?;
                         for field in ["standard_value", "indicated_value", "error_value", "note"] {
                             if point.get(field).is_some_and(|value| !value.is_string()) {
-                                return Err(ApiError::validation("Giá trị và ghi chú điểm đo phải là văn bản."));
+                                return Err(ApiError::validation(
+                                    "Giá trị và ghi chú điểm đo phải là văn bản.",
+                                ));
                             }
                         }
                         if point.get("passed").is_some_and(|value| !value.is_boolean()) {
-                            return Err(ApiError::validation("Kết quả điểm đo phải là giá trị đúng hoặc sai."));
+                            return Err(ApiError::validation(
+                                "Kết quả điểm đo phải là giá trị đúng hoặc sai.",
+                            ));
                         }
                     }
                 }
@@ -2627,7 +2648,9 @@ fn validate_usage_daily(
     ensure_zero_pii_json(&val)?;
     for (k, v) in obj {
         let day: u32 = k.parse().map_err(|_| {
-            ApiError::validation(format!("Ngày theo dõi `{k}` không hợp lệ (phải là số 1..{max_days})."))
+            ApiError::validation(format!(
+                "Ngày theo dõi `{k}` không hợp lệ (phải là số 1..{max_days})."
+            ))
         })?;
         if day < 1 || day > max_days {
             return Err(ApiError::validation(format!(
@@ -2635,7 +2658,9 @@ fn validate_usage_daily(
             )));
         }
         if !v.is_object() {
-            return Err(ApiError::validation("Mỗi ngày trong `daily` phải là đối tượng JSON."));
+            return Err(ApiError::validation(
+                "Mỗi ngày trong `daily` phải là đối tượng JSON.",
+            ));
         }
     }
     Ok(val)
@@ -2654,10 +2679,14 @@ fn validate_usage_weekly(val: serde_json::Value) -> Result<serde_json::Value, Ap
             ApiError::validation(format!("Tuần theo dõi `{k}` không hợp lệ (phải là 1..5)."))
         })?;
         if !(1..=5).contains(&week) {
-            return Err(ApiError::validation("Tuần theo dõi chỉ hỗ trợ từ Tuần 1 đến Tuần 5."));
+            return Err(ApiError::validation(
+                "Tuần theo dõi chỉ hỗ trợ từ Tuần 1 đến Tuần 5.",
+            ));
         }
         if !v.is_object() {
-            return Err(ApiError::validation("Mỗi tuần trong `weekly` phải là đối tượng JSON."));
+            return Err(ApiError::validation(
+                "Mỗi tuần trong `weekly` phải là đối tượng JSON.",
+            ));
         }
     }
     Ok(val)
@@ -2685,9 +2714,7 @@ fn is_valid_rfc1123_hostname(host: &str) -> bool {
             && label.len() <= 63
             && !label.starts_with('-')
             && !label.ends_with('-')
-            && label
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '-')
+            && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
     })
 }
 
@@ -2744,7 +2771,9 @@ fn validate_and_normalize_connection_config(
                 ));
             }
             if port == 0 {
-                return Err(ApiError::validation("Cổng TCP (`port`) phải từ 1 đến 65535."));
+                return Err(ApiError::validation(
+                    "Cổng TCP (`port`) phải từ 1 đến 65535.",
+                ));
             }
             if protocol == "NONE" {
                 return Err(ApiError::validation(
@@ -2869,7 +2898,9 @@ fn map_equipment_write_err(err: sqlx::Error) -> ApiError {
             return ApiError::forbidden();
         }
         if db_err.code().as_deref() == Some("23514") {
-            return ApiError::validation("Dữ liệu thiết bị không hợp lệ theo ràng buộc cơ sở dữ liệu.");
+            return ApiError::validation(
+                "Dữ liệu thiết bị không hợp lệ theo ràng buộc cơ sở dữ liệu.",
+            );
         }
     }
     tracing::error!(error = %err, "mod014_equipment: lỗi ghi CSDL");

@@ -789,8 +789,7 @@ async fn switch_lab(
 
     let reason = validate_human_name(&req.reason, "Lý do chuyển Lab", 3, 500)?;
 
-    let source_ip = extract_client_ip(&headers)
-        .filter(|s| s.parse::<std::net::IpAddr>().is_ok());
+    let source_ip = extract_client_ip(&headers).filter(|s| s.parse::<std::net::IpAddr>().is_ok());
 
     let tx_ctx = super_audit_tx_ctx(&ctx);
     let mut tx = TenantTx::begin(&state.db, &tx_ctx).await?;

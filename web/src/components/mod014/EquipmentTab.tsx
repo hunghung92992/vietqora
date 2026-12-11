@@ -85,7 +85,7 @@ export function EquipmentTab({
   // Theo CLAUDE.md Mục 2.5: ẩn tab quản trị Thanh lý với LAB_STAFF không có quyền duyệt,
   // để các tab còn lại tự co giãn dàn đều 100% chiều ngang.
   const canDecommission = !isViewer && ["LAB_ADMIN", "QA", "SUPER_ADMIN"].includes(me?.user.role ?? "");
-  const showDecommissionTab = canDecommission || isViewer;
+  const showDecommissionTab = canDecommission;
 
   const visibleSubTabs = React.useMemo<
     { id: EquipmentSubTab; label: string; icon: React.ComponentType<{ className?: string }> }[]

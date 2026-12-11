@@ -15,10 +15,7 @@ use crate::error::ApiError;
 /// Khớp với `CHECK` constraint DB: `raw_payload !~ '(\rP\||^P\||PID\|)'`
 /// và chặn bổ sung dòng bắt đầu bằng `\nP|`.
 pub fn assert_no_patient_segments(raw: &str) -> Result<(), ApiError> {
-    if raw.starts_with("P|")
-        || raw.contains("\rP|")
-        || raw.contains("\nP|")
-        || raw.contains("PID|")
+    if raw.starts_with("P|") || raw.contains("\rP|") || raw.contains("\nP|") || raw.contains("PID|")
     {
         return Err(ApiError::pii_rejected(
             "Từ chối dữ liệu chứa phân đoạn định danh bệnh nhân (ASTM P| hoặc HL7 PID|).",
@@ -128,7 +125,9 @@ mod tests {
     #[test]
     fn rejects_cccd_and_explicit_pii_markers() {
         assert_eq!(
-            ZeroPiiString::try_new("Mau BN 079095012345").unwrap_err().code,
+            ZeroPiiString::try_new("Mau BN 079095012345")
+                .unwrap_err()
+                .code,
             ErrorCode::PiiRejected
         );
         assert_eq!(

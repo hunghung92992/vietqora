@@ -121,7 +121,10 @@ fn redact_value(v: &serde_json::Value) -> serde_json::Value {
             let mut out = serde_json::Map::with_capacity(map.len());
             for (k, val) in map {
                 if is_sensitive_key(k) {
-                    out.insert(k.clone(), serde_json::Value::String("<redacted>".to_owned()));
+                    out.insert(
+                        k.clone(),
+                        serde_json::Value::String("<redacted>".to_owned()),
+                    );
                 } else {
                     out.insert(k.clone(), redact_value(val));
                 }
@@ -240,9 +243,7 @@ impl ChainVerifier {
                 valid: false,
                 checked_count: self.checked_count,
                 broken_at_id: Some(id),
-                reason: Some(
-                    "prev_hash không khớp current_hash của bản ghi liền trước".to_owned(),
-                ),
+                reason: Some("prev_hash không khớp current_hash của bản ghi liền trước".to_owned()),
             });
         }
 
@@ -335,7 +336,8 @@ pub async fn append_audit_log(
 
     let normalized_ts = normalize_audit_timestamp(entry.created_at);
     // Vừa ẩn trường nhạy cảm, vừa chuẩn hóa `-0.0` -> `0.0` trước khi băm và ghi `jsonb`
-    let safe_before = redact_sensitive_json(entry.before_json.as_ref()).map(|v| sort_json_value(&v));
+    let safe_before =
+        redact_sensitive_json(entry.before_json.as_ref()).map(|v| sort_json_value(&v));
     let safe_after = redact_sensitive_json(entry.after_json.as_ref()).map(|v| sort_json_value(&v));
     let valid_ip = entry
         .ip_addr
@@ -640,13 +642,9 @@ mod tests {
     #[test]
     fn normalizes_timestamp_to_postgres_microsecond_precision() {
         let actor = Uuid::new_v4();
-        let with_nanos = Utc
-            .with_ymd_and_hms(2026, 12, 2, 10, 0, 0)
-            .unwrap()
+        let with_nanos = Utc.with_ymd_and_hms(2026, 12, 2, 10, 0, 0).unwrap()
             + chrono::Duration::nanoseconds(123_456_789);
-        let pg_micros = Utc
-            .with_ymd_and_hms(2026, 12, 2, 10, 0, 0)
-            .unwrap()
+        let pg_micros = Utc.with_ymd_and_hms(2026, 12, 2, 10, 0, 0).unwrap()
             + chrono::Duration::microseconds(123_456);
 
         assert_eq!(normalize_audit_timestamp(with_nanos), pg_micros);

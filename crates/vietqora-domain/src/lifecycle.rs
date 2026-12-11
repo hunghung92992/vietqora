@@ -194,7 +194,10 @@ impl LockableRecord<UnlockedRecord> {
     }
 
     /// Chốt khóa hồ sơ với mã băm `SHA-256` (64 ký tự hex hợp lệ).
-    pub fn lock(self, sha256_hex: impl Into<String>) -> Result<LockableRecord<LockedRecord>, ApiError> {
+    pub fn lock(
+        self,
+        sha256_hex: impl Into<String>,
+    ) -> Result<LockableRecord<LockedRecord>, ApiError> {
         let hash = sha256_hex.into();
         if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Err(ApiError::validation(

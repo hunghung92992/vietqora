@@ -145,7 +145,11 @@ pub fn sign_presigned_get_attachment_url(
             .chars()
             .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
             .collect();
-        let final_name = if safe.is_empty() { "evidence".to_owned() } else { safe };
+        let final_name = if safe.is_empty() {
+            "evidence".to_owned()
+        } else {
+            safe
+        };
         format!("attachment; filename=\"{final_name}\"")
     });
     sign_presigned_url_inner(
@@ -274,8 +278,7 @@ pub fn sign_copy_object_request(
     let date_stamp = now.format("%Y%m%d").to_string();
     let credential_scope = format!("{date_stamp}/{}/s3/aws4_request", cfg.region);
 
-    let signed_headers =
-        "content-type;host;x-amz-content-sha256;x-amz-copy-source;x-amz-date;x-amz-metadata-directive";
+    let signed_headers = "content-type;host;x-amz-content-sha256;x-amz-copy-source;x-amz-date;x-amz-metadata-directive";
     let canonical_headers = format!(
         "content-type:{ct}\nhost:{canonical_host}\nx-amz-content-sha256:{EMPTY_PAYLOAD_SHA256}\nx-amz-copy-source:{copy_source}\nx-amz-date:{amz_date}\nx-amz-metadata-directive:REPLACE\n"
     );
@@ -338,7 +341,9 @@ fn parse_endpoint_parts(endpoint: &str) -> Result<(&str, &str, String, &str), Ap
         None => (rest, ""),
     };
     if host.trim().is_empty() {
-        return Err(ApiError::validation("S3_ENDPOINT thiếu tên máy chủ (host)."));
+        return Err(ApiError::validation(
+            "S3_ENDPOINT thiếu tên máy chủ (host).",
+        ));
     }
 
     // Chuẩn hóa chữ thường và bỏ cổng mặc định (:443 với https, :80 với http) để khớp header `Host` của HTTP client.

@@ -34,6 +34,8 @@ pub enum JwtError {
     Expired,
     #[error("claim bắt buộc thiếu: {0}")]
     MissingClaim(&'static str),
+    #[error("lỗi khác: {0}")]
+    Other(String),
 }
 
 impl JwtError {
@@ -145,7 +147,9 @@ pub fn verify_with_jwks(token: &str, jwks: &Jwks, now: u64) -> Result<VerifiedCl
     if let Some(aud) = payload.get("aud") {
         let valid_aud = match aud {
             serde_json::Value::String(s) => s == "authenticated",
-            serde_json::Value::Array(arr) => arr.iter().any(|v| v.as_str() == Some("authenticated")),
+            serde_json::Value::Array(arr) => {
+                arr.iter().any(|v| v.as_str() == Some("authenticated"))
+            }
             _ => false,
         };
         if !valid_aud {
@@ -230,13 +234,14 @@ struct Cached {
 }
 
 impl JwksVerifier {
-    pub fn new(jwks_url: String, refresh_interval: Duration) -> Self {
-        Self {
+    pub fn new(jwks_url: String, refresh_interval: Duration) -> Result<Self, JwtError> {
+        let http = reqwest::Client::builder()
+            .timeout(Duration::from_secs(5))
+            .build()
+            .map_err(|e| JwtError::Other(format!("reqwest client build: {e}")))?;
+        Ok(Self {
             jwks_url,
-            http: reqwest::Client::builder()
-                .timeout(Duration::from_secs(5))
-                .build()
-                .expect("reqwest client build"),
+            http,
             inner: Arc::new(RwLock::new(Cached {
                 keys: HashMap::new(),
                 fetched_at: None,
@@ -245,7 +250,7 @@ impl JwksVerifier {
             refresh_lock: Arc::new(tokio::sync::Mutex::new(())),
             refresh_interval,
             refetch_cooldown: Duration::from_secs(30),
-        }
+        })
     }
 
     async fn load_keys(&self) -> Result<HashMap<String, Jwk>, JwtError> {
@@ -343,19 +348,20 @@ mod tests {
 
     const TEST_PKCS8_DER_B64: &str = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC4y2FWitQitQafRCAk4iImPYUJoZj4hK9qxd+fhjjpeu2l4niz7W4cg25dC+lcq6cmPFJjGfZqkfjfiFNgM6FTJkuR6LuaiLzN1U66IN0bQbpn70iczwFzPecMtAEBsF8iXAWeVYQPOveMpjlEM1ZBosYkrSTimpZsbE5pgfbmmw86LZe8LHCJ8gCY196N8dyH5axaS4fFcb4dfPEhthn9nnl+HjtAlI7JTOn2BdqWYkGRdLfciJXBIsH1YdPvoCjGjv1tauoLGFSGK2waK3TgYeakYAOLSKfvCHs/pfRaiQrHmvaWAt4eKEV5n/ANn7tqk+LO1VZswapVPv6/kSINAgMBAAECggEAUrbiMmEAtCpQNQDC3I+FlpVJ07ZL6M1HUWURg++J0OQvtGUq/uqDM2sW/roCsfK5ZhFxFR+9XxVIjxGPtEtX5gaJo91G/9Q9ompci06DeZxRig0edOXpccJfBZ4apz1hT9ldwHHpowGTZZbPojnSXZ200BzaGj30n8JY1LwSHkS8Xe/amUqf9PZKOrjBgky9oZedwcU/bR4JKQJXgGmZKAiPbzXPbxlgSJGfazpjPQahHoU7L9GFL/Xgv61y0f5CJ819NpC1+ODxGerJcgev3sXqr5IV6F48xGv5/bDPJHudtUKqo980zU5/tS9OZvwq3C/By8UnFaMZ2oB7w1LkBwKBgQD3JMeui319SXoGxEUUI2QfIehf5mPn51h6syCa/B+9GfbGKADP9JcjhIfuXVw5ENBTlTxODcuI3HTRZSZoKVrsUssAYbBz5FgK5oINqaaVQmF7WMMkRIZ3DvjFTnV5hrXAd30pv7NUtYTflNWEy/onRGgZoPaGPLQ+yfwhcbLnywKBgQC/aqCvufkzehTn+rXPUN9dBigrxXrMSe7q+fZU7Vz+7OHFEBIK1aVPAuZCOGSqrVOitJmL6pR2HS5tw4Xcl6MvP3JHMrHbQISjpKVJMOlkH3D2P/x0OlxWeUuat5AX7DKIxumrtH2nFaSAeW11gPAuo4cnDfKdq1ufRZ4Mv/HyhwKBgDJX9a0ikQ+Cdi8GsCOoCe8lkxZl8hf9UlK8RnoLvdNhhJlc8L1rz5XWm3H85pphSG6eSciEmt9oOQumlSpGslTNkLilLbKN4zllNzzdQCfLe9wKesXah6GdFSPsFZYJ0OBB9ucYO8mXqFd7E/uXKX/yOVpvJYi2uOjJcGjHpm/9AoGBAKi76rfdHWKWTFWN+LSu2qca5VBofW4WAkkaXV3R+3cxA3f+SZlJabZznNxk78BQl/hGcVAYUhSodqQFhjvFY/EjYa6HbqcSgZnralRRjHtZB+/aycT/KSSFOfNBuwCLkqRli9hze4xNFLy3zZiWN6M1Pc9ciTEZu+Nzr/YXQcWDAoGAHZCVoMBXnSamTw6ALqeMXk8apvYIAqfbN0RLy/sASMWK1BVWji74YU4ubJG2p+OYbUCWF54kov5+ENgN5ZX4Rg8vcmwSh1DXwB4m176eNMbdH8kVpnzh8yMDmiyDTc64pt7y8fM9aJE/VxWqcRn+rifIJU6cLeEvF7Flbv8c2Gg=";
 
-    fn test_key_pair() -> ring::signature::RsaKeyPair {
+    fn test_key_pair() -> Result<ring::signature::RsaKeyPair, JwtError> {
         let der = base64::engine::general_purpose::STANDARD
             .decode(TEST_PKCS8_DER_B64)
-            .expect("decode pkcs8 b64");
-        ring::signature::RsaKeyPair::from_pkcs8(&der).expect("parse pkcs8")
+            .map_err(|e| JwtError::Other(format!("decode pkcs8 b64: {e}")))?;
+        ring::signature::RsaKeyPair::from_pkcs8(&der)
+            .map_err(|e| JwtError::Other(format!("parse pkcs8: {e}")))
     }
 
-    fn generate_jwk() -> (Jwk, ring::signature::RsaKeyPair) {
-        let key = test_key_pair();
+    fn generate_jwk() -> Result<(Jwk, ring::signature::RsaKeyPair), JwtError> {
+        let key = test_key_pair()?;
         let comps = RsaPublicKeyComponents::<Vec<u8>>::from(key.public());
         let n = URL_SAFE_NO_PAD.encode(comps.n);
         let e = URL_SAFE_NO_PAD.encode(comps.e);
-        (
+        Ok((
             Jwk {
                 kty: "RSA".into(),
                 kid: "test-key".into(),
@@ -367,16 +373,20 @@ mod tests {
                 y: None,
             },
             key,
-        )
+        ))
     }
 
-    fn sign(key: &ring::signature::RsaKeyPair, header: &str, payload: &str) -> String {
+    fn sign(
+        key: &ring::signature::RsaKeyPair,
+        header: &str,
+        payload: &str,
+    ) -> Result<String, JwtError> {
         let rng = ring::rand::SystemRandom::new();
         let signing_input = format!("{header}.{payload}");
         let mut sig = vec![0u8; key.public().modulus_len()];
         key.sign(&RSA_PKCS1_SHA256, &rng, signing_input.as_bytes(), &mut sig)
-            .expect("sign");
-        URL_SAFE_NO_PAD.encode(sig)
+            .map_err(|e| JwtError::Other(format!("sign: {e}")))?;
+        Ok(URL_SAFE_NO_PAD.encode(sig))
     }
 
     fn b64(payload: &serde_json::Value) -> String {
@@ -385,7 +395,7 @@ mod tests {
 
     #[tokio::test]
     async fn valid_token_verifies() {
-        let (jwk, key) = generate_jwk();
+        let (jwk, key) = generate_jwk().unwrap();
         let jwks = Jwks { keys: vec![jwk] };
         let now = 1_700_000_000u64;
         let header = serde_json::json!({"alg": "RS256", "kid": "test-key", "typ": "JWT"});
@@ -394,7 +404,7 @@ mod tests {
             "email": "nv@lab.vn",
             "exp": now + 3600,
         });
-        let sig = sign(&key, &b64(&header), &b64(&payload));
+        let sig = sign(&key, &b64(&header), &b64(&payload)).unwrap();
         let token = format!("{}.{}.{}", b64(&header), b64(&payload), sig);
 
         let claims = verify_with_jwks(&token, &jwks, now).unwrap();
@@ -404,7 +414,7 @@ mod tests {
 
     #[tokio::test]
     async fn tampered_payload_fails() {
-        let (jwk, key) = generate_jwk();
+        let (jwk, key) = generate_jwk().unwrap();
         let jwks = Jwks { keys: vec![jwk] };
         let header = serde_json::json!({"alg": "RS256", "kid": "test-key"});
         let payload = serde_json::json!({"sub": "u1", "exp": 1_999_999_999u64});
@@ -412,7 +422,7 @@ mod tests {
             "{}.{}.{}",
             b64(&header),
             b64(&payload),
-            sign(&key, &b64(&header), &b64(&payload))
+            sign(&key, &b64(&header), &b64(&payload)).unwrap()
         );
 
         let other = serde_json::json!({"sub": "victim", "exp": 1_999_999_999u64});
@@ -430,7 +440,7 @@ mod tests {
 
     #[tokio::test]
     async fn expired_token_fails() {
-        let (jwk, key) = generate_jwk();
+        let (jwk, key) = generate_jwk().unwrap();
         let jwks = Jwks { keys: vec![jwk] };
         let header = serde_json::json!({"alg": "RS256", "kid": "test-key"});
         let payload = serde_json::json!({"sub": "u1", "exp": 100u64});
@@ -438,14 +448,14 @@ mod tests {
             "{}.{}.{}",
             b64(&header),
             b64(&payload),
-            sign(&key, &b64(&header), &b64(&payload))
+            sign(&key, &b64(&header), &b64(&payload)).unwrap()
         );
         assert_eq!(verify_with_jwks(&token, &jwks, 200), Err(JwtError::Expired));
     }
 
     #[tokio::test]
     async fn unknown_kid_fails() {
-        let (jwk, key) = generate_jwk();
+        let (jwk, key) = generate_jwk().unwrap();
         let jwks = Jwks {
             keys: vec![Jwk {
                 kid: "other".into(),
@@ -458,7 +468,7 @@ mod tests {
             "{}.{}.{}",
             b64(&header),
             b64(&payload),
-            sign(&key, &b64(&header), &b64(&payload))
+            sign(&key, &b64(&header), &b64(&payload)).unwrap()
         );
         assert_eq!(
             verify_with_jwks(&token, &jwks, 0),
@@ -468,7 +478,7 @@ mod tests {
 
     #[tokio::test]
     async fn wrong_alg_rejected() {
-        let (jwk, _key) = generate_jwk();
+        let (jwk, _key) = generate_jwk().unwrap();
         let jwks = Jwks { keys: vec![jwk] };
         let header = serde_json::json!({"alg": "none", "kid": "test-key"});
         let payload = serde_json::json!({"sub": "u1", "exp": 1_999_999_999u64});
@@ -481,7 +491,7 @@ mod tests {
 
     #[tokio::test]
     async fn malformed_token_fails() {
-        let (jwk, _key) = generate_jwk();
+        let (jwk, _key) = generate_jwk().unwrap();
         let jwks = Jwks { keys: vec![jwk] };
         assert_eq!(
             verify_with_jwks("not-a-token", &jwks, 0),
@@ -489,13 +499,13 @@ mod tests {
         );
     }
 
-    fn es256_key() -> (Jwk, ring::signature::EcdsaKeyPair) {
+    fn es256_key() -> Result<(Jwk, ring::signature::EcdsaKeyPair), JwtError> {
         use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair};
         let rng = ring::rand::SystemRandom::new();
         let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng)
-            .expect("gen p256");
+            .map_err(|e| JwtError::Other(format!("gen p256: {e}")))?;
         let key = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref(), &rng)
-            .expect("parse p256");
+            .map_err(|e| JwtError::Other(format!("parse p256: {e}")))?;
         let pk = key.public_key().as_ref();
         assert_eq!(pk.len(), 65);
         let jwk = Jwk {
@@ -508,37 +518,46 @@ mod tests {
             x: Some(URL_SAFE_NO_PAD.encode(&pk[1..33])),
             y: Some(URL_SAFE_NO_PAD.encode(&pk[33..65])),
         };
-        (jwk, key)
+        Ok((jwk, key))
     }
 
-    fn es256_token(key: &ring::signature::EcdsaKeyPair, payload: &serde_json::Value) -> String {
+    fn es256_token(
+        key: &ring::signature::EcdsaKeyPair,
+        payload: &serde_json::Value,
+    ) -> Result<String, JwtError> {
         let header = serde_json::json!({"alg": "ES256", "kid": "es-key", "typ": "JWT"});
         let signing_input = format!("{}.{}", b64(&header), b64(payload));
         let rng = ring::rand::SystemRandom::new();
-        let sig = key.sign(&rng, signing_input.as_bytes()).expect("sign es256");
-        format!("{signing_input}.{}", URL_SAFE_NO_PAD.encode(sig.as_ref()))
+        let sig = key
+            .sign(&rng, signing_input.as_bytes())
+            .map_err(|e| JwtError::Other(format!("sign es256: {e}")))?;
+        Ok(format!(
+            "{signing_input}.{}",
+            URL_SAFE_NO_PAD.encode(sig.as_ref())
+        ))
     }
 
     #[test]
     fn es256_valid_token_verifies() {
-        let (jwk, key) = es256_key();
+        let (jwk, key) = es256_key().unwrap();
         let jwks = Jwks { keys: vec![jwk] };
         let token = es256_token(
             &key,
             &serde_json::json!({"sub": "22222222-2222-2222-2222-222222222222", "exp": 1_999_999_999u64}),
-        );
+        ).unwrap();
         let claims = verify_with_jwks(&token, &jwks, 1_700_000_000).unwrap();
         assert_eq!(claims.sub, "22222222-2222-2222-2222-222222222222");
     }
 
     #[test]
     fn es256_tampered_payload_fails() {
-        let (jwk, key) = es256_key();
+        let (jwk, key) = es256_key().unwrap();
         let jwks = Jwks { keys: vec![jwk] };
         let token = es256_token(
             &key,
             &serde_json::json!({"sub": "u1", "exp": 1_999_999_999u64}),
-        );
+        )
+        .unwrap();
         let sig = token.rsplit('.').next().unwrap();
         let header = token.split('.').next().unwrap();
         let forged = format!(
@@ -553,8 +572,8 @@ mod tests {
 
     #[test]
     fn es256_header_cannot_use_rsa_key() {
-        let (rsa_jwk, _) = generate_jwk();
-        let (_, ec_key) = es256_key();
+        let (rsa_jwk, _) = generate_jwk().unwrap();
+        let (_, ec_key) = es256_key().unwrap();
         let jwks = Jwks {
             keys: vec![Jwk {
                 kid: "es-key".into(),
@@ -564,7 +583,8 @@ mod tests {
         let token = es256_token(
             &ec_key,
             &serde_json::json!({"sub": "u1", "exp": 1_999_999_999u64}),
-        );
+        )
+        .unwrap();
         assert_eq!(
             verify_with_jwks(&token, &jwks, 0),
             Err(JwtError::UnsupportedAlgorithm)
@@ -573,7 +593,7 @@ mod tests {
 
     #[test]
     fn hs256_is_rejected() {
-        let (jwk, _) = es256_key();
+        let (jwk, _) = es256_key().unwrap();
         let jwks = Jwks { keys: vec![jwk] };
         let header = serde_json::json!({"alg": "HS256", "kid": "es-key"});
         let payload = serde_json::json!({"sub": "u1", "exp": 1_999_999_999u64});

@@ -230,7 +230,10 @@ async fn two_step_upload_commit_download_immutable_promotion_and_cross_lab_isola
         }
     }
     assert_eq!(created_count, 1, "chỉ đúng 1 commit được thành công 201");
-    assert_eq!(conflict_count, 1, "commit song song còn lại phải trả 409 Conflict");
+    assert_eq!(
+        conflict_count, 1,
+        "commit song song còn lại phải trả 409 Conflict"
+    );
 
     // CRITICAL-1 regression: Kẻ tấn công replay lại `upload_url` cũ để ghi đè nội dung giả mạo sau khi đã COMMITTED!
     let forged_payload = b"%PDF-1.4\n% FORGED POST-COMMIT CONTENT\n%%EOF\n";
@@ -420,7 +423,11 @@ async fn storage_security_guards_magic_bytes_mod007_glb_and_orphan_cleanup() {
     )
     .await;
     assert_eq!(st_pre1, StatusCode::OK, "presign 1 lỗi: {body_pre1}");
-    let file_id_1: Uuid = body_pre1["data"]["file_id"].as_str().unwrap().parse().unwrap();
+    let file_id_1: Uuid = body_pre1["data"]["file_id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
     let upload_url_1 = body_pre1["data"]["upload_url"].as_str().unwrap();
     let staging_1 = build_staging_s3_key(lab_a_uuid, file_id_1, "tampered.pdf").unwrap();
 
@@ -442,7 +449,11 @@ async fn storage_security_guards_magic_bytes_mod007_glb_and_orphan_cleanup() {
         Some(json!({ "file_id": file_id_1 })),
     )
     .await;
-    assert_eq!(st_c1, StatusCode::UNPROCESSABLE_ENTITY, "commit sai SHA phải trả 422: {body_c1}");
+    assert_eq!(
+        st_c1,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "commit sai SHA phải trả 422: {body_c1}"
+    );
     assert_eq!(body_c1["code"], "FILE_INTEGRITY_MISMATCH");
     assert!(
         !storage.object_exists(&staging_1).await.unwrap(),
@@ -470,7 +481,11 @@ async fn storage_security_guards_magic_bytes_mod007_glb_and_orphan_cleanup() {
     )
     .await;
     assert_eq!(st_pre2, StatusCode::OK);
-    let file_id_2: Uuid = body_pre2["data"]["file_id"].as_str().unwrap().parse().unwrap();
+    let file_id_2: Uuid = body_pre2["data"]["file_id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
     let upload_url_2 = body_pre2["data"]["upload_url"].as_str().unwrap();
     let staging_2 = build_staging_s3_key(lab_a_uuid, file_id_2, "quota-bypass.pdf").unwrap();
 
@@ -492,7 +507,11 @@ async fn storage_security_guards_magic_bytes_mod007_glb_and_orphan_cleanup() {
         Some(json!({ "file_id": file_id_2 })),
     )
     .await;
-    assert_eq!(st_c2, StatusCode::UNPROCESSABLE_ENTITY, "commit vượt size_bytes phải trả 422: {body_c2}");
+    assert_eq!(
+        st_c2,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "commit vượt size_bytes phải trả 422: {body_c2}"
+    );
     assert_eq!(body_c2["code"], "FILE_INTEGRITY_MISMATCH");
     assert!(
         !storage.object_exists(&staging_2).await.unwrap(),
@@ -519,7 +538,11 @@ async fn storage_security_guards_magic_bytes_mod007_glb_and_orphan_cleanup() {
     )
     .await;
     assert_eq!(st_pre3, StatusCode::OK);
-    let file_id_3: Uuid = body_pre3["data"]["file_id"].as_str().unwrap().parse().unwrap();
+    let file_id_3: Uuid = body_pre3["data"]["file_id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
     let upload_url_3 = body_pre3["data"]["upload_url"].as_str().unwrap();
     let staging_3 = build_staging_s3_key(lab_a_uuid, file_id_3, "spoofed.pdf").unwrap();
 
@@ -541,7 +564,11 @@ async fn storage_security_guards_magic_bytes_mod007_glb_and_orphan_cleanup() {
         Some(json!({ "file_id": file_id_3 })),
     )
     .await;
-    assert_eq!(st_c3, StatusCode::UNPROCESSABLE_ENTITY, "magic bytes giả mạo phải trả 422: {body_c3}");
+    assert_eq!(
+        st_c3,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "magic bytes giả mạo phải trả 422: {body_c3}"
+    );
     assert_eq!(body_c3["code"], "FILE_INTEGRITY_MISMATCH");
     assert!(!storage.object_exists(&staging_3).await.unwrap());
 
@@ -564,7 +591,11 @@ async fn storage_security_guards_magic_bytes_mod007_glb_and_orphan_cleanup() {
         })),
     )
     .await;
-    assert_eq!(st_pre_glb, StatusCode::OK, "MOD-007 phải cho phép .glb: {body_pre_glb}");
+    assert_eq!(
+        st_pre_glb,
+        StatusCode::OK,
+        "MOD-007 phải cho phép .glb: {body_pre_glb}"
+    );
     let glb_id = body_pre_glb["data"]["file_id"].as_str().unwrap();
     let glb_put_url = body_pre_glb["data"]["upload_url"].as_str().unwrap();
     let glb_s3_key = body_pre_glb["data"]["s3_key"].as_str().unwrap();
@@ -587,7 +618,11 @@ async fn storage_security_guards_magic_bytes_mod007_glb_and_orphan_cleanup() {
         Some(json!({ "file_id": glb_id })),
     )
     .await;
-    assert_eq!(st_commit_glb, StatusCode::CREATED, "commit .glb MOD-007 lỗi: {body_commit_glb}");
+    assert_eq!(
+        st_commit_glb,
+        StatusCode::CREATED,
+        "commit .glb MOD-007 lỗi: {body_commit_glb}"
+    );
     let _ = storage.delete_object(glb_s3_key).await;
 }
 
@@ -682,8 +717,16 @@ async fn audit_hash_chain_20_concurrent_writes_broken_detection_super_isolation_
         })),
     )
     .await;
-    assert_eq!(st_create_lab, StatusCode::CREATED, "tạo lab tạm lỗi: {body_lab}");
-    let temp_tenant_id: Uuid = body_lab["data"]["lab"]["id"].as_str().unwrap().parse().unwrap();
+    assert_eq!(
+        st_create_lab,
+        StatusCode::CREATED,
+        "tạo lab tạm lỗi: {body_lab}"
+    );
+    let temp_tenant_id: Uuid = body_lab["data"]["lab"]["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
 
     // Thoát phiên switch Lab A
     let (st_exit, _) = send_req(
@@ -773,7 +816,10 @@ async fn audit_hash_chain_20_concurrent_writes_broken_detection_super_isolation_
     )
     .await;
     assert_eq!(st_2fa, StatusCode::OK, "2fa/setup lỗi: {body_2fa}");
-    let raw_totp_secret = body_2fa["data"]["secret_base32"].as_str().unwrap().to_owned();
+    let raw_totp_secret = body_2fa["data"]["secret_base32"]
+        .as_str()
+        .unwrap()
+        .to_owned();
 
     let (st_lock, _) = send_req(
         &app,
@@ -808,7 +854,10 @@ async fn audit_hash_chain_20_concurrent_writes_broken_detection_super_isolation_
     )
     .await;
     assert_eq!(st_verify, StatusCode::OK, "verify-chain lỗi: {body_verify}");
-    assert_eq!(body_verify["data"]["status"], "VALID", "chuỗi băm bị đứt: {body_verify}");
+    assert_eq!(
+        body_verify["data"]["status"], "VALID",
+        "chuỗi băm bị đứt: {body_verify}"
+    );
     assert_eq!(body_verify["data"]["valid"], true);
     assert!(body_verify["data"]["checked_count"].as_u64().unwrap() >= 24);
 
@@ -885,8 +934,16 @@ async fn audit_hash_chain_20_concurrent_writes_broken_detection_super_isolation_
     )
     .await;
     assert_eq!(st_brk_lab, StatusCode::CREATED);
-    let brk_tid: Uuid = body_brk_lab["data"]["lab"]["id"].as_str().unwrap().parse().unwrap();
-    let brk_uid: Uuid = body_brk_lab["data"]["owner"]["id"].as_str().unwrap().parse().unwrap();
+    let brk_tid: Uuid = body_brk_lab["data"]["lab"]["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    let brk_uid: Uuid = body_brk_lab["data"]["owner"]["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
     let brk_tok = login_token(&app, &broken_email, lab_admin_pwd).await;
 
     // Chèn bản ghi #1 hợp lệ và bản ghi #2 có current_hash sai để kiểm chứng verify-chain bắt chính xác id #2
@@ -956,8 +1013,7 @@ async fn audit_hash_chain_20_concurrent_writes_broken_detection_super_isolation_
     .await;
     assert_eq!(st_sys_verify, StatusCode::OK);
     assert_eq!(
-        body_sys_verify["data"]["status"],
-        "VALID",
+        body_sys_verify["data"]["status"], "VALID",
         "chuỗi SYSTEM bị đứt: {body_sys_verify}"
     );
 

@@ -29,6 +29,7 @@ import {
 import { useAuth } from "@/contexts/auth-context";
 import { isSimplifiedRole } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
+import { ErrorBoundary } from "@/components/ui/error-boundary";
 
 // Tách chunk lazy-load cho Tab 2, Tab 3, Tab 4, Tab 5 và toàn bộ thư viện ECharts
 const IqcChartTab = React.lazy(() =>
@@ -317,20 +318,26 @@ export function IqcPage() {
           aria-labelledby="tab-iqc-charts"
           className="min-w-0"
         >
-          <React.Suspense
+          <ErrorBoundary
             fallback={
-              <LazyTabLoadingFallback label="Đang tải phân hệ biểu đồ nội kiểm…" />
+              <LazyTabLoadingFallback label="Không thể tải biểu đồ nội kiểm" />
             }
           >
-            <IqcChartTab
-              isViewer={isViewer}
-              canWrite={canWriteInLab}
-              canManageIqc={canManageIqc}
-              hasCapaModule={hasCapaModule}
-              simplified={simplified}
-              initialSelection={sharedSelection}
-            />
-          </React.Suspense>
+            <React.Suspense
+              fallback={
+                <LazyTabLoadingFallback label="Đang tải phân hệ biểu đồ nội kiểm…" />
+              }
+            >
+              <IqcChartTab
+                isViewer={isViewer}
+                canWrite={canWriteInLab}
+                canManageIqc={canManageIqc}
+                hasCapaModule={hasCapaModule}
+                simplified={simplified}
+                initialSelection={sharedSelection}
+              />
+            </React.Suspense>
+          </ErrorBoundary>
         </div>
       ) : null}
 
@@ -342,19 +349,25 @@ export function IqcPage() {
           aria-labelledby="tab-iqc-analytics"
           className="min-w-0"
         >
-          <React.Suspense
+          <ErrorBoundary
             fallback={
-              <LazyTabLoadingFallback label="Đang tải thống kê Six Sigma & Chốt sổ tháng…" />
+              <LazyTabLoadingFallback label="Không thể tải thống kê Six Sigma" />
             }
           >
-            <IqcAnalyticsTab
-              isViewer={isViewer}
-              canManageIqc={canManageIqc}
-              canReopenLockedPeriod={canReopenLockedPeriod}
-              simplified={simplified}
-              initialSelection={sharedSelection}
-            />
-          </React.Suspense>
+            <React.Suspense
+              fallback={
+                <LazyTabLoadingFallback label="Đang tải thống kê Six Sigma & Chốt sổ tháng…" />
+              }
+            >
+              <IqcAnalyticsTab
+                isViewer={isViewer}
+                canManageIqc={canManageIqc}
+                canReopenLockedPeriod={canReopenLockedPeriod}
+                simplified={simplified}
+                initialSelection={sharedSelection}
+              />
+            </React.Suspense>
+          </ErrorBoundary>
         </div>
       ) : null}
 
@@ -366,18 +379,24 @@ export function IqcPage() {
           aria-labelledby="tab-iqc-hardlock"
           className="min-w-0"
         >
-          <React.Suspense
+          <ErrorBoundary
             fallback={
-              <LazyTabLoadingFallback label="Đang tải lịch chạy IQC & Hard-Lock…" />
+              <LazyTabLoadingFallback label="Không thể tải lịch IQC & Hard-Lock" />
             }
           >
-            <IqcScheduleLockTab
-              isViewer={isViewer}
-              canManageIqc={canManageIqc}
-              canEmergencyUnlockHardlock={canEmergencyUnlockHardlock}
-              hasCapaModule={hasCapaModule}
-            />
-          </React.Suspense>
+            <React.Suspense
+              fallback={
+                <LazyTabLoadingFallback label="Đang tải lịch chạy IQC & Hard-Lock…" />
+              }
+            >
+              <IqcScheduleLockTab
+                isViewer={isViewer}
+                canManageIqc={canManageIqc}
+                canEmergencyUnlockHardlock={canEmergencyUnlockHardlock}
+                hasCapaModule={hasCapaModule}
+              />
+            </React.Suspense>
+          </ErrorBoundary>
         </div>
       ) : null}
 
@@ -389,30 +408,38 @@ export function IqcPage() {
           aria-labelledby="tab-iqc-qualitative"
           className="min-w-0"
         >
-          <React.Suspense
+          <ErrorBoundary
             fallback={
-              <LazyTabLoadingFallback label="Đang tải IQC Định tính & Tách chiết mẫu…" />
+              <LazyTabLoadingFallback label="Không thể tải IQC Định tính & Tách chiết" />
             }
           >
-            <IqcQualitativeTab
-              isViewer={isViewer}
-              canWrite={canWriteInLab}
-              canManageIqc={canManageIqc}
-              hasCapaModule={hasCapaModule}
-              hasEquipmentModule={hasEquipmentModule}
-            />
-          </React.Suspense>
+            <React.Suspense
+              fallback={
+                <LazyTabLoadingFallback label="Đang tải IQC Định tính & Tách chiết mẫu…" />
+              }
+            >
+              <IqcQualitativeTab
+                isViewer={isViewer}
+                canWrite={canWriteInLab}
+                canManageIqc={canManageIqc}
+                hasCapaModule={hasCapaModule}
+                hasEquipmentModule={hasEquipmentModule}
+              />
+            </React.Suspense>
+          </ErrorBoundary>
         </div>
       ) : null}
       {exportDialogMounted ? (
-        <React.Suspense fallback={null}>
-          <IqcExportDialog
-            open={exportDialogOpen}
-            onClose={() => setExportDialogOpen(false)}
-            initialEquipmentId={sharedSelection?.equipmentId}
-            hasEquipmentModule={hasEquipmentModule}
-          />
-        </React.Suspense>
+        <ErrorBoundary fallback={<div className="p-4 text-center text-muted-foreground">Không thể tải hộp thoại xuất</div>}>
+          <React.Suspense fallback={null}>
+            <IqcExportDialog
+              open={exportDialogOpen}
+              onClose={() => setExportDialogOpen(false)}
+              initialEquipmentId={sharedSelection?.equipmentId}
+              hasEquipmentModule={hasEquipmentModule}
+            />
+          </React.Suspense>
+        </ErrorBoundary>
       ) : null}
     </div>
   );

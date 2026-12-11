@@ -47,7 +47,10 @@ impl std::fmt::Debug for LoginUserRecord {
             .field("email", &self.email)
             .field("role", &self.role)
             .field("is_active", &self.is_active)
-            .field("totp_secret_enc", &self.totp_secret_enc.as_ref().map(|_| "<redacted>"))
+            .field(
+                "totp_secret_enc",
+                &self.totp_secret_enc.as_ref().map(|_| "<redacted>"),
+            )
             .field("totp_enabled", &self.totp_enabled)
             .field("tenant_status", &self.tenant_status)
             .finish()
@@ -119,7 +122,10 @@ impl std::fmt::Debug for UserTotpRecord {
             .field("tenant_id", &self.tenant_id)
             .field("role", &self.role)
             .field("is_active", &self.is_active)
-            .field("totp_secret_enc", &self.totp_secret_enc.as_ref().map(|_| "<redacted>"))
+            .field(
+                "totp_secret_enc",
+                &self.totp_secret_enc.as_ref().map(|_| "<redacted>"),
+            )
             .field("totp_enabled", &self.totp_enabled)
             .field("tenant_status", &self.tenant_status)
             .finish()
@@ -127,7 +133,9 @@ impl std::fmt::Debug for UserTotpRecord {
 }
 
 fn map_login_row(r: &sqlx::postgres::PgRow) -> Result<LoginUserRecord, ApiError> {
-    let role_str: String = r.try_get("role").map_err(|_| ApiError::database_unavailable())?;
+    let role_str: String = r
+        .try_get("role")
+        .map_err(|_| ApiError::database_unavailable())?;
     let role = RoleCode::from_code(&role_str).ok_or_else(ApiError::unauthorized)?;
     let status_str: String = r
         .try_get("tenant_status")
@@ -146,7 +154,9 @@ fn map_login_row(r: &sqlx::postgres::PgRow) -> Result<LoginUserRecord, ApiError>
     let scoped_permissions = serde_json::from_value(raw_scoped).unwrap_or_default();
 
     Ok(LoginUserRecord {
-        user_id: r.try_get("id").map_err(|_| ApiError::database_unavailable())?,
+        user_id: r
+            .try_get("id")
+            .map_err(|_| ApiError::database_unavailable())?,
         tenant_id: r
             .try_get("tenant_id")
             .map_err(|_| ApiError::database_unavailable())?,
@@ -584,7 +594,9 @@ pub(crate) async fn load_user_totp(
     let Some(r) = row else {
         return Ok(None);
     };
-    let role_str: String = r.try_get("role").map_err(|_| ApiError::database_unavailable())?;
+    let role_str: String = r
+        .try_get("role")
+        .map_err(|_| ApiError::database_unavailable())?;
     let role = RoleCode::from_code(&role_str).ok_or_else(ApiError::unauthorized)?;
     let status_str: String = r
         .try_get("tenant_status")
@@ -603,7 +615,9 @@ pub(crate) async fn load_user_totp(
     let scoped_permissions = serde_json::from_value(raw_scoped).unwrap_or_default();
 
     Ok(Some(UserTotpRecord {
-        user_id: r.try_get("id").map_err(|_| ApiError::database_unavailable())?,
+        user_id: r
+            .try_get("id")
+            .map_err(|_| ApiError::database_unavailable())?,
         tenant_id: r
             .try_get("tenant_id")
             .map_err(|_| ApiError::database_unavailable())?,
@@ -655,12 +669,13 @@ pub(crate) async fn load_user_totp(
 
 /// Kiểm tra mã Lab đã tồn tại chưa (trước khi tạo user GoTrue trong `register-lab`).
 pub(crate) async fn tenant_code_exists(db: &PgPool, code: &str) -> Result<bool, ApiError> {
-    let row: (bool,) =
-        sqlx::query_as("SELECT EXISTS (SELECT 1 FROM public.tenants WHERE upper(code) = upper($1))")
-            .bind(code)
-            .fetch_one(db)
-            .await
-            .map_err(|_| ApiError::database_unavailable())?;
+    let row: (bool,) = sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM public.tenants WHERE upper(code) = upper($1))",
+    )
+    .bind(code)
+    .fetch_one(db)
+    .await
+    .map_err(|_| ApiError::database_unavailable())?;
     Ok(row.0)
 }
 
