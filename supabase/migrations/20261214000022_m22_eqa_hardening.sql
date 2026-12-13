@@ -123,17 +123,17 @@ begin
   end if;
   if not exists (select 1 from pg_constraint where conname = 'eqa_results_unit_check') then
     alter table public.eqa_results add constraint eqa_results_unit_check
-      check (unit is null or (btrim(unit) = unit and length(unit) between 1 and 32 and unit !~ '[[:cntrl:]|/\\]'));
+      check (unit is null or (btrim(unit) = unit and length(unit) between 1 and 32 and unit !~ '[[:cntrl:]|\\]'));
   end if;
   if not exists (select 1 from pg_constraint where conname = 'eqa_results_qualitative_expected_check') then
     alter table public.eqa_results add constraint eqa_results_qualitative_expected_check
       check (qualitative_expected is null or (btrim(qualitative_expected) = qualitative_expected
-        and length(qualitative_expected) between 1 and 64 and qualitative_expected !~ '[[:cntrl:]|/\\]'));
+        and length(qualitative_expected) between 1 and 64 and qualitative_expected !~ '[[:cntrl:]|\\]'));
   end if;
   if not exists (select 1 from pg_constraint where conname = 'eqa_results_qualitative_reported_check') then
     alter table public.eqa_results add constraint eqa_results_qualitative_reported_check
       check (qualitative_reported is null or (btrim(qualitative_reported) = qualitative_reported
-        and length(qualitative_reported) between 1 and 64 and qualitative_reported !~ '[[:cntrl:]|/\\]'));
+        and length(qualitative_reported) between 1 and 64 and qualitative_reported !~ '[[:cntrl:]|\\]'));
   end if;
   alter table public.eqa_results drop constraint if exists eqa_results_zero_pii_check;
   alter table public.eqa_results add constraint eqa_results_zero_pii_check check (

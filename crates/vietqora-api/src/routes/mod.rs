@@ -5,6 +5,7 @@
 
 pub mod api_v1;
 pub mod auth;
+pub mod eqa;
 pub mod files;
 pub mod health;
 pub mod iqc;

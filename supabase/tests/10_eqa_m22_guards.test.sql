@@ -3,7 +3,7 @@
 -- =============================================================================
 
 begin;
-select plan(33);
+select plan(36);
 
 insert into public.tenants (id, code, name, status) values
   ('a2000000-0000-4000-8000-00000000000a', 'M22-A', 'M22 Lab A', 'ACTIVE'),
@@ -78,6 +78,19 @@ select throws_ok($sql$
   insert into public.eqa_results (tenant_id, round_id, test_id, equipment_id, sample_code, lab_value, peer_mean, peer_sd, note)
   values ('a2000000-0000-4000-8000-00000000000a', 'a2600000-0000-4000-8000-00000000000a', 'a2300000-0000-4000-8000-00000000000a', 'a2200000-0000-4000-8000-00000000000a', 'S3', 5.5, 5.5, .1, 'PID|1')
 $sql$, '23514', null, 'note Zero-PII bị chặn');
+
+select lives_ok($sql$
+  insert into public.eqa_results (tenant_id, round_id, test_id, equipment_id, sample_code, lab_value, peer_mean, peer_sd, assigned_value, unit, qualitative_reported)
+  values ('a2000000-0000-4000-8000-00000000000a', 'a2600000-0000-4000-8000-00000000000a', 'a2300000-0000-4000-8000-00000000000a', 'a2200000-0000-4000-8000-00000000000a', 'S6', 5.5, 5.5, .1, -2.5, 'mmol/L', '1/80')
+$sql$, 'unit/qualitative slash và assigned âm được chấp nhận');
+select throws_ok($sql$
+  insert into public.eqa_results (tenant_id, round_id, test_id, equipment_id, sample_code, lab_value, peer_mean, peer_sd, unit)
+  values ('a2000000-0000-4000-8000-00000000000a', 'a2600000-0000-4000-8000-00000000000a', 'a2300000-0000-4000-8000-00000000000a', 'a2200000-0000-4000-8000-00000000000a', 'S7', 5.5, 5.5, .1, 'mmol|L')
+$sql$, '23514', null, 'unit pipe vẫn bị chặn');
+select throws_ok($sql$
+  insert into public.eqa_results (tenant_id, round_id, test_id, equipment_id, sample_code, lab_value, peer_mean, peer_sd, unit)
+  values ('a2000000-0000-4000-8000-00000000000a', 'a2600000-0000-4000-8000-00000000000a', 'a2300000-0000-4000-8000-00000000000a', 'a2200000-0000-4000-8000-00000000000a', 'S8', 5.5, 5.5, .1, E'mmol\nL')
+$sql$, '23514', null, 'unit control char vẫn bị chặn');
 
 select throws_ok($sql$
   insert into public.eqa_results (tenant_id, round_id, test_id, equipment_id, sample_code, lab_value, peer_mean, peer_sd, qualitative_expected)
