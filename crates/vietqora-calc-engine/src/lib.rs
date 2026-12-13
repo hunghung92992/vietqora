@@ -25,6 +25,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod eqa;
 pub mod error;
 pub mod iqc;
 pub mod rounding;
