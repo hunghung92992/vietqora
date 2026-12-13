@@ -9,6 +9,8 @@
 use axum::Router;
 use axum::routing::get;
 
+use crate::routes::lis_bridge;
+
 use vietqora_domain::{ApiError, ApiResponse};
 
 use crate::routes::{
@@ -31,7 +33,15 @@ pub fn router() -> Router<AppState> {
         .merge(mod017_admin::router())
         .merge(files::router())
         .merge(mod018_audit::router())
+        .merge(lis_bridge::admin_router())
         .fallback(|| async { ApiError::not_found("VIETQORA API v1 endpoint not found") })
+}
+
+/// Edge daemon routes are mounted outside the JWT middleware. Each handler uses
+/// [`crate::auth::edge_auth::EdgeAuth`] and therefore authenticates the device
+/// token before opening its tenant-scoped transaction.
+pub fn edge_router() -> Router<AppState> {
+    lis_bridge::edge_router()
 }
 
 async fn ping() -> ApiResponse<&'static str> {

@@ -157,7 +157,6 @@ export const NAV_GROUPS: NavGroupDef[] = [
         label: "Kết Nối Thiết Bị - LIS",
         moduleCode: "MOD-013",
         icon: Cable,
-        phase: "GĐ 2",
       },
       {
         to: "/calendar",

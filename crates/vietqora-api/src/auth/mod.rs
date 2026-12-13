@@ -2,6 +2,7 @@
 //! TOTP 2FA AES-256-GCM, `AuthSecurityStore` chống replay/race, Pre-auth lookup cô lập,
 //! auth middleware & RBAC 2 lớp.
 
+pub mod edge_auth;
 pub mod gotrue;
 pub mod jwks;
 pub mod middleware;

@@ -1,0 +1,19 @@
+[Unit]
+Description=VIETQORA LIS Edge Bridge
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=vietqora
+Group=vietqora
+ExecStart=/opt/vietqora/vietqora-edge-bridge /var/lib/vietqora/edge.sqlite
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/vietqora
+
+[Install]
+WantedBy=multi-user.target

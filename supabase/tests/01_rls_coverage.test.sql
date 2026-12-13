@@ -7,14 +7,14 @@ begin;
 
 select plan(10);
 
--- 1) Đúng 55 bảng nghiệp vụ trong schema public.
+-- 1) Đúng 62 bảng nghiệp vụ trong schema public (M00-M21).
 select is(
   (select count(*)::integer from pg_tables where schemaname = 'public'),
-  55,
-  'Schema public bao gom cac bang nen, XN.QTQL.020, XN.QTQL.017 va MOD-003 M18-M19'
+  62,
+  'Schema public bao gom 62 bang (tang 55 + 7 bang M21 MOD-013)'
 );
 
--- 2) Danh sách 55 bảng khớp chính xác danh mục chuẩn v3.0-RS + M15-M19.
+-- 2) Danh sách 62 bảng khớp chính xác danh mục chuẩn v3.0-RS + M15-M19 + M21.
 select is(
   (select array_agg(tablename::text order by tablename::text)
      from pg_tables where schemaname = 'public'),
@@ -60,9 +60,16 @@ select is(
     'iso2429_evaluations',
     'knowledge_items',
     'knowledge_practice_logs',
+    'lis_channel_mappings',
     'lis_device_messages',
     'lis_device_test_maps',
     'lis_driver_profiles',
+    'lis_edge_agents',
+    'lis_edge_archive_entries',
+    'lis_edge_channels',
+    'lis_edge_commands',
+    'lis_ingest_batches',
+    'lis_quarantine_items',
     'qc_lots',
     'saved_reports',
     'shift_handovers',
@@ -75,10 +82,10 @@ select is(
     'validation_dossiers',
     'validation_studies'
   ]::text[],
-  'Danh sach bang public khop danh muc nen, XN.QTQL.020, XN.QTQL.017 va MOD-003 M18-M19'
+  'Danh sach bang public khop danh phap v3.0-RS, M15-M19 va M21 MOD-013'
 );
 
--- 3) 55/55 bảng bật ROW LEVEL SECURITY.
+-- 3) 62/62 bảng bật ROW LEVEL SECURITY.
 select is(
   (select count(*)::integer
      from pg_class c
@@ -88,10 +95,10 @@ select is(
       and not c.relispartition
       and not c.relrowsecurity),
   0,
-  'Moi bang deu bat ENABLE ROW LEVEL SECURITY'
+  'Moi bang deu bat ENABLE ROW LEVEL Security'
 );
 
--- 4) 55/55 bảng bật FORCE ROW LEVEL SECURITY.
+-- 4) 62/62 bảng bật FORCE ROW LEVEL SECURITY.
 select is(
   (select count(*)::integer
      from pg_class c
@@ -101,10 +108,10 @@ select is(
       and not c.relispartition
       and not c.relforcerowsecurity),
   0,
-  'Moi bang deu bat FORCE ROW LEVEL SECURITY'
+  'Moi bang deu bat FORCE ROW LEVEL Security'
 );
 
--- 5) 55/55 bảng có policy SELECT dành cho role vietqora_api.
+-- 5) 62/62 bảng co policy SELECT dành cho role vietqora_api.
 select is(
   (select count(*)::integer
      from pg_class c
@@ -123,7 +130,7 @@ select is(
   'Moi bang co policy SELECT cho role vietqora_api'
 );
 
--- 6) Role anon có 0 quyền trên toàn bộ 55 bảng public.
+-- 6) Role anon có 0 quyền trên toàn bộ 62 bảng public.
 select is(
   (select count(*)::integer
      from pg_class c
@@ -141,7 +148,7 @@ select is(
   'Role anon co 0 quyen truy cap truc tiep bang public'
 );
 
--- 7) Role authenticated có 0 quyền trên toàn bộ 55 bảng public.
+-- 7) Role authenticated có 0 quyền trên toàn bộ 62 bảng public.
 select is(
   (select count(*)::integer
      from pg_class c

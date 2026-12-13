@@ -56,9 +56,22 @@ fn contains_suspected_patient_pii(value: &str) -> bool {
 }
 
 /// Chuỗi đã được kiểm định **Zero-PII** ngay tại tầng miền (Newtype).
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, sqlx::Type)]
+#[sqlx(transparent)]
 #[serde(transparent)]
 pub struct ZeroPiiString(String);
+
+impl From<String> for ZeroPiiString {
+    fn from(value: String) -> Self {
+        Self(value)
+    }
+}
+
+impl From<ZeroPiiString> for String {
+    fn from(value: ZeroPiiString) -> Self {
+        value.0
+    }
+}
 
 impl ZeroPiiString {
     pub fn try_new(value: impl Into<String>) -> Result<Self, ApiError> {

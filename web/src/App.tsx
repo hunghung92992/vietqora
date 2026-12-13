@@ -2,6 +2,7 @@ import { Suspense, lazy } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
+import { ErrorBoundary } from "@/components/ui/error-boundary";
 
 import { AuthProvider } from "@/contexts/auth-context";
 import { AppShell } from "@/layouts/AppShell";
@@ -51,6 +52,11 @@ const CapaPage = lazy(() =>
 const ModulePlaceholderPage = lazy(() =>
   import("@/pages/ModulePlaceholderPage").then((m) => ({
     default: m.ModulePlaceholderPage,
+  })),
+);
+const LisBridgePage = lazy(() =>
+  import("@/features/lis-bridge/LisBridgePage").then((m) => ({
+    default: m.LisBridgePage,
   })),
 );
 
@@ -106,13 +112,9 @@ export function App() {
                 <Route
                   path="/lis-bridge"
                   element={
-                    <ModulePlaceholderPage
-                      moduleCode="MOD-013"
-                      phase="Giai đoạn 2 · Bước 2.5"
-                      title="Cầu nối Thiết bị LIS & Đồng bộ Ngoại tuyến"
-                      description="Giám sát cổng COM/TCP/FILE, Driver Profiles (ASTM/HL7/ASCII), Sandbox Dry-Run, Ed25519 Device Token và hộp đen SQLite WAL Zero-PII."
-                      plannedEndpoint="/api/v1/lis/ingest, /api/v1/lis/driver-profiles"
-                    />
+                    <ErrorBoundary>
+                      <LisBridgePage />
+                    </ErrorBoundary>
                   }
                 />
 

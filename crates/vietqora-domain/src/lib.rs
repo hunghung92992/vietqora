@@ -16,6 +16,7 @@ pub mod entities;
 pub mod error;
 pub mod ids;
 pub mod lifecycle;
+pub mod lis_bridge;
 pub mod pii;
 pub mod rbac;
 pub mod response;
@@ -34,6 +35,18 @@ pub use ids::{
 pub use lifecycle::{
     ActiveLab, ApprovedLab, LabLifecycle, LabStatus, LockableRecord, LockedRecord, PendingLab,
     RejectedLab, SuspendedLab, UnlockedRecord,
+};
+pub use lis_bridge::{
+    AgentStatus, AnalyzerDialectProfile, ArchiveParseStatus, ArchiveSyncStatus, ChannelType,
+    CreateEdgeAgentRequest, CreateEdgeChannelRequest, CreateEdgeCommandRequest,
+    CreateMappingRequest, EdgeCommandStatus, EdgeCommandType, HeartbeatResponse, IngestBatchStatus,
+    IngestPoint, IngestPointRequest, IngestRequest, IngestResponse, LisBridgeStats,
+    LisChannelMapping, LisChannelMappingDto, LisEdgeAgent, LisEdgeAgentDto, LisEdgeArchiveEntry,
+    LisEdgeArchiveEntryDto, LisEdgeChannel, LisEdgeChannelDto, LisEdgeCommand, LisEdgeCommandDto,
+    LisIngestBatch, LisQuarantineItem, LisQuarantineItemDto, MappingFilter, MappingPatch,
+    QuarantineFilter, QuarantineReason, ReprocessQuarantineRequest, RotateTokenRequest,
+    RotateTokenResponse, SourceType, TransportConfig, UpdateEdgeChannelRequest,
+    UpdateMappingRequest,
 };
 pub use pii::{ZeroPiiString, assert_no_patient_segments};
 pub use rbac::{AccountTier, PermissionFlag, RoleCode, ScopedPermissions};
