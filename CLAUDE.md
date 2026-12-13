@@ -102,6 +102,18 @@
   - Database: `npx supabase db reset` chạy sạch từ đầu + toàn bộ test `pgTAP` đạt 100%.
 - Mỗi bước hoàn thành cần báo cáo ngắn gọn: danh sách tệp thay đổi, kết quả chạy test/build và đề xuất bước tiếp theo để người dùng xác nhận trước khi sang bước mới.
 
+### 5.1. Vùng Bất Biến Đã Khóa (Sau mốc `phase-2-complete`)
+- **Cơ sở dữ liệu (`supabase/migrations/`):** Khóa cứng toàn bộ lịch sử từ `M00` đến `M21`. Tuyệt đối KHÔNG chỉnh sửa các file migration đã chốt; mọi thay đổi schema từ Giai đoạn 3 trở đi phải tạo migration tăng tiến mới (`M22+`).
+- **Phân hệ đã hoàn thiện & vượt Hardening Gate:** Khóa vùng ổn định gồm `MOD-003` (`/iqc`), `MOD-013` (`/lis-bridge`, `crates/vietqora-edge-bridge`, `crates/vietqora-lis-sim`), cùng các vùng đã khóa trước đó (`MOD-014`, `/catalogs`, `/capa`). Chỉ được phép tác động khi có yêu cầu sửa lỗi hồi quy rõ ràng và bắt buộc kèm bài test tự động khóa lỗi.
+
+### 5.2. Quy Tắc Bắt Buộc Khi Kết Thúc Một Giai Đoạn Lớn (`Phase-End Hardening Gate`)
+Tuyệt đối KHÔNG mở giai đoạn mới khi giai đoạn hiện tại chưa đạt PASS 100% đủ 5 tầng kiểm chứng:
+1. **DB & RLS (`M00` đến mốc hiện tại):** `npx -y supabase db reset && npx -y supabase test db` PASS 100% (đủ độ phủ RLS, `REVOKE DELETE`, chặn `anon`, Zero-PII, khóa `SET search_path` cho mọi hàm `SECURITY DEFINER`).
+2. **Backend Rust & Bảo mật:** `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `RUST_TEST_THREADS=1 cargo test --workspace -- --test-threads=1` (bao gồm integration test Postgres thật & E2E), và `cargo audit` đạt 0 lỗ hổng (`0 vulnerabilities`).
+3. **Frontend & Bundle:** `npm --prefix web run typecheck && npm --prefix web run build` đạt 0 lỗi; không dùng `any`/`@ts-ignore`/`@ts-expect-error`; route mới dùng `React.lazy` + `ErrorBoundary`.
+4. **Kiểm thử trình duyệt tự động xuyên suốt (Playwright):** Quét toàn bộ phân hệ từ Giai đoạn 1 đến hiện tại trên Desktop (`1440×900`) và Mobile (`375×812`) với đủ 3 nhóm vai trò (`LAB_ADMIN`, `LAB_STAFF`, `VIEWER`), yêu cầu `0 console.error`, `0 pageerror`, `0` lỗi Network bất thường, `0` tràn ngang (`scrollWidth <= innerWidth`) và khớp RBAC 3 lớp.
+5. **Kỷ luật sửa lỗi & Vệ sinh kiến trúc (`1 lỗi = 1 test vĩnh viễn`):** Nếu phát hiện bất kỳ sai sót nào phải dừng chuyển giai đoạn, lập kế hoạch sửa dứt điểm, viết test tự động khóa lỗi rồi chạy lại toàn bộ 5 tầng. Giữ file mô-đun gọn (`< 400` dòng), không `.unwrap()`/`.expect()` trên đường dẫn runtime, cập nhật `HANDOFF.md`, làm sạch working tree và chờ người dùng trực tiếp chốt commit + gắn Git tag mốc giai đoạn.
+
 ## Quy ước Giao ca Tự động (AGY ⇄ Codex)
 - **Đầu phiên:** Luôn đọc `HANDOFF.md` (nếu có ở thư mục gốc) và chạy `git status --short` trước khi thao tác để nối tiếp đúng trạng thái, không làm lại việc phiên trước đã xong.
 - **Cuối phiên:** Trước khi kết thúc báo cáo, luôn ghi đè cập nhật ngắn gọn vào `HANDOFF.md` theo đủ 5 mục cố định (Thông tin phiên, Đã hoàn thành, Trạng thái kiểm chứng, Việc cần làm tiếp, Vùng cấm đụng). Không thêm `HANDOFF.md` vào Git và không tự chạy `git commit`/`git push`.
