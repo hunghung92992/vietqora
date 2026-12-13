@@ -17,18 +17,20 @@ export interface TransportSerial {
   parity: string;
   stop_bits: number;
   flow_control: string;
+  dtr_on_open: boolean;
+  astm_enq_ack_timeout_ms: number;
 }
 export interface TransportTcpServer {
   type: "TCP_SERVER";
   bind_address: string;
   port: number;
-  mllp_enabled: boolean;
+  protocol: string;
 }
 export interface TransportTcpClient {
   type: "TCP_CLIENT";
   host: string;
   port: number;
-  mllp_enabled: boolean;
+  protocol: string;
   reconnect_interval_secs: number;
 }
 export interface TransportDropFolder {
@@ -54,6 +56,7 @@ export interface AnalyzerDialectProfile {
     | "SYSMEX_XN"
     | "CUSTOM";
   message_format?: "HL7" | "ASTM";
+  custom_delimiter?: string | null;
   use_astm_e1394?: boolean;
   hl7_version?: string;
   obx_sub_id_handling?: string;

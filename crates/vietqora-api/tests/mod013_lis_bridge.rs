@@ -150,7 +150,7 @@ async fn mod013_edge_auth_ingest_commands_rbac_and_tenant_isolation() {
             "enabled": true,
             "transport_config": {
                 "type": "TCP_CLIENT", "host": "127.0.0.1", "port": 9100,
-                "mllp_enabled": false, "reconnect_interval_secs": 5
+                "protocol": "MLLP", "reconnect_interval_secs": 5
             },
             "dialect_profile": custom_hl7_profile()
         })),
@@ -366,6 +366,41 @@ async fn mod013_edge_auth_ingest_commands_rbac_and_tenant_isolation() {
     )
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Stats endpoint must succeed for admin, staff, and viewer and reflect ingested records.
+    for token in [&admin, &staff, &viewer] {
+        let (status, stats_body) = request(
+            &app,
+            Method::GET,
+            "/api/v1/lis-bridge/stats",
+            Some(token),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "stats: {stats_body}");
+        assert!(
+            stats_body["data"]["agents_online"].as_i64().unwrap_or(0) >= 1,
+            "agents_online: {stats_body}"
+        );
+        assert!(
+            stats_body["data"]["agents_total"].as_i64().unwrap_or(0) >= 2,
+            "agents_total: {stats_body}"
+        );
+        assert!(
+            stats_body["data"]["points_staged_today"]
+                .as_i64()
+                .unwrap_or(0)
+                >= 1,
+            "points_staged_today: {stats_body}"
+        );
+        assert!(
+            stats_body["data"]["quarantine_pending"]
+                .as_i64()
+                .unwrap_or(0)
+                >= 1,
+            "quarantine_pending: {stats_body}"
+        );
+    }
 
     // Revocation is checked on every Edge request, not only at registration.
     let (status, _) = request(

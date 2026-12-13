@@ -69,16 +69,18 @@ pub enum TransportConfig {
         parity: String,
         stop_bits: u8,
         flow_control: String,
+        dtr_on_open: bool,
+        astm_enq_ack_timeout_ms: u64,
     },
     TcpServer {
         bind_address: String,
         port: u16,
-        mllp_enabled: bool,
+        protocol: String,
     },
     TcpClient {
         host: String,
         port: u16,
-        mllp_enabled: bool,
+        protocol: String,
         reconnect_interval_secs: u32,
     },
     DropFolder {
@@ -803,6 +805,8 @@ mod tests {
             parity: "N".to_owned(),
             stop_bits: 1,
             flow_control: "NONE".to_owned(),
+            dtr_on_open: false,
+            astm_enq_ack_timeout_ms: 2_000,
         };
         let v = serde_json::to_value(&serial).unwrap();
         assert_eq!(v["type"], "SERIAL");

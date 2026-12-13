@@ -14,7 +14,7 @@ use vietqora_domain::{
     AgentStatus, AnalyzerDialectProfile, ArchiveParseStatus, ArchiveSyncStatus, ChannelType,
     EdgeCommandStatus, EdgeCommandType, IngestPoint, LisChannelMapping, LisEdgeAgent,
     LisEdgeArchiveEntry, LisEdgeChannel, LisEdgeCommand, LisQuarantineItem, MappingFilter,
-    MappingPatch, QuarantineFilter, QuarantineReason, SourceType, TransportConfig, ZeroPiiString,
+    MappingPatch, QuarantineFilter, QuarantineReason, SourceType, TransportConfig,
 };
 
 /// Kết quả ingest batch từ repo.
@@ -78,20 +78,23 @@ pub async fn get_edge_agent(
         ApiError::database_unavailable()
     })?;
 
-    Ok(row.map(|r| LisEdgeAgent {
-        id: r.id,
-        tenant_id: r.tenant_id,
-        device_name: ZeroPiiString::try_new(r.device_name).unwrap(), // DB already validated
-        token_hash: r.token_hash,
-        token_prefix: r.token_prefix,
-        status: r.status,
-        last_heartbeat_at: r.last_heartbeat_at,
-        daemon_version: r.daemon_version,
-        pending_offline_count: r.pending_offline_count,
-        connection_info_json: r.connection_info_json,
-        created_at: r.created_at,
-        updated_at: r.updated_at,
-    }))
+    row.map(|r| {
+        Ok(LisEdgeAgent {
+            id: r.id,
+            tenant_id: r.tenant_id,
+            device_name: r.device_name,
+            token_hash: r.token_hash,
+            token_prefix: r.token_prefix,
+            status: r.status,
+            last_heartbeat_at: r.last_heartbeat_at,
+            daemon_version: r.daemon_version,
+            pending_offline_count: r.pending_offline_count,
+            connection_info_json: r.connection_info_json,
+            created_at: r.created_at,
+            updated_at: r.updated_at,
+        })
+    })
+    .transpose()
 }
 
 /// Lấy Agent Edge theo token_prefix (dùng cho xác thực Edge).
@@ -120,7 +123,7 @@ pub async fn list_edge_agents(tx: &mut TenantTx<'_>) -> Result<Vec<LisEdgeAgent>
         .map(|r| LisEdgeAgent {
             id: r.id,
             tenant_id: r.tenant_id,
-            device_name: ZeroPiiString::try_new(r.device_name).unwrap(),
+            device_name: r.device_name,
             token_hash: r.token_hash,
             token_prefix: r.token_prefix,
             status: r.status,
@@ -292,26 +295,25 @@ pub async fn list_mappings(
         ApiError::database_unavailable()
     })?;
 
-    Ok(rows
-        .into_iter()
-        .map(|r| LisChannelMapping {
-            id: r.id,
-            tenant_id: r.tenant_id,
-            source_type: r.source_type,
-            raw_test_code: ZeroPiiString::try_new(r.raw_test_code).unwrap(),
-            qc_sample_pattern: r
-                .qc_sample_pattern
-                .map(|s| ZeroPiiString::try_new(s).unwrap()),
-            raw_level_code: r.raw_level_code.map(|s| ZeroPiiString::try_new(s).unwrap()),
-            equipment_id: r.equipment_id,
-            test_id: r.test_id,
-            level_no: r.level_no,
-            unit_multiplier: r.unit_multiplier,
-            is_active: r.is_active,
-            created_at: r.created_at,
-            updated_at: r.updated_at,
+    rows.into_iter()
+        .map(|r| {
+            Ok(LisChannelMapping {
+                id: r.id,
+                tenant_id: r.tenant_id,
+                source_type: r.source_type,
+                raw_test_code: r.raw_test_code,
+                qc_sample_pattern: r.qc_sample_pattern,
+                raw_level_code: r.raw_level_code,
+                equipment_id: r.equipment_id,
+                test_id: r.test_id,
+                level_no: r.level_no,
+                unit_multiplier: r.unit_multiplier,
+                is_active: r.is_active,
+                created_at: r.created_at,
+                updated_at: r.updated_at,
+            })
         })
-        .collect())
+        .collect::<Result<Vec<_>, ApiError>>()
 }
 
 /// Cập nhật mapping kênh.
@@ -455,15 +457,13 @@ async fn find_matching_mapping(
         })?;
 
         if let Some(r) = row {
-            return Ok(Some(LisChannelMapping {
+            let mapping = LisChannelMapping {
                 id: r.id,
                 tenant_id: r.tenant_id,
                 source_type: r.source_type,
-                raw_test_code: ZeroPiiString::try_new(r.raw_test_code).unwrap(),
-                qc_sample_pattern: r
-                    .qc_sample_pattern
-                    .map(|s| ZeroPiiString::try_new(s).unwrap()),
-                raw_level_code: r.raw_level_code.map(|s| ZeroPiiString::try_new(s).unwrap()),
+                raw_test_code: r.raw_test_code,
+                qc_sample_pattern: r.qc_sample_pattern,
+                raw_level_code: r.raw_level_code,
                 equipment_id: r.equipment_id,
                 test_id: r.test_id,
                 level_no: r.level_no,
@@ -471,7 +471,8 @@ async fn find_matching_mapping(
                 is_active: r.is_active,
                 created_at: r.created_at,
                 updated_at: r.updated_at,
-            }));
+            };
+            return Ok(Some(mapping));
         }
     }
 
@@ -503,23 +504,24 @@ async fn find_matching_mapping(
         ApiError::database_unavailable()
     })?;
 
-    Ok(row.map(|r| LisChannelMapping {
-        id: r.id,
-        tenant_id: r.tenant_id,
-        source_type: r.source_type,
-        raw_test_code: ZeroPiiString::try_new(r.raw_test_code).unwrap(),
-        qc_sample_pattern: r
-            .qc_sample_pattern
-            .map(|s| ZeroPiiString::try_new(s).unwrap()),
-        raw_level_code: r.raw_level_code.map(|s| ZeroPiiString::try_new(s).unwrap()),
-        equipment_id: r.equipment_id,
-        test_id: r.test_id,
-        level_no: r.level_no,
-        unit_multiplier: r.unit_multiplier,
-        is_active: r.is_active,
-        created_at: r.created_at,
-        updated_at: r.updated_at,
-    }))
+    row.map(|r| {
+        Ok(LisChannelMapping {
+            id: r.id,
+            tenant_id: r.tenant_id,
+            source_type: r.source_type,
+            raw_test_code: r.raw_test_code,
+            qc_sample_pattern: r.qc_sample_pattern,
+            raw_level_code: r.raw_level_code,
+            equipment_id: r.equipment_id,
+            test_id: r.test_id,
+            level_no: r.level_no,
+            unit_multiplier: r.unit_multiplier,
+            is_active: r.is_active,
+            created_at: r.created_at,
+            updated_at: r.updated_at,
+        })
+    })
+    .transpose()
 }
 
 /// Ingest batch điểm QC từ Edge Daemon — idempotent via idempotency_key.
@@ -978,7 +980,7 @@ pub async fn update_edge_channel(
         sqlx::query(
             "UPDATE public.lis_edge_channels SET transport_config = $1, updated_at = now() WHERE id = $2 AND tenant_id = $3",
         )
-        .bind(serde_json::to_value(v).unwrap())
+        .bind(serde_json::to_value(v).map_err(|_| ApiError::bad_request("transport_config hoặc dialect_profile không hợp lệ."))?)
         .bind(id)
         .bind(tx.tenant_id())
         .execute(&mut **tx.tx_mut())
@@ -992,7 +994,7 @@ pub async fn update_edge_channel(
         sqlx::query(
             "UPDATE public.lis_edge_channels SET dialect_profile = $1, config_version = config_version + 1, updated_at = now() WHERE id = $2 AND tenant_id = $3",
         )
-        .bind(serde_json::to_value(v).unwrap())
+        .bind(serde_json::to_value(v).map_err(|_| ApiError::bad_request("transport_config hoặc dialect_profile không hợp lệ."))?)
         .bind(id)
         .bind(tx.tenant_id())
         .execute(&mut **tx.tx_mut())
@@ -1258,7 +1260,7 @@ pub async fn get_lis_bridge_stats(tx: &mut TenantTx<'_>) -> Result<(i64, i64, i6
     })?;
 
     let points_staged_today: i64 = sqlx::query_scalar::<_, i64>(
-        "SELECT COUNT(*) FROM public.iqc_staged_points WHERE tenant_id = $1 AND source IN ('LIS_AUTO', 'ANALYZER_AUTO') AND created_at >= CURRENT_DATE",
+        "SELECT COUNT(*) FROM public.iqc_staged_points WHERE tenant_id = $1 AND source IN ('LIS_AUTO', 'ANALYZER_AUTO') AND received_at >= CURRENT_DATE",
     )
     .bind(tx.tenant_id())
     .fetch_one(&mut **tx.tx_mut())
