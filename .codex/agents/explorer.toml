@@ -1,0 +1,6 @@
+﻿name = "explorer"
+description = "Đọc mã nguồn, tìm kiếm tệp, giải nén kiểm tra cấu trúc XML biểu mẫu docx và quét log lỗi."
+model = "gpt-6-luna"
+model_reasoning_effort = "low"
+sandbox_mode = "read-only"
+developer_instructions = "Chỉ đọc và tóm tắt chính xác cấu trúc tệp, tên hàm, đường dẫn dòng code và thông số XML. Không sửa tệp."
