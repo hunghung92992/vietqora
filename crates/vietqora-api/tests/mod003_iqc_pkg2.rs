@@ -809,8 +809,9 @@ async fn iqc_pkg2_schedules_compliance_and_hard_lock_lifecycle() {
     let admin_b = login(&app, "LABB-ADM").await;
 
     let today = vietnam_today();
-    let f = seed_quant_fixture(&state, "LABA-ADM", Some(10.0), today, 100.0, 2.0).await;
-    let f_b = seed_quant_fixture(&state, "LABB-ADM", Some(10.0), today, 100.0, 2.0).await;
+    let effective_from = today - Duration::days(1);
+    let f = seed_quant_fixture(&state, "LABA-ADM", Some(10.0), effective_from, 100.0, 2.0).await;
+    let f_b = seed_quant_fixture(&state, "LABB-ADM", Some(10.0), effective_from, 100.0, 2.0).await;
 
     // RBAC: VIEWER & LAB_STAFF không được tạo lịch (403)
     for token in [&viewer, &staff] {
@@ -1730,7 +1731,8 @@ async fn iqc_pkg2_hard_lock_tenant_policy_toggle_and_rbac() {
     let admin_b = login(&app, "LABB-ADM").await;
 
     let today = vietnam_today();
-    let f = seed_quant_fixture(&state, "LABA-ADM", Some(10.0), today, 100.0, 2.0).await;
+    let effective_from = today - Duration::days(1);
+    let f = seed_quant_fixture(&state, "LABA-ADM", Some(10.0), effective_from, 100.0, 2.0).await;
 
     // 1) Tất cả vai trò đọc được policy mặc định (enabled = true)
     for token in [&admin, &qa, &tk, &staff, &viewer] {

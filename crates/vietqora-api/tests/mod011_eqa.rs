@@ -88,7 +88,18 @@ async fn seed_round(app: &Router, token: &str, suffix: &str) -> (String, String)
             "stat_method": "ISO_13528",
             "program_code": format!("EQA-{suffix}"),
             "cycle_year": 2026,
-            "plan_meta_json": { "auto_reminder_days": [5, 1] }
+            "plan_meta_json": {
+                "participation_fee": 1200000,
+                "items": [{
+                    "name": "Glucose",
+                    "standard": "VEQAS",
+                    "reagent": "Hóa chất đối chứng",
+                    "frequency": "2 lần/năm",
+                    "annual_quantity": 4,
+                    "unit_price": 850000
+                }],
+                "auto_reminder_days": [5, 1]
+            }
         })),
     )
     .await;
@@ -113,6 +124,86 @@ async fn seed_round(app: &Router, token: &str, suffix: &str) -> (String, String)
     assert_eq!(st, StatusCode::CREATED, "tạo đợt lỗi: {round}");
     let round_id = round["data"]["id"].as_str().unwrap().to_owned();
     (program_id, round_id)
+}
+
+#[tokio::test]
+async fn eqa_docx_exports_have_safe_headers_for_reader_roles() {
+    let (app, _state) = test_env();
+    let admin = login_token(&app, "LABA-ADM").await;
+    let staff = login_token(&app, "LABA-KTV").await;
+    let viewer = login_token(&app, "LABA-VWR").await;
+    let (_program_id, round_id) = seed_round(&app, &admin, &tag()).await;
+    for token in [&admin, &staff, &viewer] {
+        let req = Request::builder()
+            .method(Method::GET)
+            .uri(format!("/api/v1/eqa/rounds/{round_id}/export/review-docx"))
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .body(Body::empty())
+            .unwrap();
+        let res = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+        assert_eq!(
+            res.headers()[header::CONTENT_TYPE],
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        );
+        let disposition = res.headers()[header::CONTENT_DISPOSITION].to_str().unwrap();
+        assert!(disposition.contains("filename*="));
+        assert!(!disposition.contains('\n'));
+        assert!(!disposition.contains('\r'));
+        let bytes = axum::body::to_bytes(res.into_body(), 2 * 1024 * 1024)
+            .await
+            .unwrap();
+        assert!(bytes.starts_with(b"PK\x03\x04"));
+    }
+    let (st, _) = send_req(
+        &app,
+        Method::GET,
+        "/api/v1/eqa/plans/2026/export/docx",
+        Some(&viewer),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+
+    let admin_req = Request::builder()
+        .method(Method::GET)
+        .uri("/api/v1/eqa/plans/2026/export/docx")
+        .header(header::AUTHORIZATION, format!("Bearer {admin}"))
+        .body(Body::empty())
+        .unwrap();
+    let admin_res = app.clone().oneshot(admin_req).await.unwrap();
+    let admin_bytes = axum::body::to_bytes(admin_res.into_body(), 2 * 1024 * 1024)
+        .await
+        .unwrap();
+    let admin_docx = String::from_utf8_lossy(&admin_bytes);
+    assert!(admin_docx.contains("850000.00"));
+
+    let viewer_req = Request::builder()
+        .method(Method::GET)
+        .uri("/api/v1/eqa/plans/2026/export/docx")
+        .header(header::AUTHORIZATION, format!("Bearer {viewer}"))
+        .body(Body::empty())
+        .unwrap();
+    let viewer_res = app.clone().oneshot(viewer_req).await.unwrap();
+    let viewer_bytes = axum::body::to_bytes(viewer_res.into_body(), 2 * 1024 * 1024)
+        .await
+        .unwrap();
+    let viewer_docx = String::from_utf8_lossy(&viewer_bytes);
+    assert!(!viewer_docx.contains("850000.00"));
+    assert!(viewer_docx.contains("-") || viewer_docx.contains("2 lần/năm"));
+
+    for invalid_year in [1999, 2101] {
+        let (invalid_status, invalid_body) = send_req(
+            &app,
+            Method::GET,
+            &format!("/api/v1/eqa/plans/{invalid_year}/export/docx"),
+            Some(&viewer),
+            None,
+        )
+        .await;
+        assert_eq!(invalid_status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(invalid_body["code"], "VALIDATION_FAILED");
+    }
 }
 
 #[tokio::test]
@@ -241,6 +332,19 @@ async fn eqa_rbac_lifecycle_multisample_and_capa_race() {
     )
     .await;
     assert_eq!(st, StatusCode::NOT_FOUND, "Lab B không được đọc đợt Lab A");
+    let (st, _) = send_req(
+        &app,
+        Method::GET,
+        &format!("/api/v1/eqa/rounds/{round_id}/export/review-docx"),
+        Some(&other_lab),
+        None,
+    )
+    .await;
+    assert_eq!(
+        st,
+        StatusCode::NOT_FOUND,
+        "Lab B không được xuất phiếu Lab A"
+    );
     let (st, _) = send_req(
         &app,
         Method::PATCH,
@@ -437,6 +541,16 @@ async fn eqa_void_round_excluded_from_statistics() {
         stats["data"]["fail_count"], 0,
         "đợt VOID không được tính FAIL"
     );
+
+    let (st, _) = send_req(
+        &app,
+        Method::GET,
+        &format!("/api/v1/eqa/rounds/{round_id}/export/review-docx"),
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT, "đợt VOID phải chặn xuất phiếu");
 
     let (st, charts) = send_req(
         &app,

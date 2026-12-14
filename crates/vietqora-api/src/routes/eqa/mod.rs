@@ -4,6 +4,7 @@ mod analytics;
 mod capa_link;
 #[allow(dead_code)]
 mod dto;
+mod export;
 mod lifecycle;
 mod programs;
 mod results;
@@ -35,6 +36,7 @@ pub fn router() -> Router<AppState> {
         .merge(results_write::router())
         .merge(analytics::router())
         .merge(capa_link::router())
+        .merge(export::router())
 }
 
 #[derive(Debug, Serialize)]
