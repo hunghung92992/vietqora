@@ -77,6 +77,11 @@ const config: Config = {
         md: "calc(var(--radius) - 2px)",
         sm: "calc(var(--radius) - 4px)",
       },
+      boxShadow: {
+        hairline: "0 1px 2px rgb(15 23 42 / 0.04)",
+        drawer: "-12px 0 32px rgb(15 23 42 / 0.08)",
+        dialog: "0 18px 48px rgb(15 23 42 / 0.16)",
+      },
     },
   },
   plugins: [],

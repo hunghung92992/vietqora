@@ -141,7 +141,7 @@ export function RightDrawer({
       aria-describedby={description ? descriptionId : undefined}
       {...({ closedby: preventClose ? "none" : "any" } as Record<string, string>)}
       className={cn(
-        "right-drawer fixed inset-y-0 right-0 left-auto m-0 ml-auto h-dvh max-h-dvh max-w-full border-l border-border bg-card p-0 text-card-foreground open:flex open:flex-col",
+        "right-drawer fixed inset-y-0 right-0 left-auto m-0 ml-auto h-dvh max-h-dvh max-w-full border-l border-border bg-card p-0 text-card-foreground shadow-[-12px_0_32px_rgb(15_23_42/0.08)] open:flex open:flex-col",
         SIZE_CLASSES[size],
         className,
       )}

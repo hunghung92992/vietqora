@@ -268,8 +268,14 @@ export function AppShell() {
   return (
     <div
       key={sessionEpoch}
-      className="flex min-h-dvh flex-col bg-background text-foreground"
+      className="flex min-h-dvh min-w-0 flex-col overflow-x-hidden bg-background text-foreground"
     >
+      <a
+        href="#main-content"
+        className="fixed left-4 top-2 z-[60] -translate-y-24 rounded-md bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground shadow-dialog transition-transform motion-reduce:transition-none focus:translate-y-0"
+      >
+        Đến nội dung chính
+      </a>
       {/* Super Context Banner tím đậm 32px ghim trên cùng khi SUPER_ADMIN đang vào Lab */}
       {superCtx ? (
         <div
@@ -318,7 +324,7 @@ export function AppShell() {
         <aside
           aria-label="Thanh điều hướng chính"
           className={cn(
-            "fixed inset-y-0 left-0 z-40 flex w-[252px] shrink-0 flex-col border-r border-border bg-card transition-transform duration-150 lg:visible lg:static lg:translate-x-0",
+            "fixed inset-y-0 left-0 z-40 flex w-[252px] shrink-0 flex-col border-r border-border bg-card shadow-[4px_0_18px_rgb(15_23_42/0.04)] transition-transform duration-150 lg:visible lg:static lg:translate-x-0",
             superCtx ? "top-8 lg:top-0" : "top-0",
             mobileMenuOpen ? "visible translate-x-0" : "invisible -translate-x-full",
           )}
@@ -366,7 +372,7 @@ export function AppShell() {
                       type="button"
                       onClick={() => toggleGroup(group.id)}
                       aria-expanded={isOpen}
-                      className="flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-[11px] font-semibold tracking-wide text-muted-foreground hover:bg-secondary hover:text-foreground"
+                      className="flex min-h-9 w-full items-center justify-between rounded px-2 py-1.5 text-left text-[11px] font-semibold tracking-wide text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground active:scale-[0.99] motion-reduce:transform-none"
                     >
                       <span>{group.label}</span>
                       {isOpen ? (
@@ -388,7 +394,7 @@ export function AppShell() {
                                 onClick={() => setMobileMenuOpen(false)}
                                 className={({ isActive }) =>
                                   cn(
-                                    "group relative flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-[13px] transition-colors",
+                                    "group relative flex min-h-9 items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-[13px] transition-[background-color,color,transform] duration-150 active:scale-[0.985] motion-reduce:transform-none motion-reduce:transition-colors",
                                     isActive
                                       ? "bg-accent font-semibold text-primary before:absolute before:inset-y-1 before:left-0 before:w-0.5 before:rounded-r before:bg-primary"
                                       : "font-medium text-foreground/80 hover:bg-secondary hover:text-foreground",
@@ -719,7 +725,7 @@ export function AppShell() {
           ) : null}
 
           {/* Page Content Container */}
-          <main className="min-w-0 flex-1 p-4 lg:p-5">
+          <main id="main-content" tabIndex={-1} className="min-w-0 flex-1 p-4 lg:p-5">
             <div className="mx-auto w-full max-w-[1400px]">
               <Outlet />
             </div>
