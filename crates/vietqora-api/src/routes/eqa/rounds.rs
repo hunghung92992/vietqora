@@ -1,6 +1,6 @@
 use super::dto::{CreateRoundRequest, ListRoundsQuery};
 use super::{
-    PHASE_A, RoundDto, VOID, ensure_eqa_enabled, ensure_read, ensure_write_role, map_db,
+    PHASE_A, RoundDto, VOID, ensure_approval_role, ensure_eqa_enabled, ensure_read, map_db,
     parse_date, validate_text,
 };
 use crate::auth::require_write;
@@ -65,7 +65,7 @@ async fn create(
     Extension(ctx): Extension<TenantContext>,
     Json(req): Json<CreateRoundRequest>,
 ) -> Result<(StatusCode, ApiResponse<RoundDto>), ApiError> {
-    ensure_write_role(&ctx)?;
+    ensure_approval_role(&ctx)?;
     require_write(&ctx)?;
     let code = validate_text(&req.round_code, "round_code", 64)?;
     let due = parse_date(Some(&req.due_date), "due_date")?

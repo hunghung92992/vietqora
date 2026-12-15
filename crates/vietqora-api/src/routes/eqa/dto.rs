@@ -121,6 +121,8 @@ pub struct UpdateResultRequest {
     pub u_ref: Option<f64>,
     pub qualitative_expected: Option<String>,
     pub qualitative_reported: Option<String>,
+    pub semi_quant_lab: Option<i32>,
+    pub semi_quant_peer: Option<i32>,
     pub unit: Option<String>,
     pub note: Option<String>,
 }

@@ -42,7 +42,7 @@ type LockRoundRow = (
 );
 
 pub(crate) async fn read_round(tx: &mut TenantTx<'_>, id: Uuid) -> Result<RoundDto, ApiError> {
-    let r = sqlx::query_as::<_, (Uuid,Uuid,String,String,String,Option<chrono::NaiveDate>,Option<chrono::NaiveDate>,Option<chrono::NaiveDate>,chrono::NaiveDate,i16,i64,Option<String>)>(r#"SELECT r.id,r.program_id,r.round_code,r.program_name,r.phase,r.received_date,r.analyzed_date,r.report_received_date,r.due_date,r.sample_count,COUNT(e.id) FILTER (WHERE e.verdict='FAIL'),r.integrity_hash FROM public.eqa_rounds r LEFT JOIN public.eqa_results e ON e.tenant_id=r.tenant_id AND e.round_id=r.id WHERE r.tenant_id=$1 AND r.id=$2 GROUP BY r.id"#)
+    let r = sqlx::query_as::<_, (Uuid,Uuid,String,String,String,Option<chrono::NaiveDate>,Option<chrono::NaiveDate>,Option<chrono::NaiveDate>,chrono::NaiveDate,i16,i64,Option<String>)>(r#"SELECT r.id,r.program_id,r.round_code,r.program_name,r.phase,r.received_date,r.analyzed_date,r.report_received_date,r.due_date,COUNT(e.id)::smallint,COUNT(e.id) FILTER (WHERE e.verdict='FAIL'),r.integrity_hash FROM public.eqa_rounds r LEFT JOIN public.eqa_results e ON e.tenant_id=r.tenant_id AND e.round_id=r.id WHERE r.tenant_id=$1 AND r.id=$2 GROUP BY r.id"#)
         .bind(tx.tenant_id()).bind(id).fetch_optional(tx.tx_mut().as_mut()).await.map_err(|e|map_db(e,"read round"))?
         .ok_or_else(||ApiError::not_found("Không tìm thấy đợt EQA."))?;
     Ok(RoundDto {

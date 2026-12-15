@@ -3,7 +3,7 @@ use super::dto::{
     UpdateProgramRequest as UpdateRequest,
 };
 use super::{
-    ProgramDto, ensure_eqa_enabled, ensure_read, ensure_write_role, map_db, validate_text,
+    ProgramDto, ensure_approval_role, ensure_eqa_enabled, ensure_read, map_db, validate_text,
 };
 use crate::auth::require_write;
 use crate::state::AppState;
@@ -66,7 +66,7 @@ async fn create(
     Extension(ctx): Extension<TenantContext>,
     Json(req): Json<CreateRequest>,
 ) -> Result<(StatusCode, ApiResponse<ProgramDto>), ApiError> {
-    ensure_write_role(&ctx)?;
+    ensure_approval_role(&ctx)?;
     require_write(&ctx)?;
     let provider = validate_text(&req.provider_name, "provider_name", 200)?;
     let name = validate_text(&req.program_name, "program_name", 200)?;
@@ -74,6 +74,11 @@ async fn create(
         return Err(ApiError::validation("plan_meta_json phải là object."));
     }
     crate::routes::mod011_capa::ensure_capa_zero_pii_json(&req.plan_meta_json)?;
+    let department = req
+        .department
+        .as_deref()
+        .map(|v| validate_text(v, "department", 64))
+        .transpose()?;
     let code = req
         .program_code
         .as_deref()
@@ -83,7 +88,7 @@ async fn create(
     ensure_eqa_enabled(&mut tx, &ctx).await?;
     let id = Uuid::new_v4();
     sqlx::query("INSERT INTO public.eqa_programs (id,tenant_id,provider_name,program_name,department,stat_method,program_code,cycle_year,plan_meta_json,ocr_template_json,is_active) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)")
-      .bind(id).bind(tx.tenant_id()).bind(&provider).bind(&name).bind(req.department.as_deref()).bind(&req.stat_method).bind(code).bind(req.cycle_year).bind(&req.plan_meta_json).bind(req.ocr_template_json.as_ref()).bind(req.is_active).execute(tx.tx_mut().as_mut()).await.map_err(|e| map_db(e,"create program"))?;
+      .bind(id).bind(tx.tenant_id()).bind(&provider).bind(&name).bind(department.as_deref()).bind(&req.stat_method).bind(code).bind(req.cycle_year).bind(&req.plan_meta_json).bind(req.ocr_template_json.as_ref()).bind(req.is_active).execute(tx.tx_mut().as_mut()).await.map_err(|e| map_db(e,"create program"))?;
     let row=sqlx::query_as::<_,(Uuid,String,String,Option<String>,String,Option<String>,Option<i16>,serde_json::Value,Option<serde_json::Value>,bool)>("SELECT id,provider_name,program_name,department,stat_method,program_code,cycle_year,plan_meta_json,ocr_template_json,is_active FROM public.eqa_programs WHERE tenant_id=$1 AND id=$2").bind(tx.tenant_id()).bind(id).fetch_one(tx.tx_mut().as_mut()).await.map_err(|e|map_db(e,"read program"))?;
     tx.commit().await?;
     Ok((
@@ -109,7 +114,7 @@ async fn update(
     Path(id): Path<Uuid>,
     Json(req): Json<UpdateRequest>,
 ) -> Result<ApiResponse<ProgramDto>, ApiError> {
-    ensure_write_role(&ctx)?;
+    ensure_approval_role(&ctx)?;
     require_write(&ctx)?;
     if let Some(ref v) = req.plan_meta_json {
         if !v.is_object() {
@@ -132,18 +137,21 @@ async fn update(
         .map(|v| validate_text(v, "program_name", 200))
         .transpose()?
         .unwrap_or(old.1);
-    let dept = req
-        .department
-        .as_ref()
-        .map(|v| v.as_deref())
-        .unwrap_or(old.2.as_deref());
+    let dept = match req.department.as_ref() {
+        Some(Some(value)) => Some(validate_text(value, "department", 64)?),
+        Some(None) => None,
+        None => old.2.clone(),
+    };
     let method = req.stat_method.as_deref().unwrap_or(&old.3);
-    let code = req
-        .program_code
-        .as_ref()
-        .map(|v| v.as_deref())
-        .unwrap_or(old.4.as_deref());
-    let year = req.cycle_year.unwrap_or(old.5);
+    let code = match req.program_code.as_ref() {
+        Some(Some(value)) => Some(validate_text(value, "program_code", 64)?),
+        Some(None) => None,
+        None => old.4.clone(),
+    };
+    let year = match req.cycle_year {
+        Some(value) => value,
+        None => old.5,
+    };
     let meta = req.plan_meta_json.as_ref().unwrap_or(&old.6);
     let ocr = req
         .ocr_template_json
@@ -151,15 +159,15 @@ async fn update(
         .and_then(|v| v.as_ref())
         .or(old.7.as_ref());
     let active = req.is_active.unwrap_or(old.8);
-    sqlx::query("UPDATE public.eqa_programs SET provider_name=$3,program_name=$4,department=$5,stat_method=$6,program_code=$7,cycle_year=$8,plan_meta_json=$9,ocr_template_json=$10,is_active=$11,updated_at=now() WHERE tenant_id=$1 AND id=$2").bind(tx.tenant_id()).bind(id).bind(&provider).bind(&name).bind(dept).bind(method).bind(code).bind(year).bind(meta).bind(ocr).bind(active).execute(tx.tx_mut().as_mut()).await.map_err(|e|map_db(e,"update program"))?;
+    sqlx::query("UPDATE public.eqa_programs SET provider_name=$3,program_name=$4,department=$5,stat_method=$6,program_code=$7,cycle_year=$8,plan_meta_json=$9,ocr_template_json=$10,is_active=$11,updated_at=now() WHERE tenant_id=$1 AND id=$2").bind(tx.tenant_id()).bind(id).bind(&provider).bind(&name).bind(dept.as_deref()).bind(method).bind(code.as_deref()).bind(year).bind(meta).bind(ocr).bind(active).execute(tx.tx_mut().as_mut()).await.map_err(|e|map_db(e,"update program"))?;
     tx.commit().await?;
     Ok(ApiResponse::ok(ProgramDto {
         id,
         provider_name: provider.to_owned(),
         program_name: name.to_owned(),
-        department: dept.map(ToOwned::to_owned),
+        department: dept,
         stat_method: method.to_owned(),
-        program_code: code.map(ToOwned::to_owned),
+        program_code: code,
         cycle_year: year,
         plan_meta_json: meta.clone(),
         ocr_template_json: ocr.cloned(),

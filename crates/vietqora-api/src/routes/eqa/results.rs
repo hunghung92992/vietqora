@@ -92,7 +92,7 @@ pub(crate) fn compute(req: &CreateResultRequest) -> Result<ComputedMetrics, ApiE
 
 /// Đọc 1 kết quả EQA kèm trạng thái đợt cha (dùng cho list & analytics).
 pub(crate) async fn read_result(tx: &mut TenantTx<'_>, id: Uuid) -> Result<ResultDto, ApiError> {
-    let r: PgRow = sqlx::query("SELECT e.id,e.round_id,e.test_id,e.equipment_id,e.sample_code,e.assessment_type,e.peer_tier,e.lab_value,e.z_score,e.sdi,e.bias_pct,e.en_score,e.verdict,e.unit,e.is_assessable,e.capa_ticket_id,r.phase FROM public.eqa_results e JOIN public.eqa_rounds r ON r.tenant_id=e.tenant_id AND r.id=e.round_id WHERE e.tenant_id=$1 AND e.id=$2")
+    let r: PgRow = sqlx::query("SELECT e.id,e.round_id,e.test_id,e.equipment_id,e.sample_code,e.assessment_type,e.peer_tier,e.lab_value,e.peer_mean,e.peer_sd,e.z_score,e.sdi,e.bias_pct,e.en_score,e.verdict,e.is_assessable,e.assigned_value,e.u_lab,e.u_ref,e.qualitative_expected,e.qualitative_reported,(to_jsonb(e)->>'semi_quant_lab')::integer AS semi_quant_lab,(to_jsonb(e)->>'semi_quant_peer')::integer AS semi_quant_peer,e.unit,e.note,e.capa_ticket_id,r.phase FROM public.eqa_results e JOIN public.eqa_rounds r ON r.tenant_id=e.tenant_id AND r.id=e.round_id WHERE e.tenant_id=$1 AND e.id=$2")
         .bind(tx.tenant_id())
         .bind(id)
         .fetch_optional(tx.tx_mut().as_mut())
@@ -109,13 +109,23 @@ pub(crate) async fn read_result(tx: &mut TenantTx<'_>, id: Uuid) -> Result<Resul
         assessment_type: r.get("assessment_type"),
         peer_tier: r.get("peer_tier"),
         lab_value: r.get("lab_value"),
+        peer_mean: r.get("peer_mean"),
+        peer_sd: r.get("peer_sd"),
         z_score: r.get("z_score"),
         sdi: r.get("sdi"),
         bias_pct: r.get("bias_pct"),
         en_score: r.get("en_score"),
         verdict: r.get("verdict"),
         is_assessable: r.get("is_assessable"),
+        assigned_value: r.get("assigned_value"),
+        u_lab: r.get("u_lab"),
+        u_ref: r.get("u_ref"),
+        qualitative_expected: r.get("qualitative_expected"),
+        qualitative_reported: r.get("qualitative_reported"),
+        semi_quant_lab: r.get("semi_quant_lab"),
+        semi_quant_peer: r.get("semi_quant_peer"),
         unit: r.get("unit"),
+        note: r.get("note"),
         capa_ticket_id: r.get("capa_ticket_id"),
         excluded_from_statistics: phase == VOID,
     })

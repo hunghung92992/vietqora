@@ -587,6 +587,142 @@ async fn eqa_void_round_excluded_from_statistics() {
 }
 
 #[tokio::test]
+async fn eqa_program_round_rbac_and_result_metric_patch_regressions() {
+    let (app, _state) = test_env();
+    let admin = login_token(&app, "LABA-ADM").await;
+    let staff = login_token(&app, "LABA-KTV").await;
+    let suffix = tag();
+    let (program_id, round_id) = seed_round(&app, &admin, &suffix).await;
+
+    // LAB_STAFF can enter/revise results, but cannot administer programs/rounds.
+    let (st, _) = send_req(
+        &app,
+        Method::POST,
+        "/api/v1/eqa/programs",
+        Some(&staff),
+        Some(json!({
+            "provider_name": "VEQAS",
+            "program_name": format!("Không được tạo {suffix}"),
+            "plan_meta_json": {}
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+
+    let (st, _) = send_req(
+        &app,
+        Method::PATCH,
+        &format!("/api/v1/eqa/programs/{program_id}"),
+        Some(&staff),
+        Some(json!({ "program_name": "Không được sửa" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+
+    let (st, _) = send_req(
+        &app,
+        Method::POST,
+        "/api/v1/eqa/rounds",
+        Some(&staff),
+        Some(json!({
+            "program_id": program_id,
+            "round_code": format!("R-STAFF-{suffix}"),
+            "due_date": "2026-12-31"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
+
+    let (st, created) = send_req(
+        &app,
+        Method::POST,
+        &format!("/api/v1/eqa/rounds/{round_id}/results"),
+        Some(&staff),
+        Some(json!({
+            "test_id": LAB_A_TEST_ID,
+            "sample_code": format!("PATCH-{suffix}"),
+            "assessment_type": "QUANT",
+            "peer_tier": "SAME_INSTRUMENT",
+            "lab_value": 5.85,
+            "peer_mean": 5.5,
+            "peer_sd": 0.1,
+            "assigned_value": 5.5,
+            "u_lab": 0.24,
+            "u_ref": 0.18
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED, "tạo kết quả: {created}");
+    let result_id = created["data"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(created["data"]["verdict"], "FAIL");
+
+    // PHASE_A_SUBMIT: revise inputs and verify every derived metric is recomputed.
+    let (st, phase_a) = send_req(
+        &app,
+        Method::PATCH,
+        &format!("/api/v1/eqa/results/{result_id}"),
+        Some(&staff),
+        Some(json!({
+            "peer_mean": 5.85,
+            "peer_sd": 0.1,
+            "assigned_value": 5.85,
+            "u_lab": 0.01,
+            "u_ref": 0.01
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "patch phase A: {phase_a}");
+    assert_eq!(phase_a["data"]["z_score"], 0.0);
+    assert_eq!(phase_a["data"]["sdi"], 0.0);
+    assert_eq!(phase_a["data"]["bias_pct"], 0.0);
+    assert_eq!(phase_a["data"]["en_score"], 0.0);
+    assert_eq!(phase_a["data"]["verdict"], "PASS");
+
+    // Notes retain the same Zero-PII protection as result creation.
+    let (st, _) = send_req(
+        &app,
+        Method::PATCH,
+        &format!("/api/v1/eqa/results/{result_id}"),
+        Some(&staff),
+        Some(json!({ "note": "PID|patient-identifier" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let (st, _) = send_req(
+        &app,
+        Method::POST,
+        &format!("/api/v1/eqa/rounds/{round_id}/phase-b"),
+        Some(&admin),
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+
+    // PHASE_B_EVAL remains writable by LAB_STAFF and recomputes the metrics again.
+    let (st, phase_b) = send_req(
+        &app,
+        Method::PATCH,
+        &format!("/api/v1/eqa/results/{result_id}"),
+        Some(&staff),
+        Some(json!({
+            "peer_mean": 5.5,
+            "peer_sd": 0.2,
+            "assigned_value": 5.5,
+            "u_lab": 0.24,
+            "u_ref": 0.18
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "patch phase B: {phase_b}");
+    assert!((phase_b["data"]["z_score"].as_f64().unwrap() - 1.75).abs() < 1e-12);
+    assert!((phase_b["data"]["sdi"].as_f64().unwrap() - 1.75).abs() < 1e-12);
+    assert!((phase_b["data"]["bias_pct"].as_f64().unwrap() - 6.363636363636364).abs() < 1e-12);
+    assert!((phase_b["data"]["en_score"].as_f64().unwrap() - 1.1666666666666667).abs() < 1e-12);
+    assert_eq!(phase_b["data"]["verdict"], "FAIL");
+}
+
+#[tokio::test]
 async fn eqa_cross_lab_fixture_is_isolated() {
     let (app, _state) = test_env();
     let other_lab = login_token(&app, "LABB-ADM").await;
