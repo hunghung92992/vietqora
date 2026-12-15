@@ -56,13 +56,16 @@
 ## 4. Quy Chuẩn Skill, MCP & Cổng Chất Lượng
 - **Bí mật & An toàn:** Không bao giờ đọc, in hoặc hardcode bí mật từ `.env` (chỉ đọc tên biến từ `.env.example`). Không tự nhận "đã xong" khi chưa chạy xanh đủ kiểm chứng.
 - **Báo cáo mỗi bước:** Luôn liệt kê tệp thay đổi, kết quả test/build, phát hiện từ `Claude-BugHunter` & `Code-Quality-Reviewer/Astrys` (hoặc Playwright/DevTools), và đề xuất bước tiếp theo chờ người dùng xác nhận.
+- **Frontend Design Quality:** Với mọi thay đổi `web/*`, bắt buộc đối chiếu `frontend-design` (ý đồ thị giác đặc thù sản phẩm, không dùng mẫu SaaS chung) và `apple-design` (HIG về khả năng tiếp cận, phân cấp, điều hướng, trạng thái bấm, chuyển động và modal). `modern-web-guidance` được đọc trực tiếp từ `.agents/skills/modern-web-guidance/guides/`, không gọi `npx` trong quy trình kiểm định local.
+- **Kiểm toán bảo mật cuối Phase:** `recon-skills` chỉ được dùng cho kiểm toán phòng thủ có ủy quyền trên cụm local `127.0.0.1` hoặc staging được phê duyệt; không chạy recon trên Internet hoặc mục tiêu ngoài phạm vi.
+- **Ngoại lệ có kiểm soát:** `langbot-app/langbot` chỉ được triển khai như sidecar Docker tách rời tại `deploy/langbot/`, giao tiếp duy nhất qua API/MCP Read-Only của `vietqora-api`; không trộn Python vào `crates/`, không nối thẳng tới PostgreSQL/Supabase hoặc S3.
 
 | Phạm vi | Skill / Plugin / MCP bắt buộc | Tiêu chí vượt cổng (Gate) |
 | :--- | :--- | :--- |
 | **Trước khi viết mã** | `Superpowers` (`brainstorming`/`writing-plans`/`test-driven-development`), **Context7 MCP** (tra API mới nhất: Axum, SQLx, React 19, Vite, shadcn/ui, ECharts, Three.js, Typst), **Supabase MCP** (đối chiếu schema/RLS thực tế tại `127.0.0.1:54321`) | Kế hoạch rõ bám `WEB_SPEC.md`; không đoán API cũ hay tên cột DB. |
 | **Backend (`crates/*`, `supabase/*`)** | **Claude-BugHunter** (`bug-hunter`), **code-quality-reviewer** (`Astrys`/`code-reviewer`), `verification-before-completion` | Soát Pre-auth vs `TenantTx`, atomic counter/race, IDOR chéo Lab, brute-force/replay, Zero-PII/không lộ secret. Vá **100% Critical/High** + thêm test ghim; `cargo check --workspace`, `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings` (`0` cảnh báo). |
-| **Frontend (`web/*`)** | **Taste Skill** (`frontend-design`), **Modern Web Guidance**, **Playwright MCP** / **Chrome DevTools MCP** (`browser-testing`, `a11y-debugging`), **code-quality-reviewer** (`Astrys`) | Đạt chuẩn `Clinical Compact` (§2.4) & tối giản theo vai trò (§2.5); `0` lỗi Console & `0` Network 4xx/5xx bất thường trên trình duyệt; `npm --prefix web run build` sạch. |
-| **Chốt pha / Phát hành** | `Claude-BugHunter`, `security-auditor`, `cargo audit`, `npx supabase db reset` + `pgTAP` | Vượt đủ 5 tầng `Phase-End Hardening Gate` (§5.2) trước khi người dùng chốt commit & tag. |
+| **Frontend (`web/*`)** | **`frontend-design` + `apple-design`**, **`Modern Web Guidance`** (đọc trực tiếp `.agents/skills/modern-web-guidance/guides/`), **Playwright MCP** / **Chrome DevTools MCP** (`browser-testing`, `a11y-debugging`), **code-quality-reviewer** (`Astrys`) | Đạt chuẩn `Clinical Compact` (§2.4) & tối giản theo vai trò (§2.5), có phản hồi bấm/chuyển động tôn trọng `prefers-reduced-motion`; `0` lỗi Console & `0` Network 4xx/5xx bất thường trên trình duyệt; `npm --prefix web run build` sạch. |
+| **Chốt pha / Phát hành** | `Claude-BugHunter`, `security-auditor`, **`recon-skills` (chỉ local `127.0.0.1`/staging được ủy quyền)**, `cargo audit`, `npx supabase db reset` + `pgTAP` | Vượt đủ 5 tầng `Phase-End Hardening Gate` (§5.2) trước khi người dùng chốt commit & tag. |
 
 ## 5. Vùng Bất Biến & Cổng Kết Thúc Giai Đoạn
 
@@ -76,6 +79,7 @@
 3. **Frontend & Bundle:** `npm --prefix web run typecheck && npm --prefix web run build` `0` lỗi; cấm `any`/`@ts-ignore`/`@ts-expect-error`; route mới dùng `React.lazy` + `ErrorBoundary`.
 4. **Playwright E2E xuyên suốt:** Quét toàn bộ phân hệ từ GĐ 1 đến hiện tại trên Desktop (`1440×900`) & Mobile (`375×812`) với 3 nhóm vai trò (`LAB_ADMIN`, `LAB_STAFF`, `VIEWER`): `0 console.error`, `0 pageerror`, `0` lỗi Network bất thường, `0` tràn ngang (`scrollWidth <= innerWidth`), khớp RBAC 3 lớp.
 5. **Kỷ luật sửa lỗi & Vệ sinh mã (`1 lỗi = 1 test vĩnh viễn`):** Có lỗi phải dừng chuyển pha, sửa dứt điểm + thêm test khóa lỗi + chạy lại cả 5 tầng. File mô-đun `< 400` dòng; không `.unwrap()`/`.expect()` trên đường runtime; cập nhật `HANDOFF.md`, làm sạch working tree và chờ người dùng chốt commit + Git tag.
+6. **Kiểm toán phòng thủ cuối Phase:** Khi được phê duyệt, chạy bộ `recon-skills` chỉ đối với `127.0.0.1` hoặc staging được ủy quyền; phải ghi rõ phạm vi, không quét Internet/mục tiêu ngoài phạm vi và không coi kết quả recon là thay thế cho kiểm thử ứng dụng, RLS hoặc RBAC.
 
 ## 6. Quy Ước Giao Ca Tự Động (`AGY ⇄ Codex`)
 - **Đầu phiên:** Luôn đọc `HANDOFF.md` (nếu có) và chạy `git status --short` để nối tiếp đúng trạng thái.
