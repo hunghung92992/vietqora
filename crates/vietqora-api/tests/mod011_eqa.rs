@@ -74,6 +74,30 @@ fn tag() -> String {
     Uuid::new_v4().simple().to_string()[..8].to_ascii_uppercase()
 }
 
+async fn presign_eqa_slot(
+    app: &Router,
+    token: &str,
+    round_id: &str,
+    slot: &str,
+) -> (StatusCode, Value) {
+    send_req(
+        app,
+        Method::POST,
+        "/api/v1/files/presign",
+        Some(token),
+        Some(json!({
+            "owner_module": "MOD-011",
+            "owner_id": round_id,
+            "slot_code": slot,
+            "file_name": format!("eqa-{slot}-{}.pdf", tag()),
+            "mime_type": "application/pdf",
+            "file_size_bytes": 4,
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+        })),
+    )
+    .await
+}
+
 /// Tạo chương trình + đợt EQA mới cho Lab A, trả về `(program_id, round_id)`.
 async fn seed_round(app: &Router, token: &str, suffix: &str) -> (String, String) {
     let (st, program) = send_req(
@@ -767,4 +791,84 @@ async fn eqa_cross_lab_fixture_is_isolated() {
         st == StatusCode::NOT_FOUND || st == StatusCode::UNPROCESSABLE_ENTITY,
         "FK chéo tenant phải bị chặn, nhận {st}: {idor}"
     );
+}
+
+#[tokio::test]
+async fn eqa_evidence_slots_follow_round_lifecycle_and_tenant_boundary() {
+    let (app, _state) = test_env();
+    let admin = login_token(&app, "LABA-ADM").await;
+    let staff = login_token(&app, "LABA-KTV").await;
+    let viewer = login_token(&app, "LABA-VWR").await;
+    let other_lab = login_token(&app, "LABB-ADM").await;
+    let slots = [
+        "NOTICE_GUIDANCE",
+        "PHASE_A_SUBMISSION",
+        "PHASE_B_PEER_REPORT",
+        "REVIEW_FORM_CORRECTION_EVIDENCE",
+    ];
+    let (_program_id, round_id) = seed_round(&app, &admin, &tag()).await;
+    for slot in slots {
+        let (status, body) = presign_eqa_slot(&app, &admin, &round_id, slot).await;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "presign slot {slot} phase A lỗi: {body}"
+        );
+    }
+
+    let (status, phase_b) = send_req(
+        &app,
+        Method::POST,
+        &format!("/api/v1/eqa/rounds/{round_id}/phase-b"),
+        Some(&admin),
+        Some(json!({ "review_form_json": { "form_code": "XN.QTQL.016-BM.01" } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "chuyển phase B lỗi: {phase_b}");
+    for slot in slots {
+        let (status, body) = presign_eqa_slot(&app, &admin, &round_id, slot).await;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "presign slot {slot} phase B lỗi: {body}"
+        );
+    }
+
+    let (status, locked) = send_req(
+        &app,
+        Method::POST,
+        &format!("/api/v1/eqa/rounds/{round_id}/lock"),
+        Some(&admin),
+        Some(json!({ "approval_note": "Đã phê duyệt" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "khóa đợt lỗi: {locked}");
+    for slot in slots {
+        let (status, _) = presign_eqa_slot(&app, &admin, &round_id, slot).await;
+        assert_eq!(status, StatusCode::CONFLICT, "LOCKED phải chặn slot {slot}");
+    }
+
+    let (_void_program, void_round_id) = seed_round(&app, &admin, &tag()).await;
+    let (status, _) = send_req(
+        &app,
+        Method::POST,
+        &format!("/api/v1/eqa/rounds/{void_round_id}/void"),
+        Some(&admin),
+        Some(json!({ "reason": "Hủy đợt kiểm thử" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = presign_eqa_slot(&app, &admin, &void_round_id, slots[0]).await;
+    assert_eq!(status, StatusCode::CONFLICT, "VOID phải chặn evidence");
+
+    let (status, _) = presign_eqa_slot(&app, &viewer, &round_id, slots[0]).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "VIEWER phải bị chặn presign");
+    let (status, _) = presign_eqa_slot(&app, &staff, &round_id, slots[0]).await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "LAB_STAFF không thể tải vào đợt LOCKED"
+    );
+    let (status, _) = presign_eqa_slot(&app, &other_lab, &round_id, slots[0]).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "cross-tenant phải trả 404");
 }

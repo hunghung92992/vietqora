@@ -45,6 +45,12 @@ const BYTES_PER_GIB: u128 = 1024 * 1024 * 1024;
 const MAX_SLOT_CODE_LEN: usize = 64;
 const PENDING_UPLOAD_MAX_AGE_MINS: i64 = 15;
 const LAB_LOGO_SLOT_CODE: &str = "LAB_LOGO";
+const EQA_EVIDENCE_SLOTS: [&str; 4] = [
+    "NOTICE_GUIDANCE",
+    "PHASE_A_SUBMISSION",
+    "PHASE_B_PEER_REPORT",
+    "REVIEW_FORM_CORRECTION_EVIDENCE",
+];
 
 fn validate_lab_logo_upload_constraints(
     owner_module: &str,
@@ -265,73 +271,126 @@ async fn ensure_owner_exists_for_upload(
             ));
         }
     } else if owner_module == "MOD-011" {
-        type CapaOwnerRow = (String, Option<DateTime<Utc>>, Option<Uuid>, Option<Uuid>);
-        let row: Option<CapaOwnerRow> =
-            sqlx::query_as(
+        if slot_code.is_some_and(|slot| EQA_EVIDENCE_SLOTS.contains(&slot)) {
+            ensure_eqa_round_accepts_evidence(tx, tenant_id, ctx, owner_id).await?;
+        } else {
+            ensure_capa_accepts_evidence(tx, tenant_id, ctx, owner_id, slot_code).await?;
+        }
+    }
+    Ok(())
+}
+
+/// `MOD-011` — 4 vị trí bằng chứng EQA (`NOTICE_GUIDANCE`, `PHASE_A_SUBMISSION`,
+/// `PHASE_B_PEER_REPORT`, `REVIEW_FORM_CORRECTION_EVIDENCE`) gắn vào `eqa_rounds.id`.
+/// Đợt `LOCKED` / `VOID` là bất biến nên chặn tải thêm minh chứng.
+async fn ensure_eqa_round_accepts_evidence(
+    tx: &mut TenantTx<'_>,
+    tenant_id: Uuid,
+    ctx: &TenantContext,
+    round_id: Uuid,
+) -> Result<(), ApiError> {
+    if ctx.role == RoleCode::Viewer {
+        return Err(ApiError::forbidden());
+    }
+    let phase: Option<String> = sqlx::query_scalar(
+        "SELECT phase FROM public.eqa_rounds WHERE tenant_id = $1 AND id = $2 FOR SHARE",
+    )
+    .bind(tenant_id)
+    .bind(round_id)
+    .fetch_optional(tx.tx_mut().as_mut())
+    .await
+    .map_err(|e| {
+        tracing::error!(error = %e, %tenant_id, %round_id, "ensure_eqa_round_accepts_evidence: lỗi kiểm eqa_rounds");
+        ApiError::database_unavailable()
+    })?;
+    let Some(phase) = phase else {
+        return Err(ApiError::not_found(
+            "Không tìm thấy đợt ngoại kiểm EQA tương ứng trong phòng xét nghiệm.",
+        ));
+    };
+    if phase == "LOCKED" || phase == "VOID" {
+        return Err(ApiError::record_locked(
+            "Đợt ngoại kiểm EQA đã khóa hoặc đã hủy bất biến, không thể tải thêm minh chứng.",
+        ));
+    }
+    Ok(())
+}
+
+/// `MOD-011` — nhánh CAPA cũ (giữ nguyên 100% hành vi trước Gói 3.1B-2):
+/// `owner_id` trỏ tới `capa_tickets.id`; khe bằng chứng của KTV bị giới hạn.
+async fn ensure_capa_accepts_evidence(
+    tx: &mut TenantTx<'_>,
+    tenant_id: Uuid,
+    ctx: &TenantContext,
+    owner_id: Uuid,
+    slot_code: Option<&str>,
+) -> Result<(), ApiError> {
+    type CapaOwnerRow = (String, Option<DateTime<Utc>>, Option<Uuid>, Option<Uuid>);
+    let row: Option<CapaOwnerRow> =
+        sqlx::query_as(
+            r#"
+            SELECT status, closed_at, created_by, NULLIF(part_a_json->>'assignee_id', '')::uuid
+            FROM public.capa_tickets
+            WHERE tenant_id = $1 AND id = $2
+            FOR SHARE
+            "#,
+        )
+        .bind(tenant_id)
+        .bind(owner_id)
+        .fetch_optional(tx.tx_mut().as_mut())
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, %tenant_id, %owner_id, "ensure_capa_accepts_evidence: lỗi kiểm MOD-011 owner");
+            ApiError::database_unavailable()
+        })?;
+    let Some((status, closed_at, created_by, assignee_id)) = row else {
+        return Err(ApiError::not_found(
+            "Không tìm thấy phiếu Sự cố / SKPH tương ứng trong phòng xét nghiệm.",
+        ));
+    };
+    if closed_at.is_some() || status == "CLOSED" {
+        return Err(ApiError::record_locked(
+            "Phiếu Sự cố / SKPH đã đóng bất biến, không thể tải thêm minh chứng.",
+        ));
+    }
+
+    let is_capa_approver = matches!(
+        ctx.role,
+        RoleCode::SuperAdmin | RoleCode::LabAdmin | RoleCode::TruongKhoa | RoleCode::Qa
+    );
+    if !is_capa_approver {
+        // KTV chỉ được tải minh chứng vào khe sự cố ban đầu / hành động thực hiện (cấm khe QA/phê duyệt)
+        if let Some(slot) = slot_code
+            && !matches!(slot, "PART_A_INCIDENT" | "ACTION_EVIDENCE")
+        {
+            return Err(ApiError::forbidden());
+        }
+        // KTV không được tự gắn thêm tệp khi phiếu đã ở bước Chờ đánh giá (VERIFYING)
+        if status == "VERIFYING" {
+            return Err(ApiError::forbidden());
+        }
+        let is_creator_or_assignee =
+            created_by == Some(ctx.user_id) || assignee_id == Some(ctx.user_id);
+        if !is_creator_or_assignee {
+            let is_action_assignee: bool = sqlx::query_scalar(
                 r#"
-                SELECT status, closed_at, created_by, NULLIF(part_a_json->>'assignee_id', '')::uuid
-                FROM public.capa_tickets
-                WHERE tenant_id = $1 AND id = $2
-                FOR SHARE
+                SELECT EXISTS (
+                    SELECT 1 FROM public.capa_actions
+                    WHERE tenant_id = $1 AND capa_id = $2 AND assignee_id = $3
+                )
                 "#,
             )
             .bind(tenant_id)
             .bind(owner_id)
-            .fetch_optional(tx.tx_mut().as_mut())
+            .bind(ctx.user_id)
+            .fetch_one(tx.tx_mut().as_mut())
             .await
             .map_err(|e| {
-                tracing::error!(error = %e, %tenant_id, %owner_id, "ensure_owner_exists_for_upload: lỗi kiểm MOD-011 owner");
+                tracing::error!(error = %e, %tenant_id, %owner_id, "ensure_capa_accepts_evidence: lỗi kiểm action assignee MOD-011");
                 ApiError::database_unavailable()
             })?;
-        let Some((status, closed_at, created_by, assignee_id)) = row else {
-            return Err(ApiError::not_found(
-                "Không tìm thấy phiếu Sự cố / SKPH tương ứng trong phòng xét nghiệm.",
-            ));
-        };
-        if closed_at.is_some() || status == "CLOSED" {
-            return Err(ApiError::record_locked(
-                "Phiếu Sự cố / SKPH đã đóng bất biến, không thể tải thêm minh chứng.",
-            ));
-        }
-
-        let is_capa_approver = matches!(
-            ctx.role,
-            RoleCode::SuperAdmin | RoleCode::LabAdmin | RoleCode::TruongKhoa | RoleCode::Qa
-        );
-        if !is_capa_approver {
-            // KTV chỉ được tải minh chứng vào khe sự cố ban đầu / hành động thực hiện (cấm khe QA/phê duyệt)
-            if let Some(slot) = slot_code
-                && !matches!(slot, "PART_A_INCIDENT" | "ACTION_EVIDENCE")
-            {
+            if !is_action_assignee {
                 return Err(ApiError::forbidden());
-            }
-            // KTV không được tự gắn thêm tệp khi phiếu đã ở bước Chờ đánh giá (VERIFYING)
-            if status == "VERIFYING" {
-                return Err(ApiError::forbidden());
-            }
-            let is_creator_or_assignee =
-                created_by == Some(ctx.user_id) || assignee_id == Some(ctx.user_id);
-            if !is_creator_or_assignee {
-                let is_action_assignee: bool = sqlx::query_scalar(
-                    r#"
-                    SELECT EXISTS (
-                        SELECT 1 FROM public.capa_actions
-                        WHERE tenant_id = $1 AND capa_id = $2 AND assignee_id = $3
-                    )
-                    "#,
-                )
-                .bind(tenant_id)
-                .bind(owner_id)
-                .bind(ctx.user_id)
-                .fetch_one(tx.tx_mut().as_mut())
-                .await
-                .map_err(|e| {
-                    tracing::error!(error = %e, %tenant_id, %owner_id, "ensure_owner_exists_for_upload: lỗi kiểm action assignee MOD-011");
-                    ApiError::database_unavailable()
-                })?;
-                if !is_action_assignee {
-                    return Err(ApiError::forbidden());
-                }
             }
         }
     }
