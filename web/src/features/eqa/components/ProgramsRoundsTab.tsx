@@ -28,6 +28,13 @@ function errorText(error: unknown): string {
   return error instanceof ApiError ? error.detail : error instanceof Error ? error.message : "Không thể hoàn tất thao tác.";
 }
 
+function phaseLabel(phase: EqaRound["phase"]): string {
+  if (phase === "PHASE_A_SUBMIT") return "Giai đoạn A · Nộp kết quả";
+  if (phase === "PHASE_B_EVAL") return "Giai đoạn B · Đánh giá";
+  if (phase === "LOCKED") return "Đã khóa";
+  return "Đã hủy";
+}
+
 function daysUntil(date: string): number {
   const today = new Date();
   const due = new Date(`${date}T00:00:00`);
@@ -129,31 +136,31 @@ export function ProgramsRoundsTab({ permissions }: { permissions: EqaPermissions
   return (
     <div className="space-y-4">
       {message ? <Alert><AlertDescription>{message}</AlertDescription></Alert> : null}
-      <div className="grid gap-4 xl:grid-cols-2">
-        <Card>
+      <div className="grid min-w-0 gap-4 overflow-hidden xl:grid-cols-2">
+        <Card className="min-w-0">
           <CardHeader className="flex-row items-center justify-between space-y-0">
             <CardTitle>Chương trình ngoại kiểm</CardTitle>
             {permissions.canManagePrograms ? <Button size="sm" onClick={() => { setEditingProgram(null); setDrawer("program"); }}><Plus aria-hidden="true" /> Thêm chương trình</Button> : null}
           </CardHeader>
-          <CardContent className="space-y-3">
-            <form className="grid gap-2 sm:grid-cols-[1fr_160px]" onSubmit={(event) => { event.preventDefault(); void programs.refetch(); }}>
+          <CardContent className="min-w-0 space-y-3">
+            <form className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_160px]" onSubmit={(event) => { event.preventDefault(); void programs.refetch(); }}>
               <label className="sr-only" htmlFor="eqa-program-search">Tìm chương trình</label>
               <Input id="eqa-program-search" value={programQuery} onChange={(event) => setProgramQuery(event.target.value)} placeholder="Tìm nhà cung cấp hoặc chương trình" type="search" />
               <Select aria-label="Lọc theo khoa" value={department} onChange={(event) => setDepartment(event.target.value)}><option value="">Tất cả khoa</option><option value="Hóa sinh">Hóa sinh</option><option value="Huyết học">Huyết học</option><option value="Vi sinh">Vi sinh</option></Select>
             </form>
             {programs.isError ? <Alert variant="destructive"><AlertDescription>{errorText(programs.error)}</AlertDescription></Alert> : null}
-            <div className="overflow-x-auto rounded-md border" tabIndex={0} aria-label="Danh sách chương trình EQA">
+            <div className="max-w-full overflow-x-auto rounded-md border" tabIndex={0} aria-label="Danh sách chương trình EQA">
               <table className="w-full min-w-[620px] text-sm"><thead className="bg-muted/50 text-left"><tr><th scope="col" className="px-3 py-2">Chương trình</th><th scope="col" className="px-3 py-2">Khoa</th><th scope="col" className="px-3 py-2">Năm</th><th scope="col" className="px-3 py-2">Trạng thái</th><th scope="col" className="px-3 py-2"><span className="sr-only">Thao tác</span></th></tr></thead><tbody>{items.map((item) => <tr key={item.id} className="border-t"><td className="px-3 py-2"><p className="font-medium">{item.program_name}</p><p className="text-xs text-muted-foreground">{item.provider_name}</p></td><td className="px-3 py-2">{item.department ?? "—"}</td><td className="px-3 py-2 tabular-nums">{item.cycle_year ?? "—"}</td><td className="px-3 py-2"><Badge variant={item.is_active ? "success" : "secondary"}>{item.is_active ? "Đang dùng" : "Tạm dừng"}</Badge></td><td className="px-3 py-2 text-right">{permissions.canManagePrograms ? <Button variant="ghost" size="icon" aria-label={`Sửa ${item.program_name}`} onClick={() => { setEditingProgram(item); setDrawer("program"); }}><Pencil aria-hidden="true" /></Button> : null}</td></tr>)}</tbody></table>
             </div>
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader className="flex-row items-center justify-between space-y-0"><CardTitle>Đợt mẫu EQA</CardTitle><div className="flex gap-2"><Button variant="outline" size="sm" disabled={exporting} onClick={() => void handleExport()}><Download aria-hidden="true" /> {exporting ? "Đang tải…" : `Kế hoạch ${year}`}</Button>{permissions.canManagePrograms ? <Button size="sm" onClick={() => setDrawer("round")}><Plus aria-hidden="true" /> Tạo đợt</Button> : null}</div></CardHeader>
-          <CardContent className="space-y-3">
-            <div className="grid gap-2 sm:grid-cols-[1fr_auto]"><Select aria-label="Lọc theo chương trình" value={programId} onChange={(event) => setProgramId(event.target.value)}><option value="">Tất cả chương trình</option>{items.map((item) => <option key={item.id} value={item.id}>{item.program_name}</option>)}</Select><label className="flex h-9 items-center gap-2 rounded-md border px-3 text-xs"><input type="checkbox" checked={includeVoid} onChange={(event) => setIncludeVoid(event.target.checked)} /> Hiện đợt đã hủy</label></div>
+        <Card className="min-w-0">
+          <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0"><CardTitle>Đợt mẫu EQA</CardTitle><div className="flex flex-wrap gap-2"><Button variant="outline" size="sm" disabled={exporting} onClick={() => void handleExport()}><Download aria-hidden="true" /> {exporting ? "Đang tải…" : `Kế hoạch ${year}`}</Button>{permissions.canManagePrograms ? <Button size="sm" onClick={() => setDrawer("round")}><Plus aria-hidden="true" /> Tạo đợt</Button> : null}</div></CardHeader>
+          <CardContent className="min-w-0 space-y-3">
+            <div className="grid min-w-0 gap-2 sm:grid-cols-[minmax(0,1fr)_auto]"><Select aria-label="Lọc theo chương trình" value={programId} onChange={(event) => setProgramId(event.target.value)}><option value="">Tất cả chương trình</option>{items.map((item) => <option key={item.id} value={item.id}>{item.program_name}</option>)}</Select><label className="flex min-w-0 flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-xs"><input type="checkbox" checked={includeVoid} onChange={(event) => setIncludeVoid(event.target.checked)} /> <span>Hiện đợt đã hủy</span></label></div>
             {rounds.isError ? <Alert variant="destructive"><AlertDescription>{errorText(rounds.error)}</AlertDescription></Alert> : null}
-            <div className="overflow-x-auto rounded-md border" tabIndex={0} aria-label="Danh sách đợt mẫu EQA"><table className="w-full min-w-[680px] text-sm"><thead className="bg-muted/50 text-left"><tr><th scope="col" className="px-3 py-2">Đợt mẫu</th><th scope="col" className="px-3 py-2">Chương trình</th><th scope="col" className="px-3 py-2">Hạn báo cáo</th><th scope="col" className="px-3 py-2">KQ</th><th scope="col" className="px-3 py-2"><span className="sr-only">Mở</span></th></tr></thead><tbody>{roundItems.map((item) => <tr key={item.id} className="border-t"><td className="px-3 py-2"><Link className="font-medium text-primary hover:underline" to={`?tab=results&round=${item.id}`}>{item.round_code}</Link><p className="text-xs text-muted-foreground">{item.phase}</p></td><td className="px-3 py-2">{item.program_name}</td><td className="px-3 py-2"><DueBadge date={item.due_date} phase={item.phase} /></td><td className="px-3 py-2 tabular-nums">{item.sample_count} mẫu · {item.fail_count} lỗi</td><td className="px-3 py-2 text-right"><Button asChild variant="outline" size="sm"><Link to={`?tab=results&round=${item.id}`}><RefreshCw aria-hidden="true" /> Kết quả</Link></Button></td></tr>)}</tbody></table></div>
+            <div className="max-w-full overflow-x-auto rounded-md border" tabIndex={0} aria-label="Danh sách đợt mẫu EQA"><table className="w-full min-w-[680px] text-sm"><thead className="bg-muted/50 text-left"><tr><th scope="col" className="px-3 py-2">Đợt mẫu</th><th scope="col" className="px-3 py-2">Chương trình</th><th scope="col" className="px-3 py-2">Hạn báo cáo</th><th scope="col" className="px-3 py-2">KQ</th><th scope="col" className="px-3 py-2"><span className="sr-only">Mở</span></th></tr></thead><tbody>{roundItems.map((item) => <tr key={item.id} className="border-t"><td className="px-3 py-2"><Link className="font-medium text-primary hover:underline" to={`?tab=results&round=${item.id}`}>{item.round_code}</Link><p className="text-xs text-muted-foreground">{phaseLabel(item.phase)}</p></td><td className="px-3 py-2">{item.program_name}</td><td className="px-3 py-2"><DueBadge date={item.due_date} phase={item.phase} /></td><td className="px-3 py-2 tabular-nums">{item.sample_count} mẫu · {item.fail_count} lỗi</td><td className="px-3 py-2 text-right"><Button asChild variant="outline" size="sm"><Link to={`?tab=results&round=${item.id}`}><RefreshCw aria-hidden="true" /> Kết quả</Link></Button></td></tr>)}</tbody></table></div>
           </CardContent>
         </Card>
       </div>

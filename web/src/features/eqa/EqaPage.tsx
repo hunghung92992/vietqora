@@ -8,9 +8,15 @@ import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/contexts/auth-context";
 import { eqaApi } from "./api";
 import { getEqaPermissions } from "./permissions";
+import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { ProgramsRoundsTab } from "./components/ProgramsRoundsTab";
 import { ResultsEvaluationTab } from "./components/ResultsEvaluationTab";
+import { ReviewEvidenceTab } from "./components/ReviewEvidenceTab";
 import type { EqaRound } from "./types";
+
+const AnalyticsChartsTab = React.lazy(() =>
+  import("./components/AnalyticsChartsTab").then((module) => ({ default: module.AnalyticsChartsTab })),
+);
 
 type TabId = "programs" | "results" | "analytics" | "documents";
 const TABS: Array<{ id: TabId; label: string; icon: typeof Layers3 }> = [
@@ -64,12 +70,8 @@ export function EqaPage() {
       <Card><CardContent className="p-2"><div className="grid grid-cols-2 gap-1 lg:grid-cols-4" role="tablist" aria-label="Các khu vực EQA" onKeyDown={handleTabKeyDown}>{TABS.map(({ id, label, icon: Icon }) => <button key={id} id={`eqa-tab-${id}`} ref={(node) => { if (node) tabRefs.set(id, node); else tabRefs.delete(id); }} type="button" role="tab" aria-controls={`eqa-panel-${id}`} aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} onClick={() => selectTab(id)} className={`flex min-h-10 items-center justify-center gap-2 rounded-md px-3 text-sm transition-colors ${tab === id ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}><Icon className="size-4" aria-hidden="true" />{label}</button>)}</div></CardContent></Card>
       {tab === "programs" ? <section id="eqa-panel-programs" role="tabpanel" aria-labelledby="eqa-tab-programs"><ProgramsRoundsTab permissions={permissions} /></section> : null}
       {tab === "results" ? <section id="eqa-panel-results" role="tabpanel" aria-labelledby="eqa-tab-results"><ResultsEvaluationTab roundId={roundId} round={(round.data as EqaRound | undefined) ?? null} permissions={permissions} /></section> : null}
-      {tab === "analytics" ? <section id="eqa-panel-analytics" role="tabpanel" aria-labelledby="eqa-tab-analytics"><ComingSoon title="Phân tích xu hướng" description="Biểu đồ 7 quy tắc, Peer Group và độ lệch sẽ nối vào gói tiếp theo." icon={BarChart3} /></section> : null}
-      {tab === "documents" ? <section id="eqa-panel-documents" role="tabpanel" aria-labelledby="eqa-tab-documents"><ComingSoon title="Hồ sơ ngoại kiểm" description="Kế hoạch, biểu mẫu và gói bằng chứng sẽ nối vào gói tiếp theo." icon={FileText} /></section> : null}
+      {tab === "analytics" ? <section id="eqa-panel-analytics" role="tabpanel" aria-labelledby="eqa-tab-analytics"><ErrorBoundary fallback={<Card><CardContent className="p-8 text-center text-sm text-destructive">Không thể tải biểu đồ EQA.</CardContent></Card>}><React.Suspense fallback={<Card><CardContent className="p-8 text-center text-sm text-muted-foreground">Đang tải biểu đồ…</CardContent></Card>}><AnalyticsChartsTab roundId={roundId} /></React.Suspense></ErrorBoundary></section> : null}
+      {tab === "documents" ? <section id="eqa-panel-documents" role="tabpanel" aria-labelledby="eqa-tab-documents"><ReviewEvidenceTab roundId={roundId} round={(round.data as EqaRound | undefined) ?? null} roundError={round.error} permissions={permissions} /></section> : null}
     </main>
   );
-}
-
-function ComingSoon({ title, description, icon: Icon }: { title: string; description: string; icon: typeof BarChart3 }) {
-  return <Card><CardContent className="flex min-h-44 flex-col items-center justify-center gap-2 p-8 text-center"><Icon className="size-8 text-primary/60" aria-hidden="true" /><h2 className="text-base font-semibold">{title}</h2><p className="max-w-md text-sm text-muted-foreground">{description}</p></CardContent></Card>;
 }

@@ -304,7 +304,7 @@ export function AppShell() {
         </div>
       ) : null}
 
-      <div className="flex min-h-0 flex-1">
+      <div className="flex min-h-0 min-w-0 flex-1">
         {/* Mobile drawer backdrop */}
         {mobileMenuOpen ? (
           <div
@@ -431,7 +431,7 @@ export function AppShell() {
         </aside>
 
         {/* Main workspace column */}
-        <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-w-0 flex-1 flex-col overflow-x-hidden">
           {/* Responsive Top Header: Left = Lab/Org Identity, Right = Compact Utility Cluster */}
           <header
             className={cn(
@@ -719,7 +719,7 @@ export function AppShell() {
           ) : null}
 
           {/* Page Content Container */}
-          <main className="flex-1 p-4 lg:p-5">
+          <main className="min-w-0 flex-1 p-4 lg:p-5">
             <div className="mx-auto w-full max-w-[1400px]">
               <Outlet />
             </div>
