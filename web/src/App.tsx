@@ -54,6 +54,11 @@ const ModulePlaceholderPage = lazy(() =>
     default: m.ModulePlaceholderPage,
   })),
 );
+const EqaPage = lazy(() =>
+  import("@/features/eqa/EqaPage").then((m) => ({
+    default: m.EqaPage,
+  })),
+);
 const LisBridgePage = lazy(() =>
   import("@/features/lis-bridge/LisBridgePage").then((m) => ({
     default: m.LisBridgePage,
@@ -122,13 +127,9 @@ export function App() {
                 <Route
                   path="/eqa"
                   element={
-                    <ModulePlaceholderPage
-                      moduleCode="MOD-011"
-                      phase="Giai đoạn 3 · Bước 3.1"
-                      title="Ngoại kiểm EQA (ISO 13528 & XN.QTQL.016-BM.01)"
-                      description="Quản lý đa trung tâm ngoại kiểm, đánh giá 2 giai đoạn A/B, Z-score/SDI/En, 4 biểu đồ phân tích và xuất PDF/ZIP khóa SHA-256."
-                      plannedEndpoint="/api/v1/eqa/programs, /api/v1/eqa/rounds/{id}/submit"
-                    />
+                    <ErrorBoundary>
+                      <EqaPage />
+                    </ErrorBoundary>
                   }
                 />
                 <Route path="/capa" element={<CapaPage />} />
