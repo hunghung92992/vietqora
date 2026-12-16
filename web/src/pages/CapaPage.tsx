@@ -515,22 +515,24 @@ export function CapaPage() {
             </label>
 
             <div className="flex items-center gap-1.5 sm:ml-auto">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-9 gap-1.5 px-3 text-xs font-medium"
-                disabled={listQuery.isLoading || listQuery.isError || exportingBm02}
-                onClick={() => void handleExportBm02()}
-                data-testid="capa-export-bm02-btn"
-              >
-                {exportingBm02 ? (
-                  <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-                ) : (
-                  <FileSpreadsheet className="size-3.5 text-primary" aria-hidden="true" />
-                )}
-                <span>{exportingBm02 ? "Đang xuất sổ…" : "Xuất Sổ BM.02"}</span>
-              </Button>
+              {!isViewer && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-9 gap-1.5 px-3 text-xs font-medium"
+                  disabled={listQuery.isLoading || listQuery.isError || exportingBm02}
+                  onClick={() => void handleExportBm02()}
+                  data-testid="capa-export-bm02-btn"
+                >
+                  {exportingBm02 ? (
+                    <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <FileSpreadsheet className="size-3.5 text-primary" aria-hidden="true" />
+                  )}
+                  <span>{exportingBm02 ? "Đang xuất sổ…" : "Xuất Sổ BM.02"}</span>
+                </Button>
+              )}
               {canApprove && (
                 <Button
                   type="button"
@@ -610,7 +612,16 @@ export function CapaPage() {
                         <tr
                           key={it.id}
                           onClick={() => setSelectedTicketId(it.id)}
-                          className="h-10 cursor-pointer transition-colors hover:bg-muted/35"
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter" || event.key === " ") {
+                              event.preventDefault();
+                              setSelectedTicketId(it.id);
+                            }
+                          }}
+                          tabIndex={0}
+                          role="button"
+                          aria-label={`Mở phiếu ${it.ticket_code}: ${it.title}`}
+                          className="h-10 cursor-pointer transition-colors hover:bg-muted/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                         >
                           <td className="px-3 py-1.5 whitespace-nowrap">
                             <div className="inline-flex items-center gap-1 font-mono text-xs font-semibold text-primary tabular-nums">

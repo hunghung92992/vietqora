@@ -463,7 +463,7 @@ export function EquipmentTab({
                   </Select>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5">
+                {!isViewer && <div className="flex flex-wrap items-center gap-1.5">
                   <div className="relative [anchor-scope:--equipment-export]">
                     <Button
                       type="button"
@@ -572,7 +572,8 @@ export function EquipmentTab({
                       Thêm thiết bị
                     </Button>
                   )}
-                </div>
+                </div>}
+
               </div>
             </CardContent>
           </Card>

@@ -104,6 +104,17 @@ function LazyTabLoadingFallback({ label }: { label: string }) {
   );
 }
 
+function LazyTabErrorFallback({ label }: { label: string }) {
+  return (
+    <div
+      className="flex min-h-[280px] items-center justify-center rounded-md border border-destructive/40 bg-destructive/5 px-4 text-center text-sm text-destructive"
+      role="alert"
+    >
+      <span>{label}. Vui lòng tải lại trang hoặc chọn phân khu khác.</span>
+    </div>
+  );
+}
+
 export function IqcPage() {
   const { me, isViewer, isSuperAdmin, canWrite, hasFlag } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -238,18 +249,20 @@ export function IqcPage() {
               </Badge>
             ) : null}
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              setExportDialogMounted(true);
-              setExportDialogOpen(true);
-            }}
-          >
-            <Download className="size-3.5" aria-hidden="true" />
-            <span>Xuất biểu mẫu</span>
-          </Button>
+          {!isViewer && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setExportDialogMounted(true);
+                setExportDialogOpen(true);
+              }}
+            >
+              <Download className="size-3.5" aria-hidden="true" />
+              <span>Xuất biểu mẫu</span>
+            </Button>
+          )}
         </div>
 
         <div
@@ -320,7 +333,7 @@ export function IqcPage() {
         >
           <ErrorBoundary
             fallback={
-              <LazyTabLoadingFallback label="Không thể tải biểu đồ nội kiểm" />
+              <LazyTabErrorFallback label="Không thể tải biểu đồ nội kiểm" />
             }
           >
             <React.Suspense
@@ -351,7 +364,7 @@ export function IqcPage() {
         >
           <ErrorBoundary
             fallback={
-              <LazyTabLoadingFallback label="Không thể tải thống kê Six Sigma" />
+              <LazyTabErrorFallback label="Không thể tải thống kê Six Sigma" />
             }
           >
             <React.Suspense
@@ -381,7 +394,7 @@ export function IqcPage() {
         >
           <ErrorBoundary
             fallback={
-              <LazyTabLoadingFallback label="Không thể tải lịch IQC & Hard-Lock" />
+              <LazyTabErrorFallback label="Không thể tải lịch IQC & Hard-Lock" />
             }
           >
             <React.Suspense
@@ -410,7 +423,7 @@ export function IqcPage() {
         >
           <ErrorBoundary
             fallback={
-              <LazyTabLoadingFallback label="Không thể tải IQC Định tính & Tách chiết" />
+              <LazyTabErrorFallback label="Không thể tải IQC Định tính & Tách chiết" />
             }
           >
             <React.Suspense

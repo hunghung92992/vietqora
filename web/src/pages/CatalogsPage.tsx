@@ -97,14 +97,18 @@ export function CatalogsPage() {
   };
 
   function handleTabKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
-    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
     e.preventDefault();
     const idx = visibleTabs.findIndex((tab) => tabRefs.current[tab] === e.target);
     if (idx === -1) return;
     const nextIdx =
-      e.key === "ArrowRight"
-        ? (idx + 1) % visibleTabs.length
-        : (idx - 1 + visibleTabs.length) % visibleTabs.length;
+      e.key === "Home"
+        ? 0
+        : e.key === "End"
+          ? visibleTabs.length - 1
+          : e.key === "ArrowRight"
+            ? (idx + 1) % visibleTabs.length
+            : (idx - 1 + visibleTabs.length) % visibleTabs.length;
     tabRefs.current[visibleTabs[nextIdx]]?.focus();
   }
 
@@ -177,6 +181,7 @@ export function CatalogsPage() {
                 role="tab"
                 tabIndex={effectiveTab === tab ? 0 : -1}
                 aria-selected={effectiveTab === tab}
+                aria-controls={`panel-catalogs-${tab}`}
                 onClick={() => handleSelectTab(tab)}
                 className={cn(
                   "relative inline-flex flex-1 shrink-0 basis-[max-content] items-center justify-center gap-1.5 rounded-md px-2 py-2 text-xs font-semibold whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-3 sm:text-sm",

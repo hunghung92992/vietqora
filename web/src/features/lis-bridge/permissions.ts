@@ -7,12 +7,14 @@ export function getLisBridgePermissions(me: MeResponse | null): LisBridgePermiss
   const role = me?.role ?? "VIEWER";
   const canAdminister = ADMIN_ROLES.has(role);
   const canOperate = canAdminister || role === "LAB_STAFF";
+  const canManageSandbox =
+    canAdminister || Boolean(me?.permission_flags.includes("MANAGE_LIS_BRIDGE_SANDBOX"));
   return {
     role,
     canAdminister,
     canOperate,
     canReplay: canOperate,
-    canEditMappings: canOperate,
+    canEditMappings: canManageSandbox,
     canProcessQuarantine: canOperate,
   };
 }
