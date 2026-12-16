@@ -872,3 +872,167 @@ async fn eqa_evidence_slots_follow_round_lifecycle_and_tenant_boundary() {
     let (status, _) = presign_eqa_slot(&app, &other_lab, &round_id, slots[0]).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "cross-tenant phải trả 404");
 }
+
+fn crc32_ieee(data: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for &b in data {
+        crc ^= u32::from(b);
+        for _ in 0..8 {
+            crc = (crc >> 1) ^ (0xEDB8_8320 & 0u32.wrapping_sub(crc & 1));
+        }
+    }
+    !crc
+}
+
+fn verify_docx_zip(bytes: &[u8]) -> std::collections::HashMap<String, String> {
+    assert!(bytes.len() >= 22, "tệp DOCX quá ngắn");
+    let eocd_off = bytes.len() - 22;
+    assert_eq!(&bytes[eocd_off..eocd_off + 4], b"PK\x05\x06", "thiếu EOCD");
+    let count = u16::from_le_bytes([bytes[eocd_off + 10], bytes[eocd_off + 11]]) as usize;
+    let cd_size = u32::from_le_bytes([
+        bytes[eocd_off + 12],
+        bytes[eocd_off + 13],
+        bytes[eocd_off + 14],
+        bytes[eocd_off + 15],
+    ]) as usize;
+    let cd_off = u32::from_le_bytes([
+        bytes[eocd_off + 16],
+        bytes[eocd_off + 17],
+        bytes[eocd_off + 18],
+        bytes[eocd_off + 19],
+    ]) as usize;
+    assert_eq!(
+        cd_off + cd_size,
+        eocd_off,
+        "Central Directory size/offset sai"
+    );
+
+    let mut pos = cd_off;
+    let mut entries = std::collections::HashMap::new();
+    for _ in 0..count {
+        assert_eq!(
+            &bytes[pos..pos + 4],
+            b"PK\x01\x02",
+            "Central Directory header hỏng tại {pos}"
+        );
+        let method = u16::from_le_bytes([bytes[pos + 10], bytes[pos + 11]]);
+        let dos_date = u16::from_le_bytes([bytes[pos + 14], bytes[pos + 15]]);
+        let crc = u32::from_le_bytes([
+            bytes[pos + 16],
+            bytes[pos + 17],
+            bytes[pos + 18],
+            bytes[pos + 19],
+        ]);
+        let comp = u32::from_le_bytes([
+            bytes[pos + 20],
+            bytes[pos + 21],
+            bytes[pos + 22],
+            bytes[pos + 23],
+        ]) as usize;
+        let uncomp = u32::from_le_bytes([
+            bytes[pos + 24],
+            bytes[pos + 25],
+            bytes[pos + 26],
+            bytes[pos + 27],
+        ]) as usize;
+        let name_len = u16::from_le_bytes([bytes[pos + 28], bytes[pos + 29]]) as usize;
+        let extra_len = u16::from_le_bytes([bytes[pos + 30], bytes[pos + 31]]) as usize;
+        let comment_len = u16::from_le_bytes([bytes[pos + 32], bytes[pos + 33]]) as usize;
+        let lfh_off = u32::from_le_bytes([
+            bytes[pos + 42],
+            bytes[pos + 43],
+            bytes[pos + 44],
+            bytes[pos + 45],
+        ]) as usize;
+        assert_eq!(method, 0);
+        assert_ne!(dos_date, 0);
+        assert_eq!(comp, uncomp);
+        let name = std::str::from_utf8(&bytes[pos + 46..pos + 46 + name_len])
+            .expect("tên file UTF-8")
+            .to_owned();
+        pos += 46 + name_len + extra_len + comment_len;
+
+        assert_eq!(&bytes[lfh_off..lfh_off + 4], b"PK\x03\x04");
+        let lfh_name_len = u16::from_le_bytes([bytes[lfh_off + 26], bytes[lfh_off + 27]]) as usize;
+        let lfh_extra_len = u16::from_le_bytes([bytes[lfh_off + 28], bytes[lfh_off + 29]]) as usize;
+        assert_eq!(lfh_name_len, name_len);
+        let data_start = lfh_off + 30 + lfh_name_len + lfh_extra_len;
+        let data = &bytes[data_start..data_start + comp];
+        assert_eq!(crc32_ieee(data), crc, "CRC-32 sai cho {name}");
+        let xml = std::str::from_utf8(data).expect("XML UTF-8").to_owned();
+        entries.insert(name, xml);
+    }
+    assert_eq!(pos, eocd_off);
+    entries
+}
+
+async fn send_binary(
+    app: &Router,
+    uri: &str,
+    bearer: &str,
+) -> (StatusCode, Option<String>, Vec<u8>) {
+    let req = Request::builder()
+        .method(Method::GET)
+        .uri(uri)
+        .header(header::AUTHORIZATION, format!("Bearer {bearer}"))
+        .body(Body::empty())
+        .unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    let status = res.status();
+    let ct = res
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    let bytes = axum::body::to_bytes(res.into_body(), 4 * 1024 * 1024)
+        .await
+        .unwrap()
+        .to_vec();
+    (status, ct, bytes)
+}
+
+#[tokio::test]
+async fn eqa_docx_exports_produce_valid_zip_and_ooxml() {
+    let (app, _state) = test_env();
+    let admin = login_token(&app, "LABA-ADM").await;
+    let suffix = tag();
+    let (_program_id, round_id) = seed_round(&app, &admin, &suffix).await;
+
+    let (st, ct, plan_bytes) =
+        send_binary(&app, "/api/v1/eqa/plans/2026/export/docx", &admin).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(
+        ct.as_deref(),
+        Some("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+    );
+    let plan_entries = verify_docx_zip(&plan_bytes);
+    let plan_doc = plan_entries
+        .get("word/document.xml")
+        .expect("plan document.xml");
+    assert!(plan_doc.contains("KẾ HOẠCH Thực hiện ngoại kiểm 2026"));
+    assert!(
+        plan_doc.find("<w:footerReference").unwrap() < plan_doc.find("<w:pgSz").unwrap(),
+        "sectPr phải đặt footerReference trước pgSz"
+    );
+
+    let (st, ct, review_bytes) = send_binary(
+        &app,
+        &format!("/api/v1/eqa/rounds/{round_id}/export/review-docx"),
+        &admin,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(
+        ct.as_deref(),
+        Some("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+    );
+    let review_entries = verify_docx_zip(&review_bytes);
+    let review_doc = review_entries
+        .get("word/document.xml")
+        .expect("review document.xml");
+    assert!(review_doc.contains("XN.QTQL.016-BM.01"));
+    assert!(
+        review_doc.find("<w:footerReference").unwrap() < review_doc.find("<w:pgSz").unwrap(),
+        "sectPr phải đặt footerReference trước pgSz"
+    );
+}

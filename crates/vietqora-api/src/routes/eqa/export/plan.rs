@@ -169,7 +169,8 @@ async fn handler(
             .ok_or_else(|| ApiError::validation(CALC_OVERFLOW))?;
     }
     let mut body = p("CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM", true);
-    body.push_str(&p(&format!("{org}\n{dept}"), true));
+    body.push_str(&p(&org, true));
+    body.push_str(&p(&dept, true));
     body.push_str(&p(
         &format!("Số: ....../KH.XN · KẾ HOẠCH Thực hiện ngoại kiểm {year}"),
         true,
