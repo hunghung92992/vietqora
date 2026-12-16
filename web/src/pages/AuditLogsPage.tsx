@@ -278,6 +278,10 @@ export function AuditLogsPage() {
         </Alert>
       ) : null}
 
+      <div className="sr-only" role="status" aria-live="polite">
+        {verifyMutation.isPending ? "Đang kiểm tra toàn vẹn chuỗi băm…" : ""}
+      </div>
+
       {verifyError ? (
         <Alert variant="destructive" aria-live="assertive">
           <AlertCircle aria-hidden="true" />
@@ -407,17 +411,19 @@ export function AuditLogsPage() {
         role="region"
         tabIndex={0}
         aria-label="Bảng Nhật ký Kiểm toán"
+        aria-busy={logsQuery.isFetching}
       >
         <table className="clinical-table">
+          <caption className="sr-only">Nhật ký kiểm toán bất biến của phòng xét nghiệm</caption>
           <thead>
             <tr>
-              <th className="num-col w-20">ID</th>
-              <th>Thời gian</th>
-              <th>Phân hệ</th>
-              <th>Hành động</th>
-              <th>Tác nhân</th>
-              <th>Hash (SHA-256)</th>
-              <th className="num-col">Chi tiết</th>
+              <th scope="col" className="num-col w-20">ID</th>
+              <th scope="col">Thời gian</th>
+              <th scope="col">Phân hệ</th>
+              <th scope="col">Hành động</th>
+              <th scope="col">Tác nhân</th>
+              <th scope="col">Hash (SHA-256)</th>
+              <th scope="col" className="num-col">Chi tiết</th>
             </tr>
           </thead>
           <tbody>
@@ -432,11 +438,14 @@ export function AuditLogsPage() {
               </tr>
             ) : items.length === 0 ? (
               <tr>
-                <td
-                  colSpan={7}
-                  className="py-8 text-center text-xs text-muted-foreground"
-                >
-                  Chưa có bản ghi kiểm toán nào phù hợp bộ lọc.
+                <td colSpan={7} className="py-8 text-center text-xs text-muted-foreground">
+                  {applied.moduleCode ||
+                  applied.action ||
+                  applied.highRisk !== "all" ||
+                  applied.fromDate ||
+                  applied.toDate
+                    ? "Không có bản ghi phù hợp bộ lọc. Hãy đặt lại bộ lọc để xem toàn bộ nhật ký."
+                    : "Chưa có bản ghi kiểm toán nào."}
                 </td>
               </tr>
             ) : (

@@ -29,6 +29,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/contexts/auth-context";
 import { ApiError, saveLabStatusHint } from "@/lib/api";
+import { ROLE_METADATA } from "@/lib/types";
 
 function formatMmSs(totalSeconds: number): string {
   const s = Math.max(0, Math.floor(totalSeconds));
@@ -211,6 +212,13 @@ export function LoginPage() {
 
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground lg:flex-row">
+      <div className="sr-only" role="status" aria-live="polite">
+        {submitting
+          ? mfaChallengeToken
+            ? "Đang xác minh mã 2FA…"
+            : "Đang xác thực đăng nhập…"
+          : ""}
+      </div>
       {/* Left clinical identity panel */}
       <section className="flex flex-col justify-center border-b border-border bg-primary px-6 py-8 text-primary-foreground lg:w-[420px] lg:shrink-0 lg:border-b-0 lg:border-r lg:px-9 lg:py-12">
         <div className="space-y-6">
@@ -235,7 +243,7 @@ export function LoginPage() {
               <AlertTitle>Phiên làm việc đang hoạt động</AlertTitle>
               <AlertDescription className="mt-1.5 flex items-center justify-between gap-2">
                 <span className="truncate">
-                  {me.user.full_name} ({me.role})
+                  {me.user.full_name} ({ROLE_METADATA[me.role]?.short ?? "Người dùng"})
                 </span>
                 <Button asChild size="sm" variant="outline">
                   <Link

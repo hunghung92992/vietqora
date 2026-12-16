@@ -354,6 +354,9 @@ function LabStaffDashboard({
           <AlertDescription>{data.errorMessage}</AlertDescription>
         </Alert>
       ) : null}
+      <div className="sr-only" role="status" aria-live="polite">
+        {data.isLoading ? "Đang cập nhật dữ liệu trong ca trực…" : ""}
+      </div>
 
       {/* 4 Nút tác vụ lớn hằng ngày của KTV */}
       <section aria-label="Thao tác nhanh trong ca trực" className="space-y-2.5">
@@ -584,6 +587,9 @@ function ViewerDashboard({
           <AlertDescription>{data.errorMessage}</AlertDescription>
         </Alert>
       ) : null}
+      <div className="sr-only" role="status" aria-live="polite">
+        {data.isLoading ? "Đang tải các chỉ số tổng quan…" : ""}
+      </div>
 
       {/* 5 Thẻ chỉ số đọc nhanh kèm lối tắt tra cứu */}
       <section
@@ -934,11 +940,12 @@ export function DashboardPage() {
             aria-label="Bảng tóm tắt 7 cờ quyền nhạy cảm của phiên hiện tại"
           >
             <table className="clinical-table">
+              <caption className="sr-only">Bảy cờ quyền nhạy cảm và trạng thái cấp quyền của phiên hiện tại</caption>
               <thead>
                 <tr>
-                  <th>Mã cờ quyền</th>
-                  <th>Mô tả nghiệp vụ</th>
-                  <th className="num-col">Trạng thái</th>
+                  <th scope="col">Mã cờ quyền</th>
+                  <th scope="col">Mô tả nghiệp vụ</th>
+                  <th scope="col" className="num-col">Trạng thái</th>
                 </tr>
               </thead>
               <tbody>

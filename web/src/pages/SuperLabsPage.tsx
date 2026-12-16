@@ -148,7 +148,7 @@ export function SuperLabsPage() {
       setManageLab(null);
       setManageError(null);
       setFeedbackBanner(
-        `Đã cập nhật Lab ${updated.code} sang trạng thái ${updated.lab_code} (${updated.status}).`,
+        `Đã cập nhật Lab ${updated.code} sang trạng thái ${LAB_STATUS_META[updated.status].label}.`,
       );
       void queryClient.invalidateQueries({ queryKey: ["super-labs"] });
     },
@@ -185,6 +185,12 @@ export function SuperLabsPage() {
     setSwitchTarget(lab);
     setSwitchReason("Hỗ trợ kỹ thuật & kiểm định cấu hình Lab");
     setSwitchError(null);
+  };
+
+  const resetFilters = () => {
+    setStatusFilter("");
+    setSearchQuery("");
+    setAppliedSearch("");
   };
 
   const handleConfirmSwitch = async (
@@ -266,7 +272,7 @@ export function SuperLabsPage() {
       </div>
 
       {feedbackBanner ? (
-        <Alert variant="success" aria-live="polite">
+        <Alert variant="success" role="status" aria-live="polite">
           <Building2 aria-hidden="true" />
           <AlertTitle>Cập nhật thành công</AlertTitle>
           <AlertDescription>{feedbackBanner}</AlertDescription>
@@ -380,6 +386,10 @@ export function SuperLabsPage() {
       </Card>
 
       {/* Labs table */}
+      <div className="sr-only" role="status" aria-live="polite">
+        {labsQuery.isFetching ? "Đang tải danh sách phòng xét nghiệm…" : ""}
+      </div>
+
       {labsQuery.isError ? (
         <Alert variant="destructive">
           <AlertCircle aria-hidden="true" />
@@ -397,18 +407,20 @@ export function SuperLabsPage() {
         role="region"
         tabIndex={0}
         aria-label="Bảng danh sách phòng xét nghiệm"
+        aria-busy={labsQuery.isFetching}
       >
         <table className="clinical-table">
+          <caption className="sr-only">Danh sách các phòng xét nghiệm và trạng thái vận hành</caption>
           <thead>
             <tr>
-              <th>Mã Lab</th>
-              <th>Tên Phòng Xét nghiệm</th>
-              <th>Trạng thái</th>
-              <th>Gói thuê bao</th>
-              <th className="num-col">Nhân sự</th>
-              <th className="num-col">Hạn mức S3</th>
-              <th className="num-col">Hết hạn</th>
-              <th className="num-col">Thao tác</th>
+              <th scope="col">Mã Lab</th>
+              <th scope="col">Tên Phòng Xét nghiệm</th>
+              <th scope="col">Trạng thái</th>
+              <th scope="col">Gói thuê bao</th>
+              <th scope="col" className="num-col">Nhân sự</th>
+              <th scope="col" className="num-col">Hạn mức S3</th>
+              <th scope="col" className="num-col">Hết hạn</th>
+              <th scope="col" className="num-col">Thao tác</th>
             </tr>
           </thead>
           <tbody>
@@ -427,7 +439,16 @@ export function SuperLabsPage() {
                   colSpan={8}
                   className="py-8 text-center text-xs text-muted-foreground"
                 >
-                  Không có phòng xét nghiệm nào khớp điều kiện lọc.
+                  {statusFilter || appliedSearch ? (
+                    <span className="inline-flex flex-col items-center gap-2">
+                      <span>Không có phòng xét nghiệm nào khớp điều kiện lọc.</span>
+                      <Button type="button" variant="outline" size="sm" onClick={resetFilters}>
+                        Đặt lại bộ lọc
+                      </Button>
+                    </span>
+                  ) : (
+                    "Chưa có phòng xét nghiệm nào trong hệ thống."
+                  )}
                 </td>
               </tr>
             ) : (

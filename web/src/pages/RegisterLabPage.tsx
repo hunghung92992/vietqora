@@ -84,6 +84,9 @@ export function RegisterLabPage() {
 
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center bg-background p-4 lg:p-8">
+      <div className="sr-only" role="status" aria-live="polite">
+        {submitting ? "Đang gửi hồ sơ đăng ký phòng xét nghiệm…" : ""}
+      </div>
       <div className="w-full max-w-xl space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-1">
@@ -106,7 +109,7 @@ export function RegisterLabPage() {
           <Card>
             <CardHeader className="border-b border-border bg-background/60">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 text-success">
+                <div className="flex items-center gap-2 text-success" role="status" aria-live="polite">
                   <CheckCircle2 className="size-5" aria-hidden="true" />
                   <CardTitle className="text-base text-foreground">
                     Đã tiếp nhận hồ sơ đăng ký Lab

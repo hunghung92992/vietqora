@@ -148,7 +148,14 @@ export function LabStatusPage() {
           </CardHeader>
 
           <CardContent className="space-y-4 pt-4">
-            <form onSubmit={handleSubmit} className="flex items-end gap-2">
+            <div className="sr-only" role="status" aria-live="polite">
+              {loading ? "Đang tra cứu trạng thái phòng xét nghiệm…" : ""}
+            </div>
+            <form
+              onSubmit={handleSubmit}
+              className="flex items-end gap-2"
+              aria-busy={loading}
+            >
               <div className="flex-1 space-y-1.5">
                 <Label htmlFor="status-lab-code">Mã phòng xét nghiệm</Label>
                 <Input

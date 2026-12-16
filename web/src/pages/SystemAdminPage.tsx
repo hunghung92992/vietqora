@@ -522,7 +522,12 @@ export function SystemAdminPage() {
       </div>
 
       {bannerSuccess ? (
-        <Alert variant="success" aria-live="polite" data-testid="admin-success-banner">
+        <Alert
+          variant="success"
+          role="status"
+          aria-live="polite"
+          data-testid="admin-success-banner"
+        >
           <CheckCircle2 aria-hidden="true" />
           <AlertTitle>Đã ghi nhận thay đổi</AlertTitle>
           <AlertDescription>{bannerSuccess}</AlertDescription>
@@ -658,6 +663,10 @@ export function SystemAdminPage() {
             </Alert>
           ) : null}
 
+          <div className="sr-only" role="status" aria-live="polite">
+            {usersQuery.isFetching ? "Đang tải danh sách nhân sự…" : ""}
+          </div>
+
           {usersQuery.isError ? (
             <Alert variant="destructive">
               <AlertCircle aria-hidden="true" />
@@ -674,17 +683,19 @@ export function SystemAdminPage() {
             role="region"
             tabIndex={0}
             aria-label="Bảng nhân sự phòng xét nghiệm"
+            aria-busy={usersQuery.isFetching}
           >
             <table className="clinical-table">
+              <caption className="sr-only">Danh sách nhân sự và trạng thái tài khoản trong phòng xét nghiệm</caption>
               <thead>
                 <tr>
-                  <th>Mã NV</th>
-                  <th>Họ tên & Email</th>
-                  <th>Vai trò (Lớp 1)</th>
-                  <th>Lớp 2 & Phạm vi</th>
-                  <th>2FA</th>
-                  <th>Trạng thái</th>
-                  <th className="num-col">Thao tác</th>
+                  <th scope="col">Mã NV</th>
+                  <th scope="col">Họ tên & Email</th>
+                  <th scope="col">Vai trò</th>
+                  <th scope="col">Quyền và phạm vi</th>
+                  <th scope="col">2FA</th>
+                  <th scope="col">Trạng thái</th>
+                  <th scope="col" className="num-col">Thao tác</th>
                 </tr>
               </thead>
               <tbody>
@@ -699,11 +710,8 @@ export function SystemAdminPage() {
                   </tr>
                 ) : users.length === 0 ? (
                   <tr>
-                    <td
-                      colSpan={7}
-                      className="py-8 text-center text-xs text-muted-foreground"
-                    >
-                      Chưa có tài khoản thành viên nào.
+                    <td colSpan={7} className="py-8 text-center text-xs text-muted-foreground">
+                      Chưa có tài khoản nhân sự nào. Hãy chọn “Thêm nhân sự” để bắt đầu.
                     </td>
                   </tr>
                 ) : (
