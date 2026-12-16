@@ -4,6 +4,7 @@
 
 pub mod auth;
 pub mod config;
+pub mod config_ai;
 pub mod routes;
 pub mod state;
 

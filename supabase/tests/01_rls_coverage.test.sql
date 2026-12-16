@@ -7,18 +7,21 @@ begin;
 
 select plan(10);
 
--- 1) Đúng 66 bảng nghiệp vụ trong schema public (M00-M24).
+-- 1) Đúng 69 bảng nghiệp vụ trong schema public (M00-M25).
 select is(
   (select count(*)::integer from pg_tables where schemaname = 'public'),
-  66,
-  'Schema public bao gom 66 bang (M00-M24)'
+  69,
+  'Schema public bao gom 69 bang (M00-M25)'
 );
 
--- 2) Danh sách 66 bảng khớp chính xác danh mục chuẩn v3.0-RS + M15-M24.
+-- 2) Danh sách 69 bảng khớp chính xác danh mục chuẩn v3.0-RS + M15-M25.
 select is(
   (select array_agg(tablename::text order by tablename::text)
      from pg_tables where schemaname = 'public'),
   array[
+    'ai_conversations',
+    'ai_messages',
+    'ai_usage_daily',
     'alerts',
     'audit_logs',
     'auth_mfa_challenges',

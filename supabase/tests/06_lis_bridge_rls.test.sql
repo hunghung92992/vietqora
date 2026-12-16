@@ -184,11 +184,11 @@ select is(
   'vietqora_api duoc cap EXECUTE token lookup helper'
 );
 
--- 14) Tong so bang la 66 sau M24
+-- 14) Tong so bang la 69 sau M25
 select is(
   (select count(*)::integer from pg_tables where schemaname = 'public'),
-  66,
-  'Tong so bang public sau M24 migration la 66 bang'
+  69,
+  'Tong so bang public sau M25 migration la 69 bang'
 );
 
 -- 13-20) Policy counts verification for all 7 tables

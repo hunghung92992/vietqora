@@ -1,5 +1,6 @@
 //! Trạng thái dùng chung giữa các handler Axum.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use sqlx::PgPool;
@@ -7,7 +8,8 @@ use vietqora_db::create_lazy_pool;
 use vietqora_storage::StorageClient;
 
 use crate::auth::{AuthSecurityStore, GoTrueClient, JwksVerifier, TotpCrypto};
-use crate::config::Config;
+use crate::config::{Config, DEFAULT_AI_DAILY_QUOTA};
+use crate::routes::assistant::provider::{LlmProvider, build_provider};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -17,6 +19,8 @@ pub struct AppState {
     pub totp: TotpCrypto,
     pub auth_security: AuthSecurityStore,
     pub storage: Option<StorageClient>,
+    pub ai_provider: Option<Arc<dyn LlmProvider>>,
+    pub ai_daily_quota: i32,
     pub cookie_secure: bool,
 }
 
@@ -54,6 +58,16 @@ impl AppState {
                     None
                 }
             });
+        let (ai_provider, ai_daily_quota) = match config.ai.as_ref() {
+            Some(ai_cfg) => match build_provider(ai_cfg) {
+                Ok(provider) => (Some(provider), ai_cfg.daily_quota_per_tenant),
+                Err(err) => {
+                    tracing::warn!(error = %err, "Không khởi tạo được LlmProvider");
+                    (None, ai_cfg.daily_quota_per_tenant)
+                }
+            },
+            None => (None, DEFAULT_AI_DAILY_QUOTA),
+        };
         let cookie_secure = !config.app_env.eq_ignore_ascii_case("development")
             && !config.app_env.eq_ignore_ascii_case("test");
 
@@ -73,7 +87,20 @@ impl AppState {
             totp,
             auth_security: AuthSecurityStore::new(),
             storage,
+            ai_provider,
+            ai_daily_quota,
             cookie_secure,
         })
+    }
+
+    /// Ghi đè `LlmProvider` và hạn mức ngày cho kiểm thử tự động offline.
+    pub fn with_ai_provider(
+        mut self,
+        provider: Option<Arc<dyn LlmProvider>>,
+        daily_quota: i32,
+    ) -> Self {
+        self.ai_provider = provider;
+        self.ai_daily_quota = daily_quota;
+        self
     }
 }

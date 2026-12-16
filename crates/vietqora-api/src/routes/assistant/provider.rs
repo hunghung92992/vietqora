@@ -1,0 +1,245 @@
+//! Adapter nhà cung cấp LLM (`Gemini`, `OpenAI-compatible` và `MockLlmProvider`).
+//!
+//! Toàn bộ lời gọi HTTP dùng `reqwest` + `rustls`, timeout `30s`, connect timeout `5s`,
+//! tắt tự động redirect (chống SSRF / rò rỉ header `x-goog-api-key`), giới hạn kích thước
+//! phản hồi tối đa `2 MiB` và tuyệt đối không `.unwrap()`.
+
+use std::collections::VecDeque;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde_json::Value;
+use vietqora_domain::{ApiError, ErrorCode};
+
+use crate::config::{AiConfig, AiProviderKind};
+
+use super::dto::{LlmRequest, LlmResponse};
+use super::provider_gemini::{build_gemini_payload, parse_gemini_response};
+use super::provider_openai::{build_openai_payload, parse_openai_response};
+
+const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
+const DEFAULT_GEMINI_BASE_URL: &str = "https://generativelanguage.googleapis.com/v1beta";
+const DEFAULT_OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
+
+pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
+
+/// Trait trừu tượng hóa nhà cung cấp LLM (Cloud hoặc Ollama/vLLM nội bộ).
+pub trait LlmProvider: Send + Sync {
+    fn complete<'a>(&'a self, req: LlmRequest) -> BoxFuture<'a, Result<LlmResponse, ApiError>>;
+}
+
+/// Khởi tạo `LlmProvider` tương ứng từ [`AiConfig`].
+pub fn build_provider(cfg: &AiConfig) -> Result<Arc<dyn LlmProvider>, ApiError> {
+    let client = reqwest::Client::builder()
+        .connect_timeout(CONNECT_TIMEOUT)
+        .timeout(HTTP_TIMEOUT)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|_| ApiError::internal())?;
+
+    match cfg.provider {
+        AiProviderKind::Gemini => Ok(Arc::new(GeminiProvider {
+            client,
+            base_url: cfg
+                .base_url
+                .clone()
+                .unwrap_or_else(|| DEFAULT_GEMINI_BASE_URL.to_owned()),
+            api_key: cfg.api_key.clone(),
+            model: cfg.model.clone(),
+        })),
+        AiProviderKind::OpenAiCompatible => Ok(Arc::new(OpenAiCompatProvider {
+            client,
+            base_url: cfg
+                .base_url
+                .clone()
+                .unwrap_or_else(|| DEFAULT_OPENAI_BASE_URL.to_owned()),
+            api_key: cfg.api_key.clone(),
+            model: cfg.model.clone(),
+        })),
+    }
+}
+
+async fn read_json_bounded(mut resp: reqwest::Response) -> Result<Value, ApiError> {
+    if let Some(len) = resp.content_length()
+        && len > MAX_RESPONSE_BYTES as u64
+    {
+        return Err(ApiError::new(
+            ErrorCode::Internal,
+            "Phản hồi từ dịch vụ AI vượt quá giới hạn kích thước cho phép.",
+        ));
+    }
+    let mut buf = Vec::new();
+    while let Some(chunk) = resp.chunk().await.map_err(|err| {
+        tracing::warn!(error = %err.without_url(), "Lỗi đọc luồng phản hồi từ dịch vụ AI");
+        ApiError::new(
+            ErrorCode::DatabaseUnavailable,
+            "Dịch vụ Trợ lý AI tạm thời gián đoạn.",
+        )
+    })? {
+        if buf.len().saturating_add(chunk.len()) > MAX_RESPONSE_BYTES {
+            return Err(ApiError::new(
+                ErrorCode::Internal,
+                "Phản hồi từ dịch vụ AI vượt quá giới hạn kích thước cho phép.",
+            ));
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(&buf)
+        .map_err(|_| ApiError::new(ErrorCode::Internal, "Phản hồi từ dịch vụ AI không hợp lệ."))
+}
+
+pub struct GeminiProvider {
+    client: reqwest::Client,
+    base_url: String,
+    api_key: String,
+    model: String,
+}
+
+impl LlmProvider for GeminiProvider {
+    fn complete<'a>(&'a self, req: LlmRequest) -> BoxFuture<'a, Result<LlmResponse, ApiError>> {
+        Box::pin(async move {
+            let url = format!("{}/models/{}:generateContent", self.base_url, self.model);
+            let payload = build_gemini_payload(&req);
+            let resp = self
+                .client
+                .post(url)
+                .header("x-goog-api-key", &self.api_key)
+                .json(&payload)
+                .send()
+                .await
+                .map_err(|err| {
+                    tracing::warn!(error = %err.without_url(), "Lỗi kết nối tới Gemini API");
+                    ApiError::new(
+                        ErrorCode::DatabaseUnavailable,
+                        "Không kết nối được dịch vụ Trợ lý AI. Vui lòng thử lại sau.",
+                    )
+                })?;
+
+            let status = resp.status();
+            if !status.is_success() {
+                tracing::warn!(status = %status, "Gemini API trả về mã lỗi");
+                return Err(ApiError::new(
+                    ErrorCode::DatabaseUnavailable,
+                    "Dịch vụ Trợ lý AI tạm thời gián đoạn.",
+                ));
+            }
+            let body = read_json_bounded(resp).await?;
+            parse_gemini_response(&body)
+        })
+    }
+}
+
+pub struct OpenAiCompatProvider {
+    client: reqwest::Client,
+    base_url: String,
+    api_key: String,
+    model: String,
+}
+
+impl LlmProvider for OpenAiCompatProvider {
+    fn complete<'a>(&'a self, req: LlmRequest) -> BoxFuture<'a, Result<LlmResponse, ApiError>> {
+        Box::pin(async move {
+            let url = format!("{}/chat/completions", self.base_url);
+            let payload = build_openai_payload(&self.model, &req);
+            let resp = self
+                .client
+                .post(url)
+                .bearer_auth(&self.api_key)
+                .json(&payload)
+                .send()
+                .await
+                .map_err(|err| {
+                    tracing::warn!(error = %err.without_url(), "Lỗi kết nối tới OpenAI-compatible API");
+                    ApiError::new(
+                        ErrorCode::DatabaseUnavailable,
+                        "Không kết nối được dịch vụ Trợ lý AI. Vui lòng thử lại sau.",
+                    )
+                })?;
+
+            let status = resp.status();
+            if !status.is_success() {
+                tracing::warn!(status = %status, "OpenAI-compatible API trả về mã lỗi");
+                return Err(ApiError::new(
+                    ErrorCode::DatabaseUnavailable,
+                    "Dịch vụ Trợ lý AI tạm thời gián đoạn.",
+                ));
+            }
+            let body = read_json_bounded(resp).await?;
+            parse_openai_response(&body)
+        })
+    }
+}
+
+/// Nhà cung cấp giả lập chạy 100% offline cho unit/integration test.
+#[derive(Default)]
+pub struct MockLlmProvider {
+    responses: Mutex<VecDeque<Result<LlmResponse, ApiError>>>,
+    recorded: Mutex<Vec<LlmRequest>>,
+}
+
+impl MockLlmProvider {
+    pub fn new(responses: Vec<Result<LlmResponse, ApiError>>) -> Self {
+        Self {
+            responses: Mutex::new(VecDeque::from(responses)),
+            recorded: Mutex::new(Vec::new()),
+        }
+    }
+
+    pub fn recorded_requests(&self) -> Vec<LlmRequest> {
+        self.recorded
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+}
+
+impl LlmProvider for MockLlmProvider {
+    fn complete<'a>(&'a self, req: LlmRequest) -> BoxFuture<'a, Result<LlmResponse, ApiError>> {
+        Box::pin(async move {
+            self.recorded
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(req);
+            let next = self
+                .responses
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .pop_front();
+            next.unwrap_or_else(|| {
+                Err(ApiError::new(
+                    ErrorCode::Internal,
+                    "MockLlmProvider hết phản hồi mẫu.",
+                ))
+            })
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::routes::assistant::dto::LlmUsage;
+
+    #[tokio::test]
+    async fn mock_provider_records_requests_and_returns_scripted_responses() {
+        let mock = MockLlmProvider::new(vec![Ok(LlmResponse {
+            text: Some("Xin chào".to_owned()),
+            tool_calls: vec![],
+            usage: LlmUsage::default(),
+        })]);
+        let req = LlmRequest {
+            system_prompt: "sys".to_owned(),
+            messages: vec![],
+            tools: vec![],
+            max_output_tokens: 256,
+        };
+        let res = mock.complete(req.clone()).await.unwrap();
+        assert_eq!(res.text.as_deref(), Some("Xin chào"));
+        assert_eq!(mock.recorded_requests().len(), 1);
+        assert!(mock.complete(req).await.is_err());
+    }
+}

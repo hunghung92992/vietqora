@@ -6,6 +6,8 @@ use std::net::SocketAddr;
 
 use vietqora_storage::StorageConfig;
 
+pub use crate::config_ai::{AiConfig, AiProviderKind, DEFAULT_AI_DAILY_QUOTA};
+
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum ConfigError {
     #[error("thiếu biến môi trường bắt buộc `{0}`")]
@@ -25,6 +27,7 @@ pub struct Config {
     pub supabase_jwks_url: Option<String>,
     pub totp_enc_key: Option<String>,
     pub storage: Option<StorageConfig>,
+    pub ai: Option<AiConfig>,
     pub cors_allowed_origins: Vec<String>,
     pub database_max_connections: u32,
     pub rust_log: String,
@@ -52,6 +55,7 @@ impl std::fmt::Debug for Config {
                 &self.totp_enc_key.as_ref().map(|_| "<redacted>"),
             )
             .field("storage", &self.storage)
+            .field("ai", &self.ai)
             .field("cors_allowed_origins", &self.cors_allowed_origins)
             .field("database_max_connections", &self.database_max_connections)
             .field("rust_log", &self.rust_log)
@@ -140,6 +144,8 @@ impl Config {
             (_, _, None) => return Err(ConfigError::Missing("S3_SECRET_KEY")),
         };
 
+        let ai = crate::config_ai::parse_ai_config(&var, is_dev_or_test)?;
+
         let cors_allowed_origins = var("CORS_ALLOWED_ORIGINS")
             .unwrap_or_else(|| DEFAULT_CORS.to_owned())
             .split(',')
@@ -169,6 +175,7 @@ impl Config {
             supabase_jwks_url,
             totp_enc_key,
             storage,
+            ai,
             cors_allowed_origins,
             database_max_connections,
             rust_log,

@@ -4,6 +4,7 @@
 //! - `/api/v1/*` bảo vệ bởi `auth_middleware` (`WEB_SPEC.md v3.0-RS §4.3`).
 
 pub mod api_v1;
+pub mod assistant;
 pub mod auth;
 pub mod eqa;
 pub mod files;
