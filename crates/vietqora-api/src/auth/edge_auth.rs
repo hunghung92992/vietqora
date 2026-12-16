@@ -38,11 +38,7 @@ pub async fn verify_edge_token(
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .ok_or_else(ApiError::unauthorized)?;
-    if token.len() < 8 {
-        return Err(ApiError::unauthorized());
-    }
-
-    let prefix = &token[..8];
+    let prefix = edge_token_prefix(token).ok_or_else(ApiError::unauthorized)?;
     let candidates: Vec<EdgeTokenCandidate> = sqlx::query_as(
         "SELECT agent_id, tenant_id, token_hash, status\n         FROM app.lookup_lis_edge_agents_by_token_prefix($1)",
     )
@@ -86,6 +82,13 @@ pub async fn verify_edge_token(
     Ok((ctx, agent))
 }
 
+fn edge_token_prefix(token: &str) -> Option<&str> {
+    if token.len() < 8 || !token.is_ascii() {
+        return None;
+    }
+    token.get(..8)
+}
+
 impl FromRequestParts<AppState> for EdgeAuth {
     type Rejection = ApiError;
 
@@ -105,9 +108,17 @@ impl FromRequestParts<AppState> for EdgeAuth {
 
 #[cfg(test)]
 mod tests {
+    use super::edge_token_prefix;
+
     #[test]
     fn token_prefix_is_exactly_eight_bytes() {
         let token = "ABCDEFGH-rest";
-        assert_eq!(&token[..8], "ABCDEFGH");
+        assert_eq!(edge_token_prefix(token), Some("ABCDEFGH"));
+    }
+
+    #[test]
+    fn non_ascii_token_is_rejected_without_panicking() {
+        assert_eq!(edge_token_prefix("ééééé"), None);
+        assert_eq!(edge_token_prefix("ABCDEFGé"), None);
     }
 }

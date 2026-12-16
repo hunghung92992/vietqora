@@ -786,7 +786,22 @@ async fn totp_2fa_setup_verify_and_mfa_required_login_flow() {
     assert_eq!(body_done["data"]["status"], "OK");
     let final_tok = body_done["data"]["access_token"].as_str().unwrap();
 
-    // 5c. Replay cùng `mfa_challenge_token` lần thứ 2 -> phải bị từ chối 401 (single-use jti)
+    // 5c. Tạo lại AppState/Router mô phỏng restart hoặc replica khác; challenge vẫn bị từ chối.
+    let (app_after_restart, _) = test_env();
+    let (st_restart_replay, _, _) = json_req(
+        &app_after_restart,
+        Method::POST,
+        "/api/v1/auth/2fa/verify",
+        None,
+        Some(json!({
+            "mfa_challenge_token": challenge,
+            "totp_code": valid_code_next
+        })),
+    )
+    .await;
+    assert_eq!(st_restart_replay, StatusCode::UNAUTHORIZED);
+
+    // 5d. Replay cùng `mfa_challenge_token` lần thứ 2 -> phải bị từ chối 401 (single-use jti)
     let (st_replay_tok, _, _) = json_req(
         &app,
         Method::POST,
@@ -905,6 +920,221 @@ async fn unlock_shares_brute_force_lockout_and_concurrent_failures_preserve_lock
     .await;
     assert_eq!(st_correct_while_locked, StatusCode::TOO_MANY_REQUESTS);
     assert_eq!(body_locked["code"], "ACCOUNT_LOCKED");
+
+    deactivate_temp_user(&state.db, uid).await;
+}
+
+#[tokio::test]
+async fn logout_revokes_old_token_across_endpoints_without_same_second_self_dos() {
+    let (app, state) = test_env();
+    let admin = login_token(&app, "LABA-ADM", SEED_PASSWORD).await;
+    let emp = format!("M24-LO-{}", rand_tag());
+    let (uid, email, password) = create_temp_lab_user(&app, &admin, "LAB_STAFF", &emp).await;
+
+    let tok1 = login_token(&app, &email, &password).await;
+    let (st_me_before, _, _) = json_req(&app, Method::GET, "/api/v1/me", Some(&tok1), None).await;
+    assert_eq!(st_me_before, StatusCode::OK);
+
+    let (st_out, _, _) =
+        json_req(&app, Method::POST, "/api/v1/auth/logout", Some(&tok1), None).await;
+    assert_eq!(st_out, StatusCode::OK);
+
+    let (st_me_after, _, _) = json_req(&app, Method::GET, "/api/v1/me", Some(&tok1), None).await;
+    assert_eq!(st_me_after, StatusCode::UNAUTHORIZED);
+
+    let (st_2fa_after, _, _) = json_req(
+        &app,
+        Method::POST,
+        "/api/v1/auth/2fa/verify",
+        Some(&tok1),
+        Some(json!({ "totp_code": "123456" })),
+    )
+    .await;
+    assert_eq!(st_2fa_after, StatusCode::UNAUTHORIZED);
+
+    let (st_lab_after, _, _) = json_req(
+        &app,
+        Method::GET,
+        "/api/v1/auth/lab-status",
+        Some(&tok1),
+        None,
+    )
+    .await;
+    assert_eq!(st_lab_after, StatusCode::UNAUTHORIZED);
+
+    // Re-login ngay lập tức (KHÔNG sleep) phải trả token mới hợp lệ 200 (không Self-DoS cùng giây)
+    let tok2 = login_token(&app, &email, &password).await;
+    let (st_me_new, _, _) = json_req(&app, Method::GET, "/api/v1/me", Some(&tok2), None).await;
+    assert_eq!(st_me_new, StatusCode::OK);
+    let (st_lab_new, _, _) = json_req(
+        &app,
+        Method::GET,
+        "/api/v1/auth/lab-status",
+        Some(&tok2),
+        None,
+    )
+    .await;
+    assert_eq!(st_lab_new, StatusCode::OK);
+
+    deactivate_temp_user(&state.db, uid).await;
+}
+
+#[tokio::test]
+async fn totp_step_replay_with_new_challenge_blocked_after_app_restart() {
+    let (app, state) = test_env();
+    let admin = login_token(&app, "LABA-ADM", SEED_PASSWORD).await;
+    let emp = format!("M24-2FA-{}", rand_tag());
+    let (uid, email, password) = create_temp_lab_user(&app, &admin, "LAB_STAFF", &emp).await;
+
+    let tok = login_token(&app, &email, &password).await;
+    let (st_setup, _, setup_body) = json_req(
+        &app,
+        Method::POST,
+        "/api/v1/auth/2fa/setup",
+        Some(&tok),
+        None,
+    )
+    .await;
+    assert_eq!(st_setup, StatusCode::OK, "setup 2fa lỗi: {setup_body}");
+    let secret = base32_decode(setup_body["data"]["secret_base32"].as_str().unwrap()).unwrap();
+
+    // Tránh ranh giới bước 30s giữa kích hoạt và đăng nhập
+    let mut now_unix = chrono::Utc::now().timestamp() as u64;
+    if now_unix % 30 >= 27 {
+        tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+        now_unix = chrono::Utc::now().timestamp() as u64;
+    }
+
+    // Kích hoạt 2FA bằng bước (S - 1)
+    let code_prev = totp_code_at(&secret, now_unix - 30);
+    let (st_act, _, act_body) = json_req(
+        &app,
+        Method::POST,
+        "/api/v1/auth/2fa/verify",
+        Some(&tok),
+        Some(json!({ "totp_code": code_prev })),
+    )
+    .await;
+    assert_eq!(st_act, StatusCode::OK, "kích hoạt 2FA lỗi: {act_body}");
+
+    // Đăng nhập lần 1 -> nhận challenge jti_1 và xác thực bằng bước S
+    let (st_l1, _, l1_body) = json_req(
+        &app,
+        Method::POST,
+        "/api/v1/auth/login",
+        None,
+        Some(json!({ "identifier": email, "password": password })),
+    )
+    .await;
+    assert_eq!(st_l1, StatusCode::OK);
+    let jti1_token = l1_body["data"]["mfa_challenge_token"]
+        .as_str()
+        .expect("phải yêu cầu MFA")
+        .to_owned();
+    let code_curr = totp_code_at(&secret, now_unix);
+    let (st_v1, _, v1_body) = json_req(
+        &app,
+        Method::POST,
+        "/api/v1/auth/2fa/verify",
+        None,
+        Some(json!({ "mfa_challenge_token": jti1_token, "totp_code": code_curr })),
+    )
+    .await;
+    assert_eq!(st_v1, StatusCode::OK, "xác thực 2FA lần 1 lỗi: {v1_body}");
+
+    // Tái tạo AppState & Router (mô phỏng restart / multi-replica)
+    let (app_restarted, _state_restarted) = test_env();
+    let (st_l2, _, l2_body) = json_req(
+        &app_restarted,
+        Method::POST,
+        "/api/v1/auth/login",
+        None,
+        Some(json!({ "identifier": email, "password": password })),
+    )
+    .await;
+    assert_eq!(st_l2, StatusCode::OK);
+    let jti2_token = l2_body["data"]["mfa_challenge_token"]
+        .as_str()
+        .expect("phải yêu cầu MFA sau restart")
+        .to_owned();
+
+    // Replay cùng bước TOTP S với challenge mới jti_2 sau restart -> phải bị chặn 401
+    let (st_replay, _, replay_body) = json_req(
+        &app_restarted,
+        Method::POST,
+        "/api/v1/auth/2fa/verify",
+        None,
+        Some(json!({ "mfa_challenge_token": jti2_token, "totp_code": code_curr })),
+    )
+    .await;
+    assert_eq!(
+        st_replay,
+        StatusCode::UNAUTHORIZED,
+        "replay TOTP sau restart phải trả 401: {replay_body}"
+    );
+
+    deactivate_temp_user(&state.db, uid).await;
+}
+
+#[tokio::test]
+async fn concurrent_consume_mfa_challenge_without_prior_replay_row_allows_exactly_one() {
+    let (app, state) = test_env();
+    let admin = login_token(&app, "LABA-ADM", SEED_PASSWORD).await;
+    let emp = format!("M24-RACE-{}", rand_tag());
+    let (uid, _email, _password) = create_temp_lab_user(&app, &admin, "LAB_STAFF", &emp).await;
+    let tenant_id = Uuid::parse_str(LAB_A_ID).unwrap();
+    let jti1 = Uuid::new_v4();
+    let jti2 = Uuid::new_v4();
+    let exp = chrono::Utc::now() + chrono::Duration::minutes(5);
+
+    for jti in [jti1, jti2] {
+        sqlx::query(
+            "INSERT INTO public.auth_mfa_challenges (jti, user_id, tenant_id, secret_hash, expires_at) VALUES ($1, $2, $3, 'race-hash', $4)",
+        )
+        .bind(jti)
+        .bind(uid)
+        .bind(tenant_id)
+        .bind(exp)
+        .execute(&state.db)
+        .await
+        .unwrap();
+    }
+
+    let (r1, r2) = tokio::join!(
+        sqlx::query_scalar::<_, bool>(
+            "SELECT app.consume_mfa_challenge($1, $2, clock_timestamp(), 77777)"
+        )
+        .bind(jti1)
+        .bind(uid)
+        .fetch_one(&state.db),
+        sqlx::query_scalar::<_, bool>(
+            "SELECT app.consume_mfa_challenge($1, $2, clock_timestamp(), 77777)"
+        )
+        .bind(jti2)
+        .bind(uid)
+        .fetch_one(&state.db),
+    );
+    let results = [r1.unwrap(), r2.unwrap()];
+    let ok_count = results.iter().filter(|&&v| v).count();
+    let fail_count = results.iter().filter(|&&v| !v).count();
+    assert_eq!(
+        (ok_count, fail_count),
+        (1, 1),
+        "2 kết nối song song không có dòng auth_totp_replay trước đó chỉ được đúng 1 true / 1 false"
+    );
+
+    let consumed_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM public.auth_mfa_challenges WHERE jti IN ($1, $2) AND consumed_at IS NOT NULL",
+    )
+    .bind(jti1)
+    .bind(jti2)
+    .fetch_one(&state.db)
+    .await
+    .unwrap();
+    assert_eq!(
+        consumed_count, 1,
+        "challenge thất bại do replay không được bị cháy"
+    );
 
     deactivate_temp_user(&state.db, uid).await;
 }

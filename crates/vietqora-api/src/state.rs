@@ -36,7 +36,7 @@ impl AppState {
             )
         });
         let gotrue = GoTrueClient::new(
-            supabase_url,
+            supabase_url.clone(),
             config.supabase_publishable_key.clone(),
             config.supabase_secret_key.clone(),
         );
@@ -57,11 +57,14 @@ impl AppState {
         let cookie_secure = !config.app_env.eq_ignore_ascii_case("development")
             && !config.app_env.eq_ignore_ascii_case("test");
 
-        let jwks = JwksVerifier::new(jwks_url, Duration::from_secs(3600)).map_err(|e| {
-            sqlx::Error::Configuration(Box::new(std::io::Error::other(format!(
-                "JWKS verifier init: {e}"
-            ))))
-        })?;
+        let expected_issuer = Some(format!("{}/auth/v1", supabase_url.trim_end_matches('/')));
+        let jwks =
+            JwksVerifier::new_with_issuer(jwks_url, Duration::from_secs(3600), expected_issuer)
+                .map_err(|e| {
+                    sqlx::Error::Configuration(Box::new(std::io::Error::other(format!(
+                        "JWKS verifier init: {e}"
+                    ))))
+                })?;
 
         Ok(Self {
             db,

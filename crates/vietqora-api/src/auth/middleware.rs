@@ -20,6 +20,7 @@ use uuid::Uuid;
 
 use vietqora_domain::{ApiError, RoleCode};
 
+use crate::auth::jwks::VerifiedClaims;
 use crate::auth::pre_auth;
 use crate::state::AppState;
 
@@ -28,6 +29,7 @@ use crate::state::AppState;
 pub struct RequestAuthMeta {
     pub email: String,
     pub session_locked: bool,
+    pub token_exp: u64,
 }
 
 const VIEWER_ALLOWED_MUTATION_PATHS: &[&str] = &[
@@ -90,6 +92,25 @@ pub(crate) fn extract_bearer_token(headers: &HeaderMap) -> Option<&str> {
     None
 }
 
+/// Xác minh JWT bằng JWKS và kiểm tra thu hồi phiên (`auth_revoked_tokens` + `tokens_revoked_before`).
+/// Dùng chung tại `auth_middleware`, `POST /api/v1/auth/2fa/verify` và `GET /api/v1/auth/lab-status`.
+pub(crate) async fn verify_active_bearer_jwt(
+    state: &AppState,
+    token: &str,
+    now: u64,
+) -> Result<(Uuid, VerifiedClaims), ApiError> {
+    let claims = state
+        .jwks
+        .verify(token, now)
+        .await
+        .map_err(|_| ApiError::unauthorized())?;
+    let user_id: Uuid = claims.sub.parse().map_err(|_| ApiError::unauthorized())?;
+    if pre_auth::is_token_revoked(&state.db, user_id, token, claims.iat).await? {
+        return Err(ApiError::unauthorized());
+    }
+    Ok((user_id, claims))
+}
+
 async fn authenticate_and_authorize(
     state: &AppState,
     headers: &HeaderMap,
@@ -102,13 +123,7 @@ async fn authenticate_and_authorize(
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();
-    let claims = state
-        .jwks
-        .verify(token, now)
-        .await
-        .map_err(|_| ApiError::unauthorized())?;
-
-    let user_id: Uuid = claims.sub.parse().map_err(|_| ApiError::unauthorized())?;
+    let (user_id, claims) = verify_active_bearer_jwt(state, token, now).await?;
 
     let super_session_header = match headers.get("x-super-session-id") {
         Some(v) => {
@@ -159,6 +174,7 @@ async fn authenticate_and_authorize(
     let meta = RequestAuthMeta {
         email: loaded.email,
         session_locked: loaded.session_locked,
+        token_exp: claims.exp,
     };
     Ok((loaded.ctx, meta))
 }

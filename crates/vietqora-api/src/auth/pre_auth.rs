@@ -10,6 +10,7 @@
 
 use chrono::{DateTime, Utc};
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
@@ -358,10 +359,235 @@ pub(crate) async fn insert_auth_log(
     Ok(())
 }
 
+/// Lưu challenge MFA đã mã hóa vào PostgreSQL và dọn bản ghi đã hết hạn của người dùng.
+pub(crate) async fn register_mfa_challenge(
+    db: &PgPool,
+    jti: Uuid,
+    user_id: Uuid,
+    tenant_id: Uuid,
+    secret_hash: &str,
+    expires_at: DateTime<Utc>,
+) -> Result<(), ApiError> {
+    let mut tx = db
+        .begin()
+        .await
+        .map_err(|_| ApiError::database_unavailable())?;
+    sqlx::query(
+        "DELETE FROM public.auth_mfa_challenges WHERE user_id = $1 AND expires_at <= clock_timestamp()",
+    )
+    .bind(user_id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ApiError::database_unavailable())?;
+    sqlx::query(
+        "INSERT INTO public.auth_mfa_challenges (jti, user_id, tenant_id, secret_hash, expires_at) VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(jti)
+    .bind(user_id)
+    .bind(tenant_id)
+    .bind(secret_hash)
+    .bind(expires_at)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ApiError::database_unavailable())?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::database_unavailable())?;
+    Ok(())
+}
+
+pub(crate) async fn verify_mfa_challenge_active(
+    db: &PgPool,
+    jti: Uuid,
+    user_id: Uuid,
+    now: DateTime<Utc>,
+) -> Result<bool, ApiError> {
+    let active: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM public.auth_mfa_challenges WHERE jti = $1 AND user_id = $2 AND consumed_at IS NULL AND expires_at > $3 AND attempts < 5)",
+    )
+    .bind(jti)
+    .bind(user_id)
+    .bind(now)
+    .fetch_one(db)
+    .await
+    .map_err(|_| ApiError::database_unavailable())?;
+    Ok(active)
+}
+
+pub(crate) async fn record_mfa_challenge_failure(
+    db: &PgPool,
+    jti: Uuid,
+    now: DateTime<Utc>,
+) -> Result<(), ApiError> {
+    sqlx::query(
+        "UPDATE public.auth_mfa_challenges SET attempts = attempts + 1, consumed_at = CASE WHEN attempts + 1 >= 5 THEN $2 ELSE consumed_at END WHERE jti = $1 AND consumed_at IS NULL AND expires_at > $2",
+    )
+    .bind(jti)
+    .bind(now)
+    .execute(db)
+    .await
+    .map_err(|_| ApiError::database_unavailable())?;
+    Ok(())
+}
+
+pub(crate) async fn consume_mfa_challenge_and_totp_step(
+    db: &PgPool,
+    jti: Uuid,
+    user_id: Uuid,
+    totp_step: u64,
+    now: DateTime<Utc>,
+) -> Result<bool, ApiError> {
+    let consumed: bool = sqlx::query_scalar("SELECT app.consume_mfa_challenge($1, $2, $3, $4)")
+        .bind(jti)
+        .bind(user_id)
+        .bind(now)
+        .bind(i64::try_from(totp_step).map_err(|_| ApiError::unauthorized())?)
+        .fetch_one(db)
+        .await
+        .map_err(|_| ApiError::database_unavailable())?;
+    Ok(consumed)
+}
+
+pub(crate) async fn claim_totp_step(
+    db: &PgPool,
+    user_id: Uuid,
+    totp_step: u64,
+    now: DateTime<Utc>,
+) -> Result<bool, ApiError> {
+    let step = i64::try_from(totp_step).map_err(|_| ApiError::unauthorized())?;
+    let mut tx = db
+        .begin()
+        .await
+        .map_err(|_| ApiError::database_unavailable())?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('auth_totp:' || $1::text, 0))")
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::database_unavailable())?;
+    let result = sqlx::query(
+        "INSERT INTO public.auth_totp_replay (user_id, last_step, updated_at) VALUES ($1, $2, $3) ON CONFLICT (user_id) DO UPDATE SET last_step = EXCLUDED.last_step, updated_at = EXCLUDED.updated_at WHERE public.auth_totp_replay.last_step < EXCLUDED.last_step",
+    )
+    .bind(user_id)
+    .bind(step)
+    .bind(now)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ApiError::database_unavailable())?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::database_unavailable())?;
+    Ok(result.rows_affected() == 1)
+}
+
+pub(crate) async fn revoke_user_mfa_challenges(db: &PgPool, user_id: Uuid) -> Result<(), ApiError> {
+    sqlx::query(
+        "DELETE FROM public.auth_mfa_challenges WHERE user_id = $1 AND consumed_at IS NULL",
+    )
+    .bind(user_id)
+    .execute(db)
+    .await
+    .map_err(|_| ApiError::database_unavailable())?;
+    Ok(())
+}
+
+pub(crate) async fn set_screen_locked(
+    db: &PgPool,
+    user_id: Uuid,
+    locked: bool,
+) -> Result<(), ApiError> {
+    sqlx::query(
+        r#"
+        INSERT INTO public.auth_session_security (user_id, screen_locked_at, screen_lock_updated_at, updated_at)
+        VALUES ($1, CASE WHEN $2 THEN clock_timestamp() ELSE NULL END, clock_timestamp(), clock_timestamp())
+        ON CONFLICT (user_id) DO UPDATE
+          SET screen_locked_at = CASE WHEN $2 THEN clock_timestamp() ELSE NULL END,
+              screen_lock_updated_at = clock_timestamp(),
+              updated_at = clock_timestamp()
+        WHERE public.auth_session_security.screen_lock_updated_at IS NULL
+           OR public.auth_session_security.screen_lock_updated_at <= clock_timestamp()
+        "#,
+    )
+    .bind(user_id)
+    .bind(locked)
+    .execute(db)
+    .await
+    .map_err(|_| ApiError::database_unavailable())?;
+    Ok(())
+}
+
+pub(crate) fn hash_bearer_token(token: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(token.as_bytes());
+    hex::encode(hasher.finalize())
+}
+
+pub(crate) async fn revoke_bearer_token(
+    db: &PgPool,
+    user_id: Uuid,
+    token: &str,
+    expires_at: DateTime<Utc>,
+) -> Result<(), ApiError> {
+    let token_hash = hash_bearer_token(token);
+    let mut tx = db
+        .begin()
+        .await
+        .map_err(|_| ApiError::database_unavailable())?;
+    sqlx::query("DELETE FROM public.auth_revoked_tokens WHERE expires_at <= clock_timestamp()")
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::database_unavailable())?;
+    sqlx::query(
+        "INSERT INTO public.auth_revoked_tokens (token_hash, user_id, expires_at, revoked_at) VALUES ($1, $2, $3, clock_timestamp()) ON CONFLICT (token_hash) DO NOTHING",
+    )
+    .bind(token_hash)
+    .bind(user_id)
+    .bind(expires_at)
+    .execute(&mut *tx)
+    .await
+    .map_err(|_| ApiError::database_unavailable())?;
+    tx.commit()
+        .await
+        .map_err(|_| ApiError::database_unavailable())?;
+    Ok(())
+}
+
+pub(crate) async fn is_token_revoked(
+    db: &PgPool,
+    user_id: Uuid,
+    token: &str,
+    iat: u64,
+) -> Result<bool, ApiError> {
+    let token_hash = hash_bearer_token(token);
+    let iat_i64 = i64::try_from(iat).map_err(|_| ApiError::unauthorized())?;
+    let revoked: bool = sqlx::query_scalar(
+        r#"
+        SELECT
+            EXISTS (
+                SELECT 1
+                FROM public.auth_revoked_tokens
+                WHERE token_hash = $1 AND user_id = $2
+            )
+            OR COALESCE(
+                (SELECT tokens_revoked_before >= to_timestamp($3)
+                 FROM public.auth_session_security
+                 WHERE user_id = $2),
+                false
+            )
+        "#,
+    )
+    .bind(token_hash)
+    .bind(user_id)
+    .bind(iat_i64)
+    .fetch_one(db)
+    .await
+    .map_err(|_| ApiError::database_unavailable())?;
+    Ok(revoked)
+}
+
 /// Nạp ngữ cảnh sống của người dùng cho `auth_middleware`:
 /// - Kiểm tra `users.is_active` (Soft Lock)
 /// - Kiểm tra `tenants.status`
-/// - Kiểm tra trạng thái Auto-Lock (`auth_sessions_log`)
+/// - Kiểm tra trạng thái Auto-Lock bền vững (`auth_session_security`)
 /// - Nếu là `SUPER_ADMIN`: phân giải phiên `super_lab_sessions` (qua header `X-Super-Session-Id`
 ///   hoặc phiên đang mở gần nhất).
 pub(crate) async fn load_auth_context(
@@ -431,26 +657,15 @@ pub(crate) async fn load_auth_context(
     let scoped_permissions: ScopedPermissions =
         serde_json::from_value(raw_scoped).unwrap_or_default();
 
-    // Kiểm tra trạng thái Auto-Lock từ sự kiện gần nhất trong `auth_sessions_log`
-    let latest_session_event: Option<(String,)> = sqlx::query_as(
-        r#"
-        SELECT event_type
-        FROM public.auth_sessions_log
-        WHERE user_id = $1
-          AND event_type IN ('LOGIN_OK', 'AUTO_LOCK', 'UNLOCK')
-        ORDER BY created_at DESC, id DESC
-        LIMIT 1
-        "#,
+    // Trạng thái khóa màn hình được cập nhật nguyên tử trong M24, không suy luận từ audit ordering.
+    let session_locked: bool = sqlx::query_scalar(
+        "SELECT screen_locked_at IS NOT NULL FROM public.auth_session_security WHERE user_id = $1",
     )
     .bind(user_id)
     .fetch_optional(db)
     .await
-    .map_err(|_| ApiError::database_unavailable())?;
-
-    let session_locked = matches!(
-        latest_session_event.as_ref().map(|(e,)| e.as_str()),
-        Some("AUTO_LOCK")
-    );
+    .map_err(|_| ApiError::database_unavailable())?
+    .unwrap_or(false);
 
     // Phân giải Super Lab Switcher cho SUPER_ADMIN
     let mut super_session_id = None;

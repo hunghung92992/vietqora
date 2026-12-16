@@ -249,4 +249,26 @@ impl GoTrueClient {
         }
         Ok(())
     }
+
+    /// Thu hồi phiên hiện tại trên Supabase GoTrue (`POST /auth/v1/logout`).
+    pub async fn logout(&self, access_token: &str) -> Result<(), GoTrueError> {
+        let api_key = self.public_api_key()?;
+        let url = format!("{}/auth/v1/logout", self.base_url);
+
+        let res = self
+            .http
+            .post(&url)
+            .header("apikey", api_key)
+            .bearer_auth(access_token)
+            .send()
+            .await
+            .map_err(|e| GoTrueError::Upstream(e.to_string()))?;
+
+        if !res.status().is_success() && res.status().as_u16() != 401 {
+            let status = res.status();
+            let body = res.text().await.unwrap_or_default();
+            return Err(GoTrueError::Upstream(format!("HTTP {status}: {body}")));
+        }
+        Ok(())
+    }
 }

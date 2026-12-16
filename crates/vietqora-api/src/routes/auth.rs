@@ -30,7 +30,7 @@ use vietqora_domain::{
     RoleCode, ScopedPermissions, TenantContext,
 };
 
-use crate::auth::middleware::extract_bearer_token;
+use crate::auth::middleware::{extract_bearer_token, verify_active_bearer_jwt};
 use crate::auth::pre_auth;
 pub use crate::auth::pre_auth::{LabStatusSummary, PublicLabStatusSummary};
 use crate::auth::{
@@ -471,10 +471,15 @@ async fn login(
             exp,
         };
         let mfa_challenge_token = state.totp.seal_mfa_challenge(&challenge)?;
-        state
-            .auth_security
-            .register_mfa_challenge(jti, user.user_id, exp, now_unix)
-            .await;
+        pre_auth::register_mfa_challenge(
+            &state.db,
+            jti,
+            user.user_id,
+            user.tenant_id,
+            &challenge.secret_hash,
+            DateTime::<Utc>::from_timestamp(exp as i64, 0).ok_or_else(ApiError::internal)?,
+        )
+        .await?;
 
         let data = LoginResponseData::MfaRequired {
             status: "MFA_REQUIRED",
@@ -484,8 +489,9 @@ async fn login(
         return Ok(ApiResponse::ok(data).into_response());
     }
 
-    // Đăng nhập thành công → reset bộ đếm sai và ghi `LOGIN_OK`
+    // Đăng nhập thành công → reset bộ đếm sai, mở khóa màn hình và ghi `LOGIN_OK`
     pre_auth::reset_failed_login(&state.db, user.user_id).await?;
+    pre_auth::set_screen_locked(&state.db, user.user_id, false).await?;
     pre_auth::insert_auth_log(
         &state.db,
         Some(user.tenant_id),
@@ -554,10 +560,7 @@ async fn setup_2fa(
         ));
     }
 
-    state
-        .auth_security
-        .revoke_user_challenges(ctx.user_id)
-        .await;
+    pre_auth::revoke_user_mfa_challenges(&state.db, ctx.user_id).await?;
 
     let ip_addr = extract_client_ip(&headers);
     record_auth_audit(
@@ -607,11 +610,16 @@ async fn verify_2fa(
         let _lock_guard = user_lock.lock().await;
         let started = Instant::now();
 
-        state
-            .auth_security
-            .verify_challenge_active(payload.jti, payload.user_id, now_unix)
-            .await
-            .map_err(|_| ApiError::unauthorized())?;
+        if !pre_auth::verify_mfa_challenge_active(
+            &state.db,
+            payload.jti,
+            payload.user_id,
+            Utc::now(),
+        )
+        .await?
+        {
+            return Err(ApiError::unauthorized());
+        }
 
         let user = pre_auth::load_user_totp(&state.db, payload.user_id)
             .await?
@@ -666,10 +674,7 @@ async fn verify_2fa(
         let raw_secret = state.totp.decrypt_secret(secret_enc)?;
 
         let Some(matched_step) = verify_totp_code(&raw_secret, &req.totp_code, now_unix) else {
-            state
-                .auth_security
-                .record_challenge_failure(payload.jti)
-                .await;
+            pre_auth::record_mfa_challenge_failure(&state.db, payload.jti, Utc::now()).await?;
             let log_tid = if user.role == RoleCode::SuperAdmin {
                 None
             } else {
@@ -690,18 +695,23 @@ async fn verify_2fa(
         };
 
         // Tiêu thụ nguyên tử `jti` (single-use) + ghi bước TOTP chống replay (RFC 6238 §5.2)
-        state
-            .auth_security
-            .consume_challenge_and_totp_step(payload.jti, user.user_id, matched_step, now_unix)
-            .await
-            .map_err(|_| {
-                ApiError::new(
-                    ErrorCode::InvalidCredentials,
-                    "Phiên xác thực 2FA hoặc mã OTP đã được sử dụng.",
-                )
-            })?;
+        if !pre_auth::consume_mfa_challenge_and_totp_step(
+            &state.db,
+            payload.jti,
+            user.user_id,
+            matched_step,
+            Utc::now(),
+        )
+        .await?
+        {
+            return Err(ApiError::new(
+                ErrorCode::InvalidCredentials,
+                "Phiên xác thực 2FA hoặc mã OTP đã được sử dụng.",
+            ));
+        }
 
         pre_auth::reset_failed_login(&state.db, user.user_id).await?;
+        pre_auth::set_screen_locked(&state.db, user.user_id, false).await?;
         pre_auth::insert_auth_log(
             &state.db,
             Some(user.tenant_id),
@@ -767,14 +777,9 @@ async fn verify_2fa(
         ));
     }
 
-    // Chế độ kích hoạt 2FA sau `2fa/setup` (kiểm tra đủ JWT, is_active, lab_status và Auto-Lock)
+    // Chế độ kích hoạt 2FA sau `2fa/setup` (kiểm tra đủ JWT + revocation, is_active, lab_status và Auto-Lock)
     let token = extract_bearer_token(&headers).ok_or_else(ApiError::unauthorized)?;
-    let claims = state
-        .jwks
-        .verify(token, now_unix)
-        .await
-        .map_err(|_| ApiError::unauthorized())?;
-    let user_id: Uuid = claims.sub.parse().map_err(|_| ApiError::unauthorized())?;
+    let (user_id, _claims) = verify_active_bearer_jwt(&state, token, now_unix).await?;
 
     let loaded = pre_auth::load_auth_context(&state.db, user_id, None).await?;
     if loaded.ctx.role != RoleCode::SuperAdmin && !loaded.ctx.lab_status.allows_business_access() {
@@ -818,11 +823,7 @@ async fn verify_2fa(
         ));
     };
 
-    if !state
-        .auth_security
-        .claim_totp_step(user.user_id, matched_step)
-        .await
-    {
+    if !pre_auth::claim_totp_step(&state.db, user.user_id, matched_step, Utc::now()).await? {
         return Err(ApiError::new(
             ErrorCode::InvalidCredentials,
             "Mã xác thực 2FA đã được sử dụng, vui lòng đợi mã mới.",
@@ -830,10 +831,7 @@ async fn verify_2fa(
     }
 
     pre_auth::enable_totp(&state.db, user.user_id, user.tenant_id).await?;
-    state
-        .auth_security
-        .revoke_user_challenges(user.user_id)
-        .await;
+    pre_auth::revoke_user_mfa_challenges(&state.db, user.user_id).await?;
 
     record_auth_audit(
         &state.db,
@@ -871,6 +869,10 @@ async fn lock_session(
         Some(ctx.tenant_id)
     };
 
+    let user_lock = state.auth_security.user_lock(ctx.user_id).await;
+    let _lock_guard = user_lock.lock().await;
+
+    pre_auth::set_screen_locked(&state.db, ctx.user_id, true).await?;
     pre_auth::insert_auth_log(
         &state.db,
         log_tenant_id,
@@ -980,6 +982,7 @@ async fn unlock_session(
     }
 
     pre_auth::reset_failed_login(&state.db, ctx.user_id).await?;
+    pre_auth::set_screen_locked(&state.db, ctx.user_id, false).await?;
     pre_auth::insert_auth_log(
         &state.db,
         log_tenant_id,
@@ -1008,12 +1011,28 @@ async fn unlock_session(
     }))
 }
 
-/// `POST /api/v1/auth/logout` — Xóa cookie phiên và đóng mọi `super_lab_sessions` đang mở của `SUPER_ADMIN`.
+/// `POST /api/v1/auth/logout` — Thu hồi JWT hiện tại (fail-closed), gọi GoTrue logout, xóa cookie phiên và đóng `super_lab_sessions`.
 async fn logout(
     State(state): State<AppState>,
     Extension(ctx): Extension<TenantContext>,
+    Extension(meta): Extension<RequestAuthMeta>,
     headers: HeaderMap,
-) -> Response {
+) -> Result<Response, ApiError> {
+    if let Some(token) = extract_bearer_token(&headers) {
+        let expires_at = i64::try_from(meta.token_exp)
+            .ok()
+            .and_then(|ts| DateTime::<Utc>::from_timestamp(ts, 0))
+            .unwrap_or_else(|| Utc::now() + chrono::Duration::hours(24));
+        pre_auth::revoke_bearer_token(&state.db, ctx.user_id, token, expires_at).await?;
+        if let Err(err) = state.gotrue.logout(token).await {
+            tracing::warn!(
+                user_id = %ctx.user_id,
+                error = %err,
+                "GoTrue upstream logout lỗi; token đã được thu hồi cục bộ trong DB"
+            );
+        }
+    }
+
     if ctx.role == RoleCode::SuperAdmin {
         let mut sys_ctx = ctx.clone();
         sys_ctx.tenant_id = SYSTEM_TENANT_ID;
@@ -1058,7 +1077,7 @@ async fn logout(
     if let Ok(hv) = HeaderValue::from_str(&cookie) {
         resp.headers_mut().insert(header::SET_COOKIE, hv);
     }
-    resp
+    Ok(resp)
 }
 
 /// `POST /api/v1/auth/register-lab` — Đăng ký Lab mới ở trạng thái `PENDING (LAB-01)` chờ Super duyệt.
@@ -1152,12 +1171,7 @@ async fn get_lab_status(
     }
 
     if let Some(token) = extract_bearer_token(&headers) {
-        let claims = state
-            .jwks
-            .verify(token, unix_now())
-            .await
-            .map_err(|_| ApiError::unauthorized())?;
-        let user_id: Uuid = claims.sub.parse().map_err(|_| ApiError::unauthorized())?;
+        let (user_id, _claims) = verify_active_bearer_jwt(&state, token, unix_now()).await?;
         let loaded = pre_auth::load_auth_context(&state.db, user_id, None).await?;
         let summary = pre_auth::lookup_lab_status_by_id(&state.db, loaded.ctx.tenant_id)
             .await?

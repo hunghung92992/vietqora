@@ -75,12 +75,31 @@ pub struct Jwks {
 pub struct VerifiedClaims {
     pub sub: String,
     pub email: Option<String>,
+    /// JWT ID dùng để ràng buộc revocation theo phiên.
+    pub jti: Option<String>,
+    /// Thời điểm phát hành (epoch giây) dùng để đối chiếu revocation.
+    pub iat: u64,
+    /// Issuer bắt buộc của Supabase Auth.
+    pub iss: String,
     /// Thời điểm hết hạn (epoch giây) từ claim `exp`.
     pub exp: u64,
 }
 
-/// Xác minh một JWT (RS256 hoặc ES256) với bộ khóa JWKS và trả về claims.
+/// Xác minh một JWT với JWKS, bắt buộc `aud=authenticated` và `iss` tồn tại.
+///
+/// Hàm này giữ API thuần để unit test; lớp HTTP dùng
+/// [`verify_with_jwks_for_issuer`] nhằm đối chiếu issuer đã cấu hình.
 pub fn verify_with_jwks(token: &str, jwks: &Jwks, now: u64) -> Result<VerifiedClaims, JwtError> {
+    verify_with_jwks_for_issuer(token, jwks, now, None)
+}
+
+/// Xác minh một JWT và ràng buộc issuer với Supabase Auth đang cấu hình.
+pub fn verify_with_jwks_for_issuer(
+    token: &str,
+    jwks: &Jwks,
+    now: u64,
+    expected_issuer: Option<&str>,
+) -> Result<VerifiedClaims, JwtError> {
     let parts: Vec<&str> = token.split('.').collect();
     if parts.len() != 3 {
         return Err(JwtError::Malformed);
@@ -144,24 +163,48 @@ pub fn verify_with_jwks(token: &str, jwks: &Jwks, now: u64) -> Result<VerifiedCl
     {
         return Err(JwtError::Expired);
     }
-    if let Some(aud) = payload.get("aud") {
-        let valid_aud = match aud {
-            serde_json::Value::String(s) => s == "authenticated",
-            serde_json::Value::Array(arr) => {
-                arr.iter().any(|v| v.as_str() == Some("authenticated"))
-            }
-            _ => false,
-        };
-        if !valid_aud {
-            return Err(JwtError::MissingClaim("aud"));
-        }
+    let aud = payload.get("aud").ok_or(JwtError::MissingClaim("aud"))?;
+    let valid_aud = match aud {
+        serde_json::Value::String(s) => s == "authenticated",
+        serde_json::Value::Array(arr) => arr.iter().any(|v| v.as_str() == Some("authenticated")),
+        _ => false,
+    };
+    if !valid_aud {
+        return Err(JwtError::MissingClaim("aud"));
     }
+
+    let iss = payload
+        .get("iss")
+        .and_then(|value| value.as_str())
+        .filter(|value| !value.trim().is_empty())
+        .ok_or(JwtError::MissingClaim("iss"))?;
+    if let Some(expected) = expected_issuer
+        && iss != expected
+    {
+        return Err(JwtError::MissingClaim("iss"));
+    }
+
+    let iat = payload
+        .get("iat")
+        .and_then(|value| value.as_u64())
+        .ok_or(JwtError::MissingClaim("iat"))?;
+    let jti = payload
+        .get("jti")
+        .and_then(|value| value.as_str())
+        .map(str::to_owned);
     let email = payload
         .get("email")
         .and_then(|e| e.as_str())
         .map(str::to_owned);
 
-    Ok(VerifiedClaims { sub, email, exp })
+    Ok(VerifiedClaims {
+        sub,
+        email,
+        jti,
+        iat,
+        iss: iss.to_owned(),
+        exp,
+    })
 }
 
 fn verify_rs256(jwk: &Jwk, msg: &[u8], sig: &[u8]) -> Result<(), JwtError> {
@@ -220,6 +263,8 @@ fn verify_es256(jwk: &Jwk, msg: &[u8], sig: &[u8]) -> Result<(), JwtError> {
 #[derive(Clone)]
 pub struct JwksVerifier {
     jwks_url: String,
+    /// Issuer bắt buộc của Supabase Auth (ví dụ `http://127.0.0.1:54321/auth/v1`).
+    expected_issuer: Option<String>,
     http: reqwest::Client,
     inner: Arc<RwLock<Cached>>,
     refresh_lock: Arc<tokio::sync::Mutex<()>>,
@@ -235,12 +280,21 @@ struct Cached {
 
 impl JwksVerifier {
     pub fn new(jwks_url: String, refresh_interval: Duration) -> Result<Self, JwtError> {
+        Self::new_with_issuer(jwks_url, refresh_interval, None)
+    }
+
+    pub fn new_with_issuer(
+        jwks_url: String,
+        refresh_interval: Duration,
+        expected_issuer: Option<String>,
+    ) -> Result<Self, JwtError> {
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(5))
             .build()
             .map_err(|e| JwtError::Other(format!("reqwest client build: {e}")))?;
         Ok(Self {
             jwks_url,
+            expected_issuer,
             http,
             inner: Arc::new(RwLock::new(Cached {
                 keys: HashMap::new(),
@@ -328,13 +382,14 @@ impl JwksVerifier {
         let jwks = Jwks {
             keys: keys.values().cloned().collect(),
         };
-        match verify_with_jwks(token, &jwks, now) {
+        let expected_issuer = self.expected_issuer.as_deref();
+        match verify_with_jwks_for_issuer(token, &jwks, now, expected_issuer) {
             Err(JwtError::UnknownKey) => {
                 let fresh = self.refresh_keys(true).await?;
                 let jwks = Jwks {
                     keys: fresh.values().cloned().collect(),
                 };
-                verify_with_jwks(token, &jwks, now)
+                verify_with_jwks_for_issuer(token, &jwks, now, expected_issuer)
             }
             other => other,
         }
@@ -403,6 +458,9 @@ mod tests {
             "sub": "11111111-1111-1111-1111-111111111111",
             "email": "nv@lab.vn",
             "exp": now + 3600,
+            "iat": now - 1,
+            "aud": "authenticated",
+            "iss": "https://issuer.example/auth/v1",
         });
         let sig = sign(&key, &b64(&header), &b64(&payload)).unwrap();
         let token = format!("{}.{}.{}", b64(&header), b64(&payload), sig);
@@ -543,8 +601,15 @@ mod tests {
         let jwks = Jwks { keys: vec![jwk] };
         let token = es256_token(
             &key,
-            &serde_json::json!({"sub": "22222222-2222-2222-2222-222222222222", "exp": 1_999_999_999u64}),
-        ).unwrap();
+            &serde_json::json!({
+                "sub": "22222222-2222-2222-2222-222222222222",
+                "exp": 1_999_999_999u64,
+                "iat": 1_699_999_999u64,
+                "aud": "authenticated",
+                "iss": "https://issuer.example/auth/v1",
+            }),
+        )
+        .unwrap();
         let claims = verify_with_jwks(&token, &jwks, 1_700_000_000).unwrap();
         assert_eq!(claims.sub, "22222222-2222-2222-2222-222222222222");
     }
@@ -567,6 +632,87 @@ mod tests {
         assert_eq!(
             verify_with_jwks(&forged, &jwks, 0),
             Err(JwtError::BadSignature)
+        );
+    }
+
+    #[test]
+    fn issuer_and_audience_are_required_and_bound() {
+        let (jwk, key) = generate_jwk().unwrap();
+        let jwks = Jwks { keys: vec![jwk] };
+        let header = b64(&serde_json::json!({"alg": "RS256", "kid": "test-key"}));
+        let base = serde_json::json!({
+            "sub": "u1",
+            "exp": 1_999_999_999u64,
+            "iat": 1_699_999_999u64,
+            "aud": "authenticated",
+            "iss": "https://issuer.example/auth/v1",
+        });
+        for (name, payload, expected) in [
+            (
+                "missing aud",
+                serde_json::json!({"sub":"u1","exp":1_999_999_999u64,"iat":1_699_999_999u64,"iss":"https://issuer.example/auth/v1"}),
+                Err(JwtError::MissingClaim("aud")),
+            ),
+            (
+                "wrong aud",
+                serde_json::json!({"sub":"u1","exp":1_999_999_999u64,"iat":1_699_999_999u64,"aud":"other","iss":"https://issuer.example/auth/v1"}),
+                Err(JwtError::MissingClaim("aud")),
+            ),
+            (
+                "missing iss",
+                serde_json::json!({"sub":"u1","exp":1_999_999_999u64,"iat":1_699_999_999u64,"aud":"authenticated"}),
+                Err(JwtError::MissingClaim("iss")),
+            ),
+            (
+                "blank iss",
+                serde_json::json!({"sub":"u1","exp":1_999_999_999u64,"iat":1_699_999_999u64,"aud":"authenticated","iss":"   "}),
+                Err(JwtError::MissingClaim("iss")),
+            ),
+            (
+                "wrong iss",
+                serde_json::json!({"sub":"u1","exp":1_999_999_999u64,"iat":1_699_999_999u64,"aud":"authenticated","iss":"https://other.example/auth/v1"}),
+                Err(JwtError::MissingClaim("iss")),
+            ),
+            (
+                "missing iat",
+                serde_json::json!({"sub":"u1","exp":1_999_999_999u64,"aud":"authenticated","iss":"https://issuer.example/auth/v1"}),
+                Err(JwtError::MissingClaim("iat")),
+            ),
+            (
+                "negative iat",
+                serde_json::json!({"sub":"u1","exp":1_999_999_999u64,"iat":-5,"aud":"authenticated","iss":"https://issuer.example/auth/v1"}),
+                Err(JwtError::MissingClaim("iat")),
+            ),
+        ] {
+            let payload_b64 = b64(&payload);
+            let token = format!(
+                "{header}.{payload_b64}.{}",
+                sign(&key, &header, &payload_b64).unwrap()
+            );
+            assert_eq!(
+                verify_with_jwks_for_issuer(
+                    &token,
+                    &jwks,
+                    1_700_000_000,
+                    Some("https://issuer.example/auth/v1")
+                ),
+                expected,
+                "{name}"
+            );
+        }
+        let payload_b64 = b64(&base);
+        let token = format!(
+            "{header}.{payload_b64}.{}",
+            sign(&key, &header, &payload_b64).unwrap()
+        );
+        assert!(
+            verify_with_jwks_for_issuer(
+                &token,
+                &jwks,
+                1_700_000_000,
+                Some("https://issuer.example/auth/v1")
+            )
+            .is_ok()
         );
     }
 

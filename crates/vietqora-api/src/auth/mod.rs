@@ -18,7 +18,7 @@ pub use rbac::{
     require_documents_edit, require_flag, require_iso2429_chapter_edit, require_knowledge_mod_edit,
     require_lab_admin, require_super_admin, require_write,
 };
-pub use security_store::{AuthSecurityStore, ChallengeCheckError};
+pub use security_store::AuthSecurityStore;
 pub use totp::{
     MfaChallengePayload, TotpCrypto, base32_decode, base32_encode, build_otpauth_uri,
     generate_secret, hash_totp_secret_enc, totp_code_at, verify_totp_code,

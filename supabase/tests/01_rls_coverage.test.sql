@@ -7,21 +7,25 @@ begin;
 
 select plan(10);
 
--- 1) Đúng 62 bảng nghiệp vụ trong schema public (M00-M21).
+-- 1) Đúng 66 bảng nghiệp vụ trong schema public (M00-M24).
 select is(
   (select count(*)::integer from pg_tables where schemaname = 'public'),
-  62,
-  'Schema public bao gom 62 bang (tang 55 + 7 bang M21 MOD-013)'
+  66,
+  'Schema public bao gom 66 bang (M00-M24)'
 );
 
--- 2) Danh sách 62 bảng khớp chính xác danh mục chuẩn v3.0-RS + M15-M19 + M21.
+-- 2) Danh sách 66 bảng khớp chính xác danh mục chuẩn v3.0-RS + M15-M24.
 select is(
   (select array_agg(tablename::text order by tablename::text)
      from pg_tables where schemaname = 'public'),
   array[
     'alerts',
     'audit_logs',
+    'auth_mfa_challenges',
+    'auth_revoked_tokens',
+    'auth_session_security',
     'auth_sessions_log',
+    'auth_totp_replay',
     'calendar_events',
     'capa_actions',
     'capa_tickets',
