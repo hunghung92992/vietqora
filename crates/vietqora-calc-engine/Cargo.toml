@@ -1,6 +1,6 @@
 [package]
 name = "vietqora-calc-engine"
-description = "VIETQORA — động cơ tính toán phòng xét nghiệm thuần Rust (CALC-001..028), f64, 0 I/O"
+description = "VIETQORA — động cơ tính toán phòng xét nghiệm thuần Rust (CALC-001..029 + ProtocolRegistry), f64, 0 I/O"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 vietqora-domain = { workspace = true }
 serde = { workspace = true }
+serde_json = { workspace = true }
 thiserror = { workspace = true }
 
 [lints]

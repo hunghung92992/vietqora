@@ -18,6 +18,14 @@
 //! | CALC-006 | [`iqc::total_error`] |
 //! | CALC-007 | [`iqc::sigma`] |
 //! | CALC-008 | [`iqc::sigma_rules`] |
+//! | CALC-009..012 | [`validation::ep15`] |
+//! | CALC-013 | [`validation::mu_iso20914`] |
+//! | CALC-014 | [`validation::ep06`] |
+//! | CALC-015..016 | [`validation::ep28`] |
+//! | CALC-017..018 | [`validation::ep17`] |
+//! | CALC-019 | [`validation::ep12`] |
+//! | CALC-020..021 | [`validation::ep09`] |
+//! | CALC-022 | [`validation::ep26`] |
 //! | CALC-023 | [`iqc::westgard_ext`] |
 //! | CALC-024 | [`iqc::sigma_selection`] |
 //! | CALC-025 | [`iqc::cusum`] |
@@ -29,6 +37,7 @@ pub mod eqa;
 pub mod error;
 pub mod iqc;
 pub mod rounding;
+pub mod validation;
 
 pub use error::CalcError;
 
