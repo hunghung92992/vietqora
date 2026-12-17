@@ -1,0 +1,42 @@
+# VIETQORA v3.0-RS — Sidecar Docker Tách Rời cho langbot-app/langbot (MOD-AI Gói 3.2D)
+#
+# Nguyên tắc Kiến trúc Lai An Toàn (CLAUDE.md §4):
+# - Container này KHÔNG nối trực tiếp PostgreSQL/Supabase hay S3.
+# - KHÔNG khai báo DATABASE_URL, SUPABASE_*, S3_* và KHÔNG mount volume DB.
+# - Giao tiếp DUY NHẤT qua HTTP Read-Only tới vietqora-api (/api/v1/assistant/im/mcp hoặc /im/query)
+#   bằng Scoped Bot Token (quyền cứng VIEWER, 0 cờ tài chính, 0 quyền soạn SOP).
+
+services:
+  langbot:
+    image: ${LANGBOT_IMAGE:-rockchin/langbot:v4.3.0}
+    container_name: vietqora-langbot-sidecar
+    restart: unless-stopped
+    env_file:
+      - path: ./.env.langbot
+        required: false
+    ports:
+      # Chỉ bind localhost để tránh lộ bảng điều khiển LangBot ra mạng ngoài.
+      - "127.0.0.1:${LANGBOT_WEB_PORT:-5300}:5300"
+    volumes:
+      # Chỉ lưu trạng thái nội bộ của LangBot, tuyệt đối không mount dữ liệu DB/S3.
+      - ./data:/app/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    mem_limit: 512m
+    cpus: "1.0"
+    pids_limit: 256
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - vietqora_langbot_isolated
+
+networks:
+  vietqora_langbot_isolated:
+    driver: bridge

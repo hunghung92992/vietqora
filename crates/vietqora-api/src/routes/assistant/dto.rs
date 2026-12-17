@@ -160,3 +160,72 @@ pub struct SseErrorPayload {
     pub code: String,
     pub detail: String,
 }
+
+/// Metadata của một Scoped IM/MCP Bot Token (tuyệt đối không chứa `raw_token` hay `token_hash`).
+#[derive(Debug, Clone, Serialize)]
+pub struct ImBotTokenItem {
+    pub id: Uuid,
+    pub label: String,
+    pub channel_hint: String,
+    pub token_prefix: String,
+    pub status: String,
+    pub expires_at: Option<String>,
+    pub last_used_at: Option<String>,
+    pub revoked_at: Option<String>,
+    pub created_at: String,
+}
+
+#[derive(sqlx::FromRow)]
+pub(super) struct ImBotTokenRow {
+    pub id: Uuid,
+    pub label: String,
+    pub channel_hint: String,
+    pub token_prefix: String,
+    pub status: String,
+    pub expires_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub last_used_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub revoked_at: Option<chrono::DateTime<chrono::Utc>>,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+impl From<ImBotTokenRow> for ImBotTokenItem {
+    fn from(r: ImBotTokenRow) -> Self {
+        Self {
+            id: r.id,
+            label: r.label,
+            channel_hint: r.channel_hint,
+            token_prefix: r.token_prefix,
+            status: r.status,
+            expires_at: r.expires_at.map(|ts| ts.to_rfc3339()),
+            last_used_at: r.last_used_at.map(|ts| ts.to_rfc3339()),
+            revoked_at: r.revoked_at.map(|ts| ts.to_rfc3339()),
+            created_at: r.created_at.to_rfc3339(),
+        }
+    }
+}
+
+/// Yêu cầu tạo Scoped Bot Token mới cho kênh IM ngoài / MCP.
+#[derive(Debug, Deserialize)]
+pub struct CreateImBotTokenRequest {
+    pub label: String,
+    #[serde(default)]
+    pub channel_hint: Option<String>,
+    #[serde(default)]
+    pub expires_in_days: Option<i64>,
+}
+
+/// Phản hồi tạo Scoped Bot Token (trả `raw_token` ĐÚNG 1 LẦN DUY NHẤT; che trong `Debug`).
+#[derive(Serialize)]
+pub struct CreateImBotTokenResponse {
+    pub token: ImBotTokenItem,
+    pub raw_token: String,
+}
+
+impl std::fmt::Debug for CreateImBotTokenResponse {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CreateImBotTokenResponse")
+            .field("token", &self.token)
+            .field("raw_token", &"<redacted>")
+            .finish()
+    }
+}

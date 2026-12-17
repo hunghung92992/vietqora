@@ -46,6 +46,12 @@ pub fn edge_router() -> Router<AppState> {
     lis_bridge::edge_router()
 }
 
+/// Read-only IM & MCP bridge routes for isolated sidecars (e.g. LangBot).
+/// Mounted outside `auth_middleware`; each handler authenticates via [`assistant::im_auth::ImBotAuth`].
+pub fn im_bridge_router() -> Router<AppState> {
+    assistant::im_bridge_router()
+}
+
 async fn ping() -> ApiResponse<&'static str> {
     ApiResponse::ok("ok")
 }

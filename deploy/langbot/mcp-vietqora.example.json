@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "vietqora-assistant-readonly": {
+      "mode": "remote",
+      "transport": "streamable_http",
+      "url": "${VIETQORA_API_BASE_URL}/api/v1/assistant/im/mcp",
+      "headers": {
+        "Authorization": "Bearer ${VIETQORA_IM_BOT_TOKEN}",
+        "Accept": "application/json, text/event-stream"
+      },
+      "timeoutSeconds": 30,
+      "description": "VIETQORA Read-Only MCP Bridge (8 whitelisted tools, VIEWER scope, Zero-PII, tenant-isolated)"
+    }
+  }
+}

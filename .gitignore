@@ -5,4 +5,6 @@ web/node_modules/
 web/dist/
 .reference_repos/
 supabase/.temp/
+deploy/langbot/.env.langbot
+deploy/langbot/data/
 *.log

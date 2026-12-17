@@ -10,6 +10,11 @@
 mod chat_handler;
 mod chat_stream;
 pub mod dto;
+pub mod im_auth;
+pub mod im_bridge;
+pub mod im_mcp;
+mod im_mcp_validate;
+pub mod im_tokens;
 pub mod knowledge;
 pub mod knowledge_guide;
 pub mod knowledge_handbook;
@@ -46,6 +51,7 @@ use self::quota::{db_unavailable, get_daily_used};
 const MAX_CONVERSATIONS_LIST: i64 = 30;
 const MAX_MESSAGES_LIST: i64 = 100;
 const MAX_CHAT_BODY_BYTES: usize = 16 * 1024;
+const MAX_IM_BRIDGE_BODY_BYTES: usize = 8 * 1024;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -62,6 +68,20 @@ pub fn router() -> Router<AppState> {
         .route(
             "/api/v1/assistant/chat",
             post(post_chat).layer(DefaultBodyLimit::max(MAX_CHAT_BODY_BYTES)),
+        )
+        .merge(im_tokens::router())
+}
+
+/// Router cầu nối IM & MCP Read-Only gắn ngoài `auth_middleware` (xác thực qua `ImBotAuth`).
+pub fn im_bridge_router() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/api/v1/assistant/im/query",
+            post(im_bridge::post_im_query).layer(DefaultBodyLimit::max(MAX_IM_BRIDGE_BODY_BYTES)),
+        )
+        .route(
+            "/api/v1/assistant/im/mcp",
+            post(im_mcp::post_im_mcp).layer(DefaultBodyLimit::max(MAX_IM_BRIDGE_BODY_BYTES)),
         )
 }
 

@@ -31,7 +31,7 @@ pub fn validate_user_prompt(input: &str) -> Result<String, ApiError> {
     Ok(trimmed.to_owned())
 }
 
-fn contains_any_pii(trimmed: &str) -> bool {
+pub(super) fn contains_any_pii(trimmed: &str) -> bool {
     let norm = normalize_for_inspection(trimmed);
     [trimmed, norm.as_str()].iter().any(|candidate| {
         assert_no_patient_segments(candidate).is_err()
@@ -51,7 +51,8 @@ pub(super) fn normalize_for_inspection(text: &str) -> String {
             continue;
         }
         let mapped = match ch {
-            '\u{3000}' => ' ',
+            '\u{00A0}' | '\u{2000}'..='\u{200A}' | '\u{202F}' | '\u{205F}' | '\u{3000}' => ' ',
+            '\u{2010}'..='\u{2015}' | '\u{2212}' => '-',
             '\u{FF01}'..='\u{FF5E}' => char::from_u32((ch as u32) - 0xFF01 + 0x21).unwrap_or(ch),
             _ => ch,
         };
@@ -86,7 +87,7 @@ pub(super) fn fold_vietnamese_ascii(text: &str) -> String {
             }
             'ỳ' | 'ý' | 'ỵ' | 'ỷ' | 'ỹ' => 'y',
             'đ' => 'd',
-            '\t' | ' ' => ' ',
+            '\t' | '\n' | '\r' | ' ' => ' ',
             c => c,
         };
         if base == ' ' {
@@ -281,15 +282,14 @@ pub fn sanitize_assistant_output(raw: &str) -> String {
     const MAX_OUT_CHARS: usize = 12_000;
     const REDACTED: &str = "Nội dung phản hồi đã được tự động che lọc để đảm bảo quy định Zero-PII (không chứa thông tin định danh bệnh nhân hoặc phân đoạn ASTM/HL7). Vui lòng đặt câu hỏi tập trung vào chỉ số chất lượng hoặc quy trình phòng xét nghiệm.";
 
-    let clipped: String = raw.trim().chars().take(MAX_OUT_CHARS).collect();
-    if clipped.is_empty() {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
         return "Hiện chưa có dữ liệu phù hợp để trả lời câu hỏi này.".to_owned();
     }
-    if contains_any_pii(&clipped) {
-        REDACTED.to_owned()
-    } else {
-        clipped
+    if contains_any_pii(trimmed) {
+        return REDACTED.to_owned();
     }
+    trimmed.chars().take(MAX_OUT_CHARS).collect()
 }
 
 #[cfg(test)]

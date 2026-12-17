@@ -28,6 +28,7 @@ pub fn build_router(state: AppState, cors_allowed_origins: &[String]) -> Router 
     let public = routes::health::router().merge(routes::auth::public_router());
 
     let edge = routes::api_v1::edge_router().with_state(state.clone());
+    let im_bridge = routes::api_v1::im_bridge_router().with_state(state.clone());
     let protected = routes::api_v1::router()
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
@@ -38,6 +39,7 @@ pub fn build_router(state: AppState, cors_allowed_origins: &[String]) -> Router 
     Router::new()
         .merge(public)
         .merge(edge)
+        .merge(im_bridge)
         .merge(protected)
         .with_state(state)
         .layer(cors_layer(cors_allowed_origins))
