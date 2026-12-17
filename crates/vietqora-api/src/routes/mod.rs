@@ -19,3 +19,4 @@ pub mod mod014_inventory;
 pub mod mod017_admin;
 pub mod mod018_audit;
 pub mod super_labs;
+pub mod validation;

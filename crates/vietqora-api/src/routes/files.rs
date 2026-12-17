@@ -276,6 +276,43 @@ async fn ensure_owner_exists_for_upload(
         } else {
             ensure_capa_accepts_evidence(tx, tenant_id, ctx, owner_id, slot_code).await?;
         }
+    } else if owner_module == "MOD-002" {
+        ensure_validation_dossier_accepts_evidence(tx, tenant_id, ctx, owner_id).await?;
+    }
+    Ok(())
+}
+
+/// `MOD-002` — Kiểm tra hồ sơ XNGTSD (`validation_dossiers.id`) cùng Lab và chưa bị đóng băng
+/// (`LOCKED` / `APPROVED` / `REJECTED`) trước khi cho phép tải minh chứng.
+async fn ensure_validation_dossier_accepts_evidence(
+    tx: &mut TenantTx<'_>,
+    tenant_id: Uuid,
+    ctx: &TenantContext,
+    dossier_id: Uuid,
+) -> Result<(), ApiError> {
+    if ctx.role == RoleCode::Viewer {
+        return Err(ApiError::forbidden());
+    }
+    let status: Option<String> = sqlx::query_scalar(
+        "SELECT status FROM public.validation_dossiers WHERE tenant_id = $1 AND id = $2 FOR SHARE",
+    )
+    .bind(tenant_id)
+    .bind(dossier_id)
+    .fetch_optional(tx.tx_mut().as_mut())
+    .await
+    .map_err(|e| {
+        tracing::error!(error = %e, %tenant_id, %dossier_id, "ensure_validation_dossier_accepts_evidence: lỗi kiểm validation_dossiers");
+        ApiError::database_unavailable()
+    })?;
+    let Some(status) = status else {
+        return Err(ApiError::not_found(
+            "Không tìm thấy hồ sơ XNGTSD tương ứng trong phòng xét nghiệm.",
+        ));
+    };
+    if matches!(status.as_str(), "LOCKED" | "APPROVED" | "REJECTED") {
+        return Err(ApiError::record_locked(
+            "Hồ sơ XNGTSD đã được phê duyệt, từ chối hoặc khóa bất biến; không thể tải thêm minh chứng.",
+        ));
     }
     Ok(())
 }
@@ -619,6 +656,12 @@ async fn presign_upload(
     ensure_capa_zero_pii_text(&clean_file_name)?;
     if let Some(ref sc) = slot_code {
         ensure_capa_zero_pii_text(sc)?;
+    }
+    if owner_module == "MOD-002" {
+        crate::routes::validation::ensure_validation_zero_pii_text(&clean_file_name)?;
+        if let Some(ref sc) = slot_code {
+            crate::routes::validation::ensure_validation_zero_pii_text(sc)?;
+        }
     }
 
     let mut tx = TenantTx::begin(&state.db, &ctx).await?;
