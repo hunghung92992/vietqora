@@ -14,8 +14,8 @@ use crate::routes::lis_bridge;
 use vietqora_domain::{ApiError, ApiResponse};
 
 use crate::routes::{
-    auth, eqa, files, iqc, mod003_catalogs, mod003_lis_maps, mod011_capa, mod014_equipment,
-    mod014_inventory, mod017_admin, mod018_audit, super_labs,
+    assistant, auth, eqa, files, iqc, mod003_catalogs, mod003_lis_maps, mod011_capa,
+    mod014_equipment, mod014_inventory, mod017_admin, mod018_audit, super_labs,
 };
 use crate::state::AppState;
 
@@ -35,6 +35,7 @@ pub fn router() -> Router<AppState> {
         .merge(files::router())
         .merge(mod018_audit::router())
         .merge(lis_bridge::admin_router())
+        .merge(assistant::router())
         .fallback(|| async { ApiError::not_found("VIETQORA API v1 endpoint not found") })
 }
 

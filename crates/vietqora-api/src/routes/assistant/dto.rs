@@ -95,3 +95,68 @@ pub struct LlmResponse {
     pub tool_calls: Vec<ToolCall>,
     pub usage: LlmUsage,
 }
+
+/// Tóm tắt một hội thoại AI thuộc chính người dùng hiện tại.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConversationSummary {
+    pub id: Uuid,
+    pub title: String,
+    pub last_route: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+/// Một tin nhắn đã lưu trong hội thoại AI.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AssistantMessageItem {
+    pub id: Uuid,
+    pub role: String,
+    pub content: String,
+    pub citations: Vec<Citation>,
+    pub tools_used: Vec<String>,
+    pub token_in: Option<i32>,
+    pub token_out: Option<i32>,
+    pub created_at: String,
+}
+
+/// Sự kiện SSE `meta` mở đầu luồng trả lời.
+#[derive(Debug, Clone, Serialize)]
+pub struct SseMetaPayload {
+    pub conversation_id: Uuid,
+    pub daily_used: i32,
+    pub daily_limit: i32,
+}
+
+/// Sự kiện SSE `tool` báo tên công cụ đọc-chỉ đang tra cứu.
+#[derive(Debug, Clone, Serialize)]
+pub struct SseToolPayload {
+    pub name: String,
+    pub label: String,
+}
+
+/// Sự kiện SSE `delta` truyền từng đoạn văn bản câu trả lời.
+#[derive(Debug, Clone, Serialize)]
+pub struct SseDeltaPayload {
+    pub text: String,
+}
+
+/// Sự kiện SSE `citations` đính kèm danh sách nguồn trích dẫn.
+#[derive(Debug, Clone, Serialize)]
+pub struct SseCitationsPayload {
+    pub citations: Vec<Citation>,
+}
+
+/// Sự kiện SSE `done` kết thúc luồng sau khi đã lưu tin nhắn `ASSISTANT`.
+#[derive(Debug, Clone, Serialize)]
+pub struct SseDonePayload {
+    pub conversation_id: Uuid,
+    pub message_id: Uuid,
+    pub tools_used: Vec<String>,
+}
+
+/// Sự kiện SSE `error` khi phát sinh lỗi trong quá trình xử lý.
+#[derive(Debug, Clone, Serialize)]
+pub struct SseErrorPayload {
+    pub code: String,
+    pub detail: String,
+}

@@ -166,7 +166,7 @@ async fn authenticate_and_authorize(
     // Khóa cứng 2 lớp cho VIEWER: chặn 403 mọi mutation trừ các endpoint cho phép
     if loaded.ctx.is_viewer()
         && is_mutation_method(method)
-        && !VIEWER_ALLOWED_MUTATION_PATHS.contains(&path)
+        && !is_viewer_allowed_mutation(method, path)
     {
         return Err(ApiError::forbidden());
     }
@@ -184,4 +184,55 @@ fn is_mutation_method(method: &Method) -> bool {
         *method,
         Method::POST | Method::PUT | Method::PATCH | Method::DELETE
     )
+}
+
+fn is_viewer_allowed_mutation(method: &Method, path: &str) -> bool {
+    if *method == Method::POST && VIEWER_ALLOWED_MUTATION_PATHS.contains(&path) {
+        return true;
+    }
+    if *method == Method::POST && path == "/api/v1/assistant/chat" {
+        return true;
+    }
+    if *method == Method::DELETE
+        && let Some(id_part) = path.strip_prefix("/api/v1/assistant/conversations/")
+        && !id_part.contains('/')
+        && Uuid::parse_str(id_part).is_ok()
+    {
+        return true;
+    }
+    false
+}
+
+#[cfg(test)]
+mod viewer_mutation_tests {
+    use super::*;
+
+    #[test]
+    fn viewer_mutation_allowlist_permits_only_assistant_chat_and_own_conv_delete() {
+        let valid_id = Uuid::new_v4();
+        assert!(is_viewer_allowed_mutation(
+            &Method::POST,
+            "/api/v1/assistant/chat"
+        ));
+        assert!(is_viewer_allowed_mutation(
+            &Method::DELETE,
+            &format!("/api/v1/assistant/conversations/{valid_id}")
+        ));
+        assert!(!is_viewer_allowed_mutation(
+            &Method::PUT,
+            "/api/v1/assistant/chat"
+        ));
+        assert!(!is_viewer_allowed_mutation(
+            &Method::DELETE,
+            "/api/v1/assistant/conversations/not-a-uuid"
+        ));
+        assert!(!is_viewer_allowed_mutation(
+            &Method::DELETE,
+            &format!("/api/v1/assistant/conversations/{valid_id}/messages")
+        ));
+        assert!(!is_viewer_allowed_mutation(
+            &Method::POST,
+            "/api/v1/capa/incidents"
+        ));
+    }
 }

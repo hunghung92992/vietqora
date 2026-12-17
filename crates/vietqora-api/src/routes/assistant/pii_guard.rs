@@ -24,26 +24,27 @@ pub fn validate_user_prompt(input: &str) -> Result<String, ApiError> {
         )));
     }
 
-    let norm = normalize_for_inspection(trimmed);
-    for candidate in [trimmed, norm.as_str()] {
-        assert_no_patient_segments(candidate).map_err(|_| ApiError::pii_rejected(PII_GUIDANCE))?;
-        ZeroPiiString::try_new(candidate).map_err(|_| ApiError::pii_rejected(PII_GUIDANCE))?;
-    }
-
-    if contains_patient_segment(&norm)
-        || contains_patient_label(&norm)
-        || contains_vn_phone(&norm)
-        || contains_separated_cccd(&norm)
-    {
+    if contains_any_pii(trimmed) {
         return Err(ApiError::pii_rejected(PII_GUIDANCE));
     }
 
     Ok(trimmed.to_owned())
 }
 
+fn contains_any_pii(trimmed: &str) -> bool {
+    let norm = normalize_for_inspection(trimmed);
+    [trimmed, norm.as_str()].iter().any(|candidate| {
+        assert_no_patient_segments(candidate).is_err()
+            || ZeroPiiString::try_new(*candidate).is_err()
+    }) || contains_patient_segment(&norm)
+        || contains_patient_label(&norm)
+        || contains_vn_phone(&norm)
+        || contains_separated_cccd(&norm)
+}
+
 /// Loại bỏ ký tự tàng hình (zero-width/format), quy đổi fullwidth ASCII sang ASCII thường,
 /// bỏ combining marks (NFD) và giữ nguyên dấu xuống dòng để phát hiện phân đoạn ASTM/HL7.
-fn normalize_for_inspection(text: &str) -> String {
+pub(super) fn normalize_for_inspection(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for ch in text.chars() {
         if is_invisible_or_combining(ch) {
@@ -62,16 +63,12 @@ fn normalize_for_inspection(text: &str) -> String {
 fn is_invisible_or_combining(ch: char) -> bool {
     matches!(
         ch,
-        '\u{00AD}'
-            | '\u{0300}'..='\u{036F}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{206F}'
-            | '\u{FEFF}'
+        '\u{00AD}' | '\u{0300}'..='\u{036F}' | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}'
     )
 }
 
-fn fold_vietnamese_ascii(text: &str) -> String {
+pub(super) fn fold_vietnamese_ascii(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut prev_space = false;
     for ch in text.to_lowercase().chars() {
@@ -277,6 +274,22 @@ fn is_vn_province_code(digits: &[char]) -> bool {
         .filter_map(|c| c.to_digit(10))
         .fold(0, |acc, d| acc * 10 + d);
     (1..=96).contains(&code)
+}
+
+/// Kiểm tra Zero-PII chiều ra (phản hồi LLM trước khi phát SSE & lưu DB).
+pub fn sanitize_assistant_output(raw: &str) -> String {
+    const MAX_OUT_CHARS: usize = 12_000;
+    const REDACTED: &str = "Nội dung phản hồi đã được tự động che lọc để đảm bảo quy định Zero-PII (không chứa thông tin định danh bệnh nhân hoặc phân đoạn ASTM/HL7). Vui lòng đặt câu hỏi tập trung vào chỉ số chất lượng hoặc quy trình phòng xét nghiệm.";
+
+    let clipped: String = raw.trim().chars().take(MAX_OUT_CHARS).collect();
+    if clipped.is_empty() {
+        return "Hiện chưa có dữ liệu phù hợp để trả lời câu hỏi này.".to_owned();
+    }
+    if contains_any_pii(&clipped) {
+        REDACTED.to_owned()
+    } else {
+        clipped
+    }
 }
 
 #[cfg(test)]

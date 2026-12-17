@@ -21,6 +21,7 @@ pub enum ErrorCode {
     SessionLocked,
     HardLockActive,
     AccountLocked,
+    RateLimited,
     PiiRejected,
     FileIntegrityMismatch,
     SampleDataLockBlocked,
@@ -44,7 +45,7 @@ impl ErrorCode {
             | Self::SampleDataLockBlocked
             | Self::CalculationError => 422,
             Self::SessionLocked | Self::HardLockActive => 423,
-            Self::AccountLocked => 429,
+            Self::AccountLocked | Self::RateLimited => 429,
             Self::DatabaseUnavailable => 503,
             Self::Internal => 500,
         }
@@ -68,6 +69,7 @@ impl ErrorCode {
             Self::SessionLocked => "SESSION_LOCKED",
             Self::HardLockActive => "HARD_LOCK_ACTIVE",
             Self::AccountLocked => "ACCOUNT_LOCKED",
+            Self::RateLimited => "RATE_LIMITED",
             Self::PiiRejected => "PII_REJECTED",
             Self::FileIntegrityMismatch => "FILE_INTEGRITY_MISMATCH",
             Self::SampleDataLockBlocked => "SAMPLE_DATA_LOCK_BLOCKED",
@@ -173,6 +175,10 @@ impl ApiError {
             "Tài khoản tạm thời bị khóa do đăng nhập sai nhiều lần.",
         )
         .with_errors(serde_json::json!({ "retry_after_seconds": retry_after_seconds }))
+    }
+
+    pub fn rate_limited(detail: impl Into<String>) -> Self {
+        Self::new(ErrorCode::RateLimited, detail)
     }
 
     pub fn session_locked() -> Self {

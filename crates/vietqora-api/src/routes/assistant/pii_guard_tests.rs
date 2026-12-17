@@ -61,3 +61,16 @@ fn pii_guard_accepts_clean_qc_prompts_and_enforces_length() {
         ErrorCode::ValidationFailed
     );
 }
+
+#[test]
+fn sanitize_assistant_output_scrubs_pii_and_keeps_clean_answers() {
+    let clean = "Theo dữ liệu IQC lúc 08:00, máy AU480 không có vi phạm Westgard 1-3s.";
+    assert_eq!(sanitize_assistant_output(clean), clean);
+
+    let leaked_hl7 = sanitize_assistant_output("Ví dụ bản tin PID|1||BN001||NGUYEN^A");
+    assert!(!leaked_hl7.contains("PID|"));
+    assert!(leaked_hl7.contains("Zero-PII"));
+
+    let leaked_phone = sanitize_assistant_output("Liên hệ số 0912345678 để xác nhận.");
+    assert!(!leaked_phone.contains("0912345678"));
+}
