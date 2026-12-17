@@ -23,6 +23,7 @@ import { QuickSearchDialog } from "@/components/layout/QuickSearchDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/auth-context";
+import { AssistantLauncher } from "@/features/assistant/AssistantLauncher";
 import { apiClient, subscribeAuthEvents } from "@/lib/api";
 import { filterNavGroups, isSimplifiedRole } from "@/lib/navigation";
 import { ROLE_METADATA } from "@/lib/types";
@@ -739,6 +740,13 @@ export function AppShell() {
         onClose={() => setSearchOpen(false)}
         groups={visibleGroups}
         simplified={simplified}
+      />
+
+      {/* Trợ lý AI VIETQORA (Right Drawer 480px, tự ẩn khi Auto-Lock hoặc chưa bật AI) */}
+      <AssistantLauncher
+        currentRoute={location.pathname}
+        isLocked={isLocked}
+        hasLockWarning={lockWarningSeconds !== null}
       />
 
       {/* Native <dialog> Auto-Lock Overlay (nằm trên top layer phía trên mọi RightDrawer) */}

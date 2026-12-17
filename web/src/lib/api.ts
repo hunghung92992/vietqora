@@ -241,6 +241,10 @@ export function setInMemoryAccessToken(token: string | null): void {
   inMemoryAccessToken = token;
 }
 
+export function getInMemoryAccessToken(): string | null {
+  return inMemoryAccessToken;
+}
+
 export function getSuperSessionId(): string | null {
   try {
     return window.sessionStorage.getItem(SUPER_SESSION_STORAGE_KEY);
@@ -331,7 +335,31 @@ function emitAuthEvent(event: GlobalAuthEvent): void {
   }
 }
 
-function buildUrl(path: string, useRootPath = false): string {
+export function dispatchAuthError(apiError: ApiError): void {
+  if (apiError.status === 423 && apiError.code === "SESSION_LOCKED") {
+    emitAuthEvent({ type: "SESSION_LOCKED" });
+  } else if (apiError.status === 403 && apiError.code === "LAB_NOT_ACTIVE") {
+    const labPayload = apiError.labStatusPayload;
+    if (labPayload) {
+      saveLabStatusHint({
+        code: labPayload.tenant_code,
+        name: labPayload.tenant_name,
+        status: labPayload.lab_status,
+        lab_code: labPayload.lab_code,
+        rejection_reason: labPayload.rejection_reason,
+      });
+    }
+    emitAuthEvent({ type: "LAB_NOT_ACTIVE", payload: labPayload });
+  } else if (apiError.status === 401 && apiError.code === "UNAUTHORIZED") {
+    setInMemoryAccessToken(null);
+    emitAuthEvent({ type: "UNAUTHORIZED", detail: apiError.detail });
+  } else if (apiError.status === 403 && apiError.code === "ACCOUNT_DISABLED") {
+    setInMemoryAccessToken(null);
+    emitAuthEvent({ type: "UNAUTHORIZED", detail: apiError.detail });
+  }
+}
+
+export function buildApiUrl(path: string, useRootPath = false): string {
   const normalizedPath = path.startsWith("/") ? path : `/${path}`;
   if (useRootPath) {
     if (/^https?:\/\//i.test(API_BASE_URL)) {
@@ -340,6 +368,10 @@ function buildUrl(path: string, useRootPath = false): string {
     return normalizedPath;
   }
   return `${API_BASE_URL}${normalizedPath}`;
+}
+
+function buildUrl(path: string, useRootPath = false): string {
+  return buildApiUrl(path, useRootPath);
 }
 
 export interface RequestOptions extends Omit<RequestInit, "body"> {
