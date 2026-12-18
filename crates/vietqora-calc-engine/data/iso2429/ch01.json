@@ -1,0 +1,229 @@
+{
+  "chapter_no": 1,
+  "sheet_name": "Chương 1",
+  "title": "CHƯƠNG I: TỔ CHỨC VÀ QUẢN LÝ PHÒNG XÉT NGHIỆM",
+  "criteria": [
+    {
+      "code": "1.1",
+      "title": "1.1. PXN có quyết định thành lập (PXN có giấy phép hoạt động cấp bởi cơ quan có thẩm quyền) (*)",
+      "max_score": 2,
+      "star_level": "STAR_1",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "1.2",
+      "title": "1.2. Có sơ đồ tổ chức thể hiện mối liên quan giữa PXN và các phòng ban liên quan trong cơ sở y tế",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "1.3",
+      "title": "1.3. PXN có sơ đồ tổ chức thể hiện được mối quan hệ giữa các vị trí và mối quan hệ qua lại giữa các nhóm chuyên môn tại phòng xét nghiệm",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "1.4",
+      "title": "1.4. .PXN có xây dựng mục tiêu chất lượng nhất quán với chính sách chất lượng",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "1.5",
+      "title": "1.5. PXN có lập kế hoạch chất lượng định kỳ hằng năm để đạt các mục tiêu chất lượng",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "1.6",
+      "title": "1.6. PXN có thực hiện kế hoạch chất lượng mà PXN đã xây dựng",
+      "max_score": 2,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "1.7",
+      "title": "1.7. PXN có xây dựng các chỉ số chất lượng thuộc cả 3 giai đoạn của quá trình XN, phù hợp với mục tiêu chất lượng mà PXN đề ra",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "1.8",
+      "title": "1.8. Sổ tay chất lượng có bao gồm các nội dung sau:",
+      "max_score": 5,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": [
+        {
+          "code": "1.8.a",
+          "title": "a) Tuyên bố chính sách chất lượng bao gồm: mục đích, tiêu chuẩn của dịch vụ, mục đích của hệ thống QLCL và cam kết của lãnh đạo cơ quan chủ quản hoặc người phụ trách đơn vị"
+        },
+        {
+          "code": "1.8.b",
+          "title": "b) Cấu trúc hệ thống QLCL và mối quan hệ với hệ thống tài liệu"
+        },
+        {
+          "code": "1.8.c",
+          "title": "c) Thiết lập mục tiêu và kế hoạch chất lượng"
+        },
+        {
+          "code": "1.8.d",
+          "title": "d) Mô tả quá trình trao đổi thông tin"
+        },
+        {
+          "code": "1.8.e",
+          "title": "e) Đảm bảo nguồn lực và năng lực của nhân viên thực hiện công việc"
+        },
+        {
+          "code": "1.8.f",
+          "title": "f) Các quy định liên quan đến các hoạt động QLCL và kỹ thuật xét nghiệm của PXN."
+        },
+        {
+          "code": "1.8.g",
+          "title": "g) Mô tả vai trò và trách nhiệm của người quản lý phòng xét nghiệm, người quản lý chất lượng, nhân sự khác và viện dẫn đến các tài liệu liên quan."
+        },
+        {
+          "code": "1.8.h",
+          "title": "h) Có quy định người có thẩm quyền xem xét và phê duyệt sổ tay chất lượng."
+        },
+        {
+          "code": "1.8.i",
+          "title": "i) Dẫn chiếu đến các quy trinh thực hành chuẩn trong PXN"
+        }
+      ]
+    },
+    {
+      "code": "1.9",
+      "title": "1.9. Có bằng chứng về việc phổ biến/tập huấn về sổ tay chất lượng cho tất cả nhân viên PXN và những người liên quan.",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "1.10",
+      "title": "1.10. PXN có văn bản phân công công việc cho từng nhân viên",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "1.11",
+      "title": "1.11. PXN có tổ chức họp xem xét hệ thống QLCL do lãnh đạo hoặc người được ủy quyền chủ trì ít nhất 1 lần/năm.",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "1.12",
+      "title": "1.12. Nội dung họp có bao gồm:",
+      "max_score": 2,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": [
+        {
+          "code": "1.12.a",
+          "title": "a) Đánh giá kết quả thực hiện công việc được giao từ cuộc họp với lãnh đạo lần trước;"
+        },
+        {
+          "code": "1.12.b",
+          "title": "b) Xem xét các yêu cầu xét nghiệm và sự phù hợp của quy trình và yêu cầu về mẫu bệnh phẩm"
+        },
+        {
+          "code": "1.12.c",
+          "title": "c) Đánh giá sự hài lòng và phản hồi của khách hàng;"
+        },
+        {
+          "code": "1.12.d",
+          "title": "d) Góp ý của nhân viên;"
+        },
+        {
+          "code": "1.12.e",
+          "title": "e) Đánh giá nội bộ;"
+        },
+        {
+          "code": "1.12.f",
+          "title": "f) Đánh giá nguy cơ"
+        },
+        {
+          "code": "1.12.g",
+          "title": "g) Áp dụng các chỉ số chất lượng"
+        },
+        {
+          "code": "1.12.h",
+          "title": "h) Đánh giá bởi tổ chức bên ngoài;"
+        },
+        {
+          "code": "1.12.i",
+          "title": "i) Đánh giá việc thực hiện nội kiểm của tất cả các xét nghiệm"
+        },
+        {
+          "code": "1.12.j",
+          "title": "j) Kết quả thực hiện các chương trình ngoại kiểm hoặc so sánh liên phòng hay thử nghiệm thành thạo"
+        },
+        {
+          "code": "1.12.k",
+          "title": "k) Theo dõi và giải quyết khiếu nại"
+        },
+        {
+          "code": "1.12.l",
+          "title": "l) Chất lượng dịch vụ của nhà cung ứng;"
+        },
+        {
+          "code": "1.12.m",
+          "title": "m) Nhận biết và kiểm soát SKPH"
+        },
+        {
+          "code": "1.12.n",
+          "title": "n) Kết quả của cải tiến liên tục bao gồm thực trạng áp dụng các HĐKP và HĐPN;"
+        },
+        {
+          "code": "1.12.o",
+          "title": "o) Các thay đổi về khối lượng, phạm vi công việc, nhân sự và các tác động khác có thể ảnh hưởng tới hệ thống QLCL;"
+        },
+        {
+          "code": "1.12.p",
+          "title": "p) Khuyến nghị cho việc cải tiến, bao gồm các yêu cầu kỹ thuật."
+        }
+      ]
+    },
+    {
+      "code": "1.13",
+      "title": "1.13. PXN có lưu lại biên bản cuộc họp xem xét với lãnh đạo đơn vị, bao gồm các phát hiện và hành động phát sinh từ cuộc họp xem xét của lãnh đạo.",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "1.14",
+      "title": "1.14. Các công việc phát sinh từ cuộc họp xem xét của lãnh đạo có được thực hiện theo kế hoạch đề ra",
+      "max_score": 2,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "1.15",
+      "title": "1.15. Việc thực hiện các công việc đề ra trong cuộc họp xem xét với lãnh đạo có được trao đổi và chia sẻ với lãnh đạo cơ quan chủ quản, nhân viên có liên quan.",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    }
+  ]
+}

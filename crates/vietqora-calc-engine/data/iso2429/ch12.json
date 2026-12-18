@@ -1,0 +1,382 @@
+{
+  "chapter_no": 12,
+  "sheet_name": "Chương 12",
+  "title": "CHƯƠNG XII. CƠ SỞ VẬT CHẤT VÀ AN TOÀN",
+  "criteria": [
+    {
+      "code": "12.1",
+      "title": "12.1. PXN có đủ diện tích/không gian theo quy định và được phân chia thành các khu vực chức năng riêng biệt (*)",
+      "max_score": 2,
+      "star_level": "STAR_1",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "12.2",
+      "title": "12.2. Sổ tay an toàn cập nhật có sẵn tại PXN và dễ dàng tiếp cận được (***)",
+      "max_score": 1,
+      "star_level": "STAR_3",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "12.3",
+      "title": "12.3. Sổ tay an toàn bao gồm các nội dung: (***)",
+      "max_score": 3,
+      "star_level": "STAR_3",
+      "allow_kad": false,
+      "sub_items": [
+        {
+          "code": "12.3.a",
+          "title": "a) Thông tin chung của PXN"
+        },
+        {
+          "code": "12.3.b",
+          "title": "b) Chính sách về an toàn"
+        },
+        {
+          "code": "12.3.c",
+          "title": "c) Đánh giá nguy cơ"
+        },
+        {
+          "code": "12.3.d",
+          "title": "d) Quản ly an toàn PXN bao gồm chương trình an toàn PXN, trách nhiệm, nhiệm vụ của nhân viên an toàn, chương trình giám sát an toàn; chương trình đạo tạo về an toàn; nội quy PXN."
+        },
+        {
+          "code": "12.3.e",
+          "title": "e) An toàn về máu và dịch cơ thể;"
+        },
+        {
+          "code": "12.3.f",
+          "title": "f) Xử lý chất thải nguy hại;"
+        },
+        {
+          "code": "12.3.g",
+          "title": "g) Hóa chất/vật liệu nguy hại;"
+        },
+        {
+          "code": "12.3.h",
+          "title": "h) Bảng chỉ dẫn an toàn hóa chất (MSDS);"
+        },
+        {
+          "code": "12.3.i",
+          "title": "i) Trang bị bảo hộ cá nhân;"
+        },
+        {
+          "code": "12.3.j",
+          "title": "j) Tiêm phòng;"
+        },
+        {
+          "code": "12.3.k",
+          "title": "k) Dự phòng sau phơi nhiễm;"
+        },
+        {
+          "code": "12.3.l",
+          "title": "l) An toàn phòng cháy, chữa cháy;"
+        },
+        {
+          "code": "12.3.m",
+          "title": "m) An toàn điện."
+        }
+      ]
+    },
+    {
+      "code": "12.4",
+      "title": "12.4. PXN có khu vực sinh hoạt cho nhân viên, bao gồm:",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": [
+        {
+          "code": "12.4.a",
+          "title": "a) Phòng vệ sinh;"
+        },
+        {
+          "code": "12.4.b",
+          "title": "b) Nguồn nước uống;"
+        },
+        {
+          "code": "12.4.c",
+          "title": "c) Khu vực thay đồ thông thường, hay bộ bảo hộ lao động cá nhân."
+        }
+      ]
+    },
+    {
+      "code": "12.5",
+      "title": "12.5. Có khu vực lấy mẫu bệnh phẩm riêng bao gồm: (*)",
+      "max_score": 1,
+      "star_level": "STAR_1",
+      "allow_kad": false,
+      "sub_items": [
+        {
+          "code": "12.5.a",
+          "title": "a) Khu vực lấy mẫu được trang bị phù hợp đảm bảo sự riêng tư, kín đáo và thoải mái cho khách hàng;"
+        },
+        {
+          "code": "12.5.b",
+          "title": "b) Phòng vệ sinh;"
+        },
+        {
+          "code": "12.5.c",
+          "title": "c) PXN có hộp sơ cấp cứu cho nhân viên và khách hàng tại khu vực lấy mẫu."
+        }
+      ]
+    },
+    {
+      "code": "12.6",
+      "title": "12.6. PXN có kiểm soát việc tiếp cận tới khu vực thực hiện xét nghiệm",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "12.7",
+      "title": "12.7. PXN có được trang bị phù hợp cho việc thực hiện xét nghiệm, bao gồm:",
+      "max_score": 2,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": [
+        {
+          "code": "12.7.a",
+          "title": "a) Nguồn điện dự phòng;"
+        },
+        {
+          "code": "12.7.b",
+          "title": "b) Chiếu sáng;"
+        },
+        {
+          "code": "12.7.c",
+          "title": "c) Thông gió;"
+        },
+        {
+          "code": "12.7.d",
+          "title": "d) Kiểm soát tiếng ồn;"
+        },
+        {
+          "code": "12.7.e",
+          "title": "e) Nước;"
+        },
+        {
+          "code": "12.7.f",
+          "title": "f) Ghế ngồi thực hiện xét nghiệm có chiều cao phù hợp với loại xét nghiệm thực hiện;"
+        },
+        {
+          "code": "12.7.g",
+          "title": "g) Xử lý chất thải đúng quy định."
+        }
+      ]
+    },
+    {
+      "code": "12.8",
+      "title": "12.8. PXN có trang bị bảo hộ lao động phù hợp và dễ dàng tiếp cận",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "12.9",
+      "title": "12.9. Các thiết bị an toàn được trang bị đầy đủ và kiểm tra chức năng định kỳ gồm:",
+      "max_score": 2,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": [
+        {
+          "code": "12.9.a",
+          "title": "a) Tủ an toàn sinh học;"
+        },
+        {
+          "code": "12.9.b",
+          "title": "b) Ly tâm có nắp đậy;"
+        },
+        {
+          "code": "12.9.c",
+          "title": "c) Nơi rửa tay;"
+        },
+        {
+          "code": "12.9.d",
+          "title": "d) Dụng cụ rửa mắt/ dung dịch rửa mắt thích hợp;"
+        },
+        {
+          "code": "12.9.e",
+          "title": "e) Dụng cụ xử lí mẫu tràn, đổ;"
+        },
+        {
+          "code": "12.9.f",
+          "title": "f) Bộ sơ cứu."
+        }
+      ]
+    },
+    {
+      "code": "12.10",
+      "title": "12.10. Quá trình khử nhiễm PXN được thực hiện thường xuyên và ghi chép lại",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "12.11",
+      "title": "12.11. PXN có đủ không gian riêng để lưu trữ các vật liệu sau:",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": [
+        {
+          "code": "12.11.a",
+          "title": "a) Mẫu bệnh phẩm;"
+        },
+        {
+          "code": "12.11.b",
+          "title": "b) Tài liệu và hồ sơ;"
+        },
+        {
+          "code": "12.11.c",
+          "title": "c) Thiết bị;"
+        },
+        {
+          "code": "12.11.d",
+          "title": "d) Sinh phẩm, hóa chất và vật tư."
+        }
+      ]
+    },
+    {
+      "code": "12.12",
+      "title": "12.12. Điều kiện của khu vực lưu trữ được kiểm soát và đảm bảo tránh nhiễm chéo",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "12.13",
+      "title": "12.13. Mẫu bệnh phẩm được lưu trữ tách biệt với sinh phẩm, hóa chất và các sản phẩm huyết học.",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "12.14",
+      "title": "12.14. Các vật liệu nguy hiểm phải được lưu trữ, bảo quản, sử dụng bảo đảm an toàn theo quy định",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "12.15",
+      "title": "12.15. Khu vực làm việc sạch sẽ và được duy trì thường xuyên, có các bảng cảnh báo phù hợp",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "12.16",
+      "title": "12.16. Dây điện, phích cắm, ổ cắm được bố trí hợp lý và thuận tiện.",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "12.17",
+      "title": "12.17. Có nguồn điện dự phòng bảo đảm cung cấp điện cho các TTB có thể ảnh hướng đến kết quả xét nghiệm.",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "12.18",
+      "title": "12.18. Các TTB được đặt tại vị trí phù hợp (xa nguồn nước, xa khu vực để hóa chất độc hại…).",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "12.19",
+      "title": "12.19. Chất thải nhiễm khuẩn và không nhiễm khuẩn được tách riêng.",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": true,
+      "sub_items": []
+    },
+    {
+      "code": "12.20",
+      "title": "12.20. Chất thải nhiễm khuẩn được xử lý theo đúng quy định như hấp, đốt.",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": true,
+      "sub_items": []
+    },
+    {
+      "code": "12.21",
+      "title": "12.21. Các hóa chất nguy hiểm/vật liệu nguy hiểm được hủy bỏ /xử lí theo đúng quy định",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "12.22",
+      "title": "12.22. Xử lý “vật sắc nhọn” và sử dụng hộp chứa “vật sắc nhọn” một cách hợp lý",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "12.23",
+      "title": "12.23. Chương trình an toàn của PXN bao gồm an toàn phòng cháy chữa cháy.",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": [
+        {
+          "code": "12.23.a",
+          "title": "a) PXN có sẵn bình cứu hỏa hoạt động được và thường xuyên được kiểm tra."
+        },
+        {
+          "code": "12.23.b",
+          "title": "b) PXN có hệ thống chuông báo cháy và diễn tập chữa cháy định kỳ."
+        }
+      ]
+    },
+    {
+      "code": "12.24",
+      "title": "12.24. PXN có kế hoạch và thực hiện kiểm tra an toàn định kỳ",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "12.25",
+      "title": "12.25. Việc kiểm tra an toàn được người đã được tập huấn về ATSH thực hiện.",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": true,
+      "sub_items": []
+    },
+    {
+      "code": "12.26",
+      "title": "12.26. Các vấn đề phát hiện trong quá trình kiểm tra an toàn được lưu hồ sơ và báo cáo với người có trách nhiệm để xem xét.",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "12.27",
+      "title": "12.27. PXN phân công nhân viên an toàn để giám sát thực hiện chương trình an toàn trong PXN (***)",
+      "max_score": 1,
+      "star_level": "STAR_3",
+      "allow_kad": false,
+      "sub_items": []
+    }
+  ]
+}

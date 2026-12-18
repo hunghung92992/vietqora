@@ -1,0 +1,92 @@
+{
+  "chapter_no": 11,
+  "sheet_name": "Chương 11",
+  "title": "CHƯƠNG XI: CẢI TIẾN LIÊN TỤC",
+  "criteria": [
+    {
+      "code": "11.1",
+      "title": "11.1. PXN có các quy định bằng văn bản về các bước thực hiện hoạt động cải tiến liên tục như sau:",
+      "max_score": 3,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": [
+        {
+          "code": "11.1.a",
+          "title": "a) Xác định các hoạt động cải tiến trong hệ thống QLCL;"
+        },
+        {
+          "code": "11.1.b",
+          "title": "b) Xây dựng kế hoạch thực hiện hoạt động cải tiến;"
+        },
+        {
+          "code": "11.1.c",
+          "title": "c) Lưu trữ thông tin về kế hoạch cải tiến chất lượng;"
+        },
+        {
+          "code": "11.1.d",
+          "title": "d) Thực hiện kế hoạch hành động;"
+        },
+        {
+          "code": "11.1.e",
+          "title": "e) Trao đổi kế hoạch cải tiến chất lượng và mục tiêu chất lượng với nhân viên PXN."
+        }
+      ]
+    },
+    {
+      "code": "11.2",
+      "title": "11.2. PXN có xác định và thực hiện các hoạt động/dự án cải tiến liên tục",
+      "max_score": 3,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "11.3",
+      "title": "11.3. PXN họp định kỳ do lãnh đạo cơ sở y tế hoặc đơn vị chủ trì để rà soát về việc áp dụng các chỉ số chất lượng, nhu cầu cải tiến liên tục.",
+      "max_score": 2,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "11.4",
+      "title": "11.4. Các chỉ số chất lượng có được theo dõi định kỳ (*)",
+      "max_score": 3,
+      "star_level": "STAR_1",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "11.5",
+      "title": "11.5. Áp dụng các công cụ đồ họa (biểu đồ, đồ thị để trao đổi các phát hiện và xu hướng chất lượng (nếu có thể)",
+      "max_score": 2,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "11.6",
+      "title": "11.6. Kết quả quá trình xem xét và phân tích chỉ số chất lượng được sử dụng để cải tiến chất lượng PXN",
+      "max_score": 2,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "11.7",
+      "title": "11.7. Các hành động cải tiến liên tục được xem xét định kỳ và đánh giá nhằm xác định hiệu quả của chất lượng PXN (***)",
+      "max_score": 3,
+      "star_level": "STAR_3",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "11.8",
+      "title": "11.8. Nhân viên PXN tham gia thực hiện các hoạt động cải tiến",
+      "max_score": 3,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    }
+  ]
+}

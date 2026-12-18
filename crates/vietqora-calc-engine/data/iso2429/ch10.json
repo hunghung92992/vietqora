@@ -1,0 +1,167 @@
+{
+  "chapter_no": 10,
+  "sheet_name": "Chương 10",
+  "title": "CHƯƠNG X: XÁC ĐỊNH SỰ KHÔNG PHÙ HỢP, HÀNH ĐỘNG KHẮC PHỤC VÀ HÀNH ĐỘNG PHÒNG NGỪA",
+  "criteria": [
+    {
+      "code": "10.1",
+      "title": "10.1. PXN có quy định bằng văn bản việc nhận biết và kiểm soát SKPH; Văn bản bao gồm những điểm sau: (***)",
+      "max_score": 3,
+      "star_level": "STAR_3",
+      "allow_kad": false,
+      "sub_items": [
+        {
+          "code": "10.1.a",
+          "title": "a) Xác định các loại SKPH có thể xảy ra trong toàn bộ hệ thống QLCL từ giai đoạn trước xét nghiệm, trong xét nghiệm và sau xét nghiệm;"
+        },
+        {
+          "code": "10.1.b",
+          "title": "b) Lưu giữ thông tin về SKPH xảy ra (xảy ra khi nào, tình huống dẫn đến SKPH, nhân viên PXN có liên quan…);"
+        },
+        {
+          "code": "10.1.c",
+          "title": "c) Trách nhiệm và thẩm quyền xử lý SKPH; bao gồm thẩm quyền và phân công thực hiện cho từng bước giải quyết;"
+        },
+        {
+          "code": "10.1.d",
+          "title": "d) Hành động (hướng xử lý) được đưa ra ngay;"
+        },
+        {
+          "code": "10.1.e",
+          "title": "e) Xác định mức độ ảnh hưởng của SKPH, chỉ rõ SKPH nào cần tiến hành HĐKP;"
+        },
+        {
+          "code": "10.1.f",
+          "title": "f) Tạm dừng xét nghiệm và thu hồi kết quả nếu cần;"
+        },
+        {
+          "code": "10.1.g",
+          "title": "g) Thông báo cho bác sĩ lâm sàng hoặc người có thẩm quyền sử dụng kết quả;"
+        },
+        {
+          "code": "10.1.h",
+          "title": "h) Kết quả không phù hợp được thu hồi được nhận biết và lưu trữ thích hợp;"
+        },
+        {
+          "code": "10.1.i",
+          "title": "i) Ghi lại hồ sơ ở đâu/như thế nào;"
+        },
+        {
+          "code": "10.1.j",
+          "title": "j) Xác định thời gian giải quyết sự không phù hợp;"
+        },
+        {
+          "code": "10.1.k",
+          "title": "k) Đảm bảo thu hồi kết quả khi có SKPH hoặc có khả năng xảy ra SKPH;"
+        },
+        {
+          "code": "10.1.l",
+          "title": "l) Trả kết quả sau khi hành động khắc phục được thực hiện."
+        }
+      ]
+    },
+    {
+      "code": "10.2",
+      "title": "10.2. Hồ sơ sự không phù hợp có được ghi chép đầy đủ và lưu trữ thích hợp theo quy định của PXN",
+      "max_score": 2,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "10.3",
+      "title": "10.3. PXN có quy định bằng văn bản việc thực hiện hành động khắc phục bao gồm các vấn đề sau:",
+      "max_score": 3,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": [
+        {
+          "code": "10.3.a",
+          "title": "a) Xác định nguyên nhân gốc rễ của SKPH;"
+        },
+        {
+          "code": "10.3.b",
+          "title": "b) Thực hiện HĐKP;"
+        },
+        {
+          "code": "10.3.c",
+          "title": "c) Ghi lại kết quả của HĐKP được thực hiện;"
+        },
+        {
+          "code": "10.3.d",
+          "title": "d) Các HĐKP đã thực hiện có được xem xét và đánh giá hiệu quả;"
+        },
+        {
+          "code": "10.3.e",
+          "title": "e) Đánh giá sự cần thiết phải thực hiện HĐPN để bảo đảm SKPH không tái diễn."
+        }
+      ]
+    },
+    {
+      "code": "10.4",
+      "title": "10.4. Hồ sơ HĐKP được ghi chép đầy đủ và lưu trữ thích hợp theo quy định",
+      "max_score": 2,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "10.5",
+      "title": "10.5. PXN có quy định bằng văn bản thực hiện HĐPN, bao gồm các nội dung sau:",
+      "max_score": 2,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": [
+        {
+          "code": "10.5.a",
+          "title": "a) Xem xét dữ liệu và thông tin PXN để xác định các SKPH tiềm tàng;"
+        },
+        {
+          "code": "10.5.b",
+          "title": "b) Xác định nguyên nhân gốc rễ của SKPH tiềm tàng;"
+        },
+        {
+          "code": "10.5.c",
+          "title": "c) Đánh giá sự cần thiết tiến hành HĐPN;"
+        },
+        {
+          "code": "10.5.d",
+          "title": "d) Xác định và thực hiện HĐPN;"
+        },
+        {
+          "code": "10.5.e",
+          "title": "e) Ghi lại kết quả của HĐPN;"
+        },
+        {
+          "code": "10.5.f",
+          "title": "f) Xem xét hiệu quả của HĐPN."
+        }
+      ]
+    },
+    {
+      "code": "10.6",
+      "title": "10.6. Hồ sơ các HĐPN có được ghi chép đầy đủ và lưu trữ thích hợp theo quy định của PXN; các HĐPN đã thực hiện có được xem xét và đánh giá hiệu quả, bao gồm: (***)",
+      "max_score": 2,
+      "star_level": "STAR_3",
+      "allow_kad": false,
+      "sub_items": [
+        {
+          "code": "10.6.a",
+          "title": "a) Xem xét số liệu và thông tin của PXN nhằm xác định SKPH có thể xẩy ra;"
+        },
+        {
+          "code": "10.6.b",
+          "title": "b) Phân tích nguyên nhân gốc rễ cho các SKPH;"
+        },
+        {
+          "code": "10.6.c",
+          "title": "c) Thực hiện và lưu thông tin các HĐPN;"
+        },
+        {
+          "code": "10.6.d",
+          "title": "d) Xem xét và đánh giá hiệu quả của HĐPN."
+        }
+      ]
+    }
+  ]
+}

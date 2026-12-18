@@ -30,12 +30,14 @@
 //! | CALC-024 | [`iqc::sigma_selection`] |
 //! | CALC-025 | [`iqc::cusum`] |
 //! | CALC-026 | [`iqc::charts`] |
+//! | CALC-027..029 | [`iso2429`] |
 
 #![forbid(unsafe_code)]
 
 pub mod eqa;
 pub mod error;
 pub mod iqc;
+pub mod iso2429;
 pub mod rounding;
 pub mod validation;
 

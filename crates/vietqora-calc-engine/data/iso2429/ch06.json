@@ -1,0 +1,79 @@
+{
+  "chapter_no": 6,
+  "sheet_name": "Chương 6",
+  "title": "CHƯƠNG VI: ĐÁNH GIÁ NỘI BỘ",
+  "criteria": [
+    {
+      "code": "6.1",
+      "title": "6.1. PXN có quy trình và kế hoạch đánh giá nội bộ.",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "6.2",
+      "title": "6.2. Chương trình đánh giá xác định tiêu chí, phạm vi, tần suất và phương pháp thực hiện",
+      "max_score": 2,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "6.3",
+      "title": "6.3. PXN tiến hành đánh giá nội bộ theo kế hoạch đề ra",
+      "max_score": 2,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "6.4",
+      "title": "6.4. Đánh giá nội bộ được thực hiện do nhân viên đã được đào tạo về QLCL và bảo đảm khách quan nhân viên không tham gia đánh giá các hoạt động mà họ đang thực hiện",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "6.5",
+      "title": "6.5. Đánh giá nội bộ xem xét và đánh giá tất cả các hoạt động của hệ thống QLCL (***)",
+      "max_score": 2,
+      "star_level": "STAR_3",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "6.6",
+      "title": "6.6. PXN có lưu hồ sơ kết quả đánh giá nội bộ",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "6.7",
+      "title": "6.7. Kết quả đánh giá nội được báo cáo với trưởng/phụ trách PXN/lãnh đạo cơ sở y tế",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "6.8",
+      "title": "6.8. Khuyến cáo về HĐKP và HĐPN được nêu ra dựa trên kết quả đánh giá nội bộ",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "6.9",
+      "title": "6.9. Kế hoạch thực hiện HĐKP và HĐPN được thực hiện theo thời gian đề ra và được lưu hồ sơ",
+      "max_score": 2,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    }
+  ]
+}

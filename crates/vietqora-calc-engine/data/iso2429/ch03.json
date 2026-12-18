@@ -1,0 +1,222 @@
+{
+  "chapter_no": 3,
+  "sheet_name": "Chương 3",
+  "title": "CHƯƠNG III: QUẢN LÝ NHÂN SỰ",
+  "criteria": [
+    {
+      "code": "3.1",
+      "title": "3.1. PXN xây dựng yêu cầu về trình độ chuyên môn, bằng cấp, đào tạo, kinh nghiệm và các kỹ năng cần thiết cho từng vị trí trong PXN",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "3.2",
+      "title": "3.2. PXN có xây dựng bản mô tả công việc bao gồm trách nhiệm, quyền hạn và nhiệm vụ cho tất cả nhân viên",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "3.3",
+      "title": "3.3. Nhân viên PXN được đào tạo phù hợp để đảm nhận các công việc được giao",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "3.4",
+      "title": "3.4. PXN có quy trình quản lý nhân sự và lưu hồ sơ nhân sự",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "3.5",
+      "title": "3.5. Người được phép ký duyệt kết quả có đủ năng lực theo quy định (*)",
+      "max_score": 2,
+      "star_level": "STAR_1",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "3.6",
+      "title": "3.6. Trưởng PXN có quyết định bổ nhiệm bằng văn bản",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "3.7",
+      "title": "3.7. PXN có phân công/bổ nhiệm nhân viên QLCL và quản lý kỹ thuật với chức năng, nhiệm vụ rõ ràng",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "3.8",
+      "title": "3.8. PXN có đào tạo định hướng/giới thiệu cho nhân viên mới và nội dung giới thiệu bao gồm:",
+      "max_score": 2,
+      "star_level": "NONE",
+      "allow_kad": true,
+      "sub_items": [
+        {
+          "code": "3.8.a",
+          "title": "a) Giới thiệu về tổ chức;"
+        },
+        {
+          "code": "3.8.b",
+          "title": "b) Giới thiệu về PXN;"
+        },
+        {
+          "code": "3.8.c",
+          "title": "c) Các điều khoản công việc;"
+        },
+        {
+          "code": "3.8.d",
+          "title": "d) Cơ sở vật chất;"
+        },
+        {
+          "code": "3.8.e",
+          "title": "e) Sức khỏe và an toàn PXN;"
+        }
+      ]
+    },
+    {
+      "code": "3.9",
+      "title": "3.9. PXN có đánh giá nhân viên mới sau tập huấn/ đào tạo",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": true,
+      "sub_items": []
+    },
+    {
+      "code": "3.10",
+      "title": "3.10. PXN có kế hoạch và thực hiện giám sát nhân viên mới sau khi được phân công nhiệm vụ trong khoảng thời gian tối thiểu 1 năm",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": true,
+      "sub_items": []
+    },
+    {
+      "code": "3.11",
+      "title": "3.11. PXN có thực hiện chương trình tập huấn bắt buộc cho nhân viên, bao gồm những nội dung sau:",
+      "max_score": 2,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": [
+        {
+          "code": "3.11.a",
+          "title": "a) Hệ thống QLCL;"
+        },
+        {
+          "code": "3.11.b",
+          "title": "b) Các quá trình (luồng công việc) và các quy trình thực hiện;"
+        },
+        {
+          "code": "3.11.c",
+          "title": "c) Hệ thống thông tin PXN;"
+        },
+        {
+          "code": "3.11.d",
+          "title": "d) Sức khỏe và an toàn PXN;"
+        },
+        {
+          "code": "3.11.e",
+          "title": "e) Bảo mật thông tin khách hàng;"
+        },
+        {
+          "code": "3.11.f",
+          "title": "f) Đạo đức nghề nghiệp bao gồm tránh xung đột quyền lợi;"
+        }
+      ]
+    },
+    {
+      "code": "3.12",
+      "title": "3.12. PXN có quy trình đánh giá năng lực nhân viên",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "3.13",
+      "title": "3.13. PXN thực hiện đánh giá năng lực nhân viên định kỳ hằng năm(***)",
+      "max_score": 1,
+      "star_level": "STAR_3",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "3.14",
+      "title": "3.14. PXN có đánh giá kết quả công tác của nhân viên theo định kỳ",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "3.15",
+      "title": "3.15. PXN có xây dựng kế hoạch đào tạo liên tục cho từng nhân viên",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "3.16",
+      "title": "3.16. Nhân viên PXN có tham gia vào các chương trình đào tạo liên tục theo quy định",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "3.17",
+      "title": "3.17. PXN có lưu hồ sơ nhân sự của tất cả nhân viên, bao gồm những nội dung sau",
+      "max_score": 2,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": [
+        {
+          "code": "3.17.a",
+          "title": "a) Bản sao chứng chỉ hoặc bằng cấp;"
+        },
+        {
+          "code": "3.17.b",
+          "title": "b) Lý lịch khoa học;"
+        },
+        {
+          "code": "3.17.c",
+          "title": "c) Bản mô tả công việc;"
+        },
+        {
+          "code": "3.17.d",
+          "title": "d) Định hướng nhân viên mới (nếu có);"
+        },
+        {
+          "code": "3.17.e",
+          "title": "e) Phiếu theo dõi quá trình đào tạo, tập huấn;"
+        },
+        {
+          "code": "3.17.f",
+          "title": "f) Kết quả đánh giá năng lực nhân viên;"
+        },
+        {
+          "code": "3.17.g",
+          "title": "g) Báo cáo tai nạn và các phơi nhiễm trong khi hành nghề;"
+        },
+        {
+          "code": "3.17.h",
+          "title": "h) Phiếu khám sức khỏe và hồ sơ tiêm chủng phòng ngừa tác nhân gây bệnh có liên quan nhiệm vụ được giao."
+        }
+      ]
+    }
+  ]
+}
