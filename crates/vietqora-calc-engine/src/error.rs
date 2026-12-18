@@ -108,6 +108,12 @@ pub enum CalcError {
     ExcelFormulaInjection,
     #[error("không thể tạo canonical JSON")]
     CanonicalJsonFailed,
+    #[error("bằng chứng ISO 2429 còn thiếu hoặc không hợp lệ")]
+    InvalidEvidence,
+    #[error("snapshot ISO 2429 không hợp lệ")]
+    InvalidSnapshot,
+    #[error("ô Excel ISO 2429 không hợp lệ")]
+    InvalidExcelImport,
 }
 
 impl CalcError {
@@ -152,6 +158,9 @@ impl CalcError {
             Self::KadNotAllowed => "KAD_NOT_ALLOWED",
             Self::ExcelFormulaInjection => "EXCEL_FORMULA_INJECTION",
             Self::CanonicalJsonFailed => "CANONICAL_JSON_FAILED",
+            Self::InvalidEvidence => "INVALID_EVIDENCE",
+            Self::InvalidSnapshot => "INVALID_SNAPSHOT",
+            Self::InvalidExcelImport => "INVALID_EXCEL_IMPORT",
         }
     }
 }

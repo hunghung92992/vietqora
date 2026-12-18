@@ -2678,8 +2678,10 @@ dependencies = [
 name = "vietqora-calc-engine"
 version = "0.1.0"
 dependencies = [
+ "hex",
  "serde",
  "serde_json",
+ "sha2",
  "thiserror",
  "vietqora-domain",
 ]
