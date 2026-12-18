@@ -1,3 +1,5 @@
+import { EXTENDED_PROTOCOL_GUIDES } from "./protocolGuidesExtended";
+
 export interface ProtocolGuideEntry {
   code: string;
   shortLabel: string;
@@ -187,30 +189,18 @@ export const PROTOCOL_GUIDES: Record<string, ProtocolGuideEntry> = {
   },
 };
 
-export const PLANNED_EXTENDED_B: PlannedProtocolStub[] = [
-  { code: "EP05_A3", name_vi: "09. Độ chụm thiết lập 20×2×2", standard_ref: "CLSI EP05-A3" },
-  { code: "EP07_EP37", name_vi: "10. Yếu tố nhiễu HIL & Recovery", standard_ref: "CLSI EP07 / EP37" },
-  { code: "EP10_A3", name_vi: "11. Đánh giá sơ bộ đa tham số", standard_ref: "CLSI EP10-A3" },
-  { code: "CARRYOVER", name_vi: "12. Nhiễm chéo Carry-over", standard_ref: "Broughton / IUPAC" },
-  { code: "EP21_ED2", name_vi: "13. Sai số phân tích toàn phần TAE", standard_ref: "CLSI EP21-Ed2" },
-  { code: "EP24_A2", name_vi: "14. Đường cong ROC & Cut-off", standard_ref: "CLSI EP24-A2" },
-  { code: "EP34_ED1", name_vi: "15. Khoảng đo pha loãng mở rộng", standard_ref: "CLSI EP34" },
-  { code: "EP35_EP25", name_vi: "16. Tương đương ống mẫu & Ổn định", standard_ref: "CLSI EP35 / EP25" },
-];
+export const PLANNED_EXTENDED_B: PlannedProtocolStub[] = Object.values(EXTENDED_PROTOCOL_GUIDES)
+  .filter((item) => ["EP05_A3", "EP07_EP37", "EP10_A3", "CARRYOVER", "EP21_ED2", "EP24_A2", "EP34_DILUTION", "EP35_EP25_SAMPLE"].includes(item.code))
+  .map((item) => ({ code: item.code, name_vi: item.shortLabel, standard_ref: item.sectionRef }));
 
-export const PLANNED_REAGENT_C: PlannedProtocolStub[] = [
-  { code: "EP26_A_LOT", name_vi: "17. Nghiệm thu lô HC định lượng", standard_ref: "CLSI EP26-A / 2429" },
-  { code: "EP12_RAPID", name_vi: "18. Test nhanh / Que thử IVD", standard_ref: "CLSI EP12 / 2429" },
-  { code: "EP25_OPEN", name_vi: "19. Ổn định hóa chất mở nắp", standard_ref: "CLSI EP25-A" },
-  { code: "ISO_11133", name_vi: "20. Môi trường nuôi cấy Vi sinh", standard_ref: "ISO 11133 / M22" },
-  { code: "CLSI_M100", name_vi: "21. Đĩa kháng sinh & AST", standard_ref: "CLSI M100" },
-  { code: "CLSI_MM03", name_vi: "22. Sinh phẩm Sinh học phân tử PCR", standard_ref: "CLSI MM03 / EP17" },
-];
+export const PLANNED_REAGENT_C: PlannedProtocolStub[] = Object.values(EXTENDED_PROTOCOL_GUIDES)
+  .filter((item) => item.code.startsWith("REAGENT_"))
+  .map((item) => ({ code: item.code, name_vi: item.shortLabel, standard_ref: item.sectionRef }));
 
 export function getProtocolGuide(code: string): ProtocolGuideEntry {
   const upper = code.trim().toUpperCase();
   return (
-    PROTOCOL_GUIDES[upper] ?? {
+    PROTOCOL_GUIDES[upper] ?? EXTENDED_PROTOCOL_GUIDES[upper] ?? {
       code: upper,
       shortLabel: upper,
       sectionRef: "CLSI / ISO",

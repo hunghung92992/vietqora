@@ -42,13 +42,70 @@ fn financial_fields_omitted_without_flag() {
 }
 
 #[test]
-fn tool_definitions_contains_exact_eight_tools() {
+fn tool_definitions_contains_exact_nine_tools() {
     let ctx = ctx_with_flags(RoleCode::Viewer, vec![]);
     let defs = tool_definitions(&ctx);
-    assert_eq!(defs.len(), 8);
+    assert_eq!(defs.len(), 9);
     for spec in &defs {
         assert!(ALLOWED_TOOLS.contains(&spec.name));
     }
+}
+
+#[test]
+fn validation_summary_schema_is_bounded_and_sanitized() {
+    let ctx = ctx_with_flags(RoleCode::Viewer, vec![]);
+    let definitions = tool_definitions(&ctx);
+    let definition = definitions
+        .iter()
+        .find(|spec| spec.name == "get_validation_summary");
+    assert!(definition.is_some());
+    let schema = definition
+        .map(|spec| spec.parameters_schema.clone())
+        .unwrap_or(Value::Null);
+    assert_eq!(schema["properties"]["limit"]["minimum"], 1);
+    assert_eq!(schema["properties"]["limit"]["maximum"], 20);
+    assert_eq!(schema["properties"]["limit"]["default"], 10);
+    assert_eq!(
+        schema["properties"]["protocol_code"]["enum"]
+            .as_array()
+            .map(Vec::len),
+        Some(22)
+    );
+    assert_eq!(
+        schema["properties"]["status"]["enum"]
+            .as_array()
+            .map(Vec::len),
+        Some(5)
+    );
+
+    let mut summary = json!({
+        "dossier_code": "VAL-2026-001",
+        "title": "Hồ sơ glucose",
+        "protocol_codes": ["EP05_A3"],
+        "unexpected": "SĐT 0912345678"
+    });
+    sanitize_tool_value(&mut summary);
+    assert_eq!(summary["dossier_code"], "VAL-2026-001");
+    assert!(
+        !summary["unexpected"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("0912345678")
+    );
+    assert_eq!(
+        super::super::validation_sanitizer::sanitize_validation_title("Đơn giá hóa chất Glucose"),
+        "[đã ẩn thông tin tài chính]"
+    );
+    assert_eq!(
+        super::super::validation_sanitizer::sanitize_validation_title(
+            "Xác nhận phương pháp Glucose"
+        ),
+        "Xác nhận phương pháp Glucose"
+    );
+    assert_eq!(
+        super::super::validation_sanitizer::sanitize_validation_title("Lô 123456 xác nhận Glucose"),
+        "[đã ẩn thông tin tài chính]"
+    );
 }
 
 #[tokio::test]

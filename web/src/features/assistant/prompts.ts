@@ -148,6 +148,23 @@ const ROUTE_PROMPTS: Record<string, RolePromptBuckets> = {
       { label: "Hướng dẫn tra cứu dữ liệu", prompt: "Hướng dẫn các mục tôi có thể tra cứu nhanh trên VIETQORA với quyền chỉ xem." },
     ],
   },
+  "/validation": {
+    admin: [
+      { label: "Hướng dẫn 22 chuẩn XNGTSD", prompt: "Hướng dẫn sử dụng Khung 9 Khối và chọn đúng chuẩn CLSI/ISO trong Nhóm A, B hoặc C." },
+      { label: "Rà soát hồ sơ xác nhận", prompt: "Tóm tắt hồ sơ xác nhận phương pháp đang soạn, đã duyệt hoặc đã khóa và các cảnh báo cần kiểm tra." },
+      { label: "Kiểm tra MU & nghiệm thu lô", prompt: "Giải thích cách đối chiếu u_Rw từ IQC, u_bias từ EQA và kết quả nghiệm thu lô FEFO." },
+    ],
+    staff: [
+      { label: "Cách nhập dữ liệu 22 chuẩn", prompt: "Hướng dẫn nhập dữ liệu và đọc kết quả của 22 chuẩn xác nhận phương pháp theo từng nhóm." },
+      { label: "Dữ liệu ví dụ và lưu hồ sơ", prompt: "Hướng dẫn kiểm tra dữ liệu ví dụ, thay bằng dữ liệu thật và lưu bằng chứng cho từng mục." },
+      { label: "Kéo dữ liệu MU", prompt: "Hướng dẫn kiểm tra nguồn u_Rw từ IQC và u_bias từ EQA khi lập nghiên cứu độ không đảm bảo đo." },
+    ],
+    viewer: [
+      { label: "Tra cứu chuẩn CLSI/ISO", prompt: "Giải thích phạm vi của 22 chuẩn xác nhận phương pháp, sinh phẩm và hóa chất." },
+      { label: "Xem kết quả và cảnh báo", prompt: "Hướng dẫn xem bảng tổng hợp, biểu đồ và cảnh báo của hồ sơ xác nhận ở chế độ chỉ đọc." },
+      { label: "Kiểm tra trạng thái hồ sơ", prompt: "Giải thích trạng thái hồ sơ, dấu SHA-256 và liên kết nghiệm thu hoặc cách ly lô FEFO." },
+    ],
+  },
 };
 
 const DEFAULT_PROMPTS: RolePromptBuckets = {

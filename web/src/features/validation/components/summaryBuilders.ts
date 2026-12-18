@@ -1,5 +1,8 @@
 import type { VerdictCode } from "../types";
 import { fmtNum, fmtPct, isRecord, verdictBadgeMeta } from "../utils";
+import { buildExtendedSummary } from "./summaryBuildersExtended";
+import { buildReagentSummary } from "./summaryBuildersReagent";
+import { ep17ModeLabel, loqModelLabel, regMethodLabel, unitLabel } from "./summaryLabels";
 
 export interface SummaryRow {
   label: string;
@@ -17,8 +20,11 @@ export interface SummaryTableSpec {
 export function buildSummaryTable(
   protocolCode: string,
   metrics: Record<string, unknown>,
+  inputPayload: Record<string, unknown> = {},
 ): SummaryTableSpec {
   const code = protocolCode.toUpperCase();
+  const extended = buildExtendedSummary(code, metrics, inputPayload) ?? buildReagentSummary(code, metrics, inputPayload);
+  if (extended) return extended;
 
   if (code === "EP15_A3") {
     const levels = Array.isArray(metrics.levels) ? metrics.levels : [];
@@ -40,18 +46,6 @@ export function buildSummaryTable(
       }),
     };
   }
-
-  const unitLabel = (mode: unknown) => (mode === "PERCENT" ? "Tương đối (%)" : "Tuyệt đối");
-  const ep17ModeLabel = (m: unknown) =>
-    m === "ESTABLISH_PARAMETRIC"
-      ? "Thiết lập tham số"
-      : m === "ESTABLISH_NON_PARAMETRIC"
-        ? "Thiết lập phi tham số"
-        : "Xác nhận";
-  const loqModelLabel = (m: unknown) =>
-    m === "RMS" ? "RMS" : m === "CV_ONLY" ? "CV%" : "Westgard 2SD";
-  const regMethodLabel = (m: unknown) =>
-    m === "DEMING" ? "Deming" : m === "WEIGHTED_DEMING" ? "Weighted Deming" : "Passing-Bablok";
 
   if (code === "ISO_20914_MU") {
     return {

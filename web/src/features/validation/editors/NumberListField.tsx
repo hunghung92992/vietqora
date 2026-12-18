@@ -76,7 +76,7 @@ export function NumberListField({
         disabled={disabled}
         aria-label={ariaLabel}
         placeholder={placeholder}
-        className={className}
+        className={`${className ?? ""} tabular-nums`}
         value={rawText}
         onFocus={() => {
           focusedRef.current = true;
@@ -93,7 +93,7 @@ export function NumberListField({
       disabled={disabled}
       aria-label={ariaLabel}
       placeholder={placeholder}
-      className={className}
+      className={`${className ?? ""} tabular-nums`}
       value={rawText}
       onFocus={() => {
         focusedRef.current = true;

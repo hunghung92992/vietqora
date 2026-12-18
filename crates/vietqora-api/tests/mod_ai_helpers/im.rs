@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 use std::sync::Arc;
 
 use axum::Router;
@@ -10,6 +12,9 @@ use vietqora_api::routes::assistant::dto::ToolCall;
 use vietqora_api::routes::assistant::provider::MockLlmProvider;
 
 use super::helpers::{make_mock, mock_text_resp, mock_tool_resp, send_json};
+#[path = "im_mcp_suite.rs"]
+mod mcp_suite;
+pub(super) use mcp_suite::assert_mcp_protocol_suite;
 
 pub const TOKENS_URL: &str = "/api/v1/assistant/im/tokens";
 
@@ -239,54 +244,4 @@ pub async fn expire_token_now(db: &PgPool, tok_id: &str) {
     .execute(db)
     .await
     .unwrap();
-}
-
-pub async fn assert_mcp_protocol_suite(app: &Router, raw_tok: &str) {
-    let init_p = Some(json!({"protocolVersion": "2025-03-26", "capabilities": {}}));
-    let (st_i, b_i) = mcp_method(app, Some(raw_tok), Some(1), "initialize", init_p).await;
-    assert_eq!(st_i, StatusCode::OK);
-    assert_eq!(
-        b_i["result"]["serverInfo"]["name"],
-        "vietqora-assistant-mcp"
-    );
-    for notif in ["notifications/initialized", "notifications/cancelled"] {
-        assert_eq!(
-            mcp_method(app, Some(raw_tok), None, notif, None).await.0,
-            StatusCode::ACCEPTED
-        );
-    }
-    let (st_l, b_l) = mcp_method(app, Some(raw_tok), Some(2), "tools/list", None).await;
-    assert_eq!(
-        (st_l, b_l["result"]["tools"].as_array().unwrap().len()),
-        (StatusCode::OK, 8)
-    );
-    let (st_c, b_c) = mcp_tool_call(
-        app,
-        raw_tok,
-        3,
-        "search_app_guide",
-        json!({"query": "Hard-Lock"}),
-    )
-    .await;
-    assert_eq!(st_c, StatusCode::OK);
-    assert_eq!(b_c["result"]["content"][0]["type"], "text");
-    assert!(!b_c["result"]["citations"].as_array().unwrap().is_empty());
-    let null_args = Some(json!({"name": "get_lab_shift_summary", "arguments": null}));
-    assert_eq!(
-        mcp_method(app, Some(raw_tok), Some(6), "tools/call", null_args)
-            .await
-            .0,
-        StatusCode::OK
-    );
-    let (_, bad_t) = mcp_tool_call(app, raw_tok, 4, "delete_all_users", json!({})).await;
-    assert_eq!(bad_t["error"]["code"], -32602);
-    let (_, bad_m) = mcp_method(
-        app,
-        Some(raw_tok),
-        Some(5),
-        "tools/register",
-        Some(json!({})),
-    )
-    .await;
-    assert_eq!(bad_m["error"]["code"], -32601);
 }

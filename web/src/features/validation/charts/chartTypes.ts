@@ -8,6 +8,7 @@ import type {
   GridComponentOption,
   LegendComponentOption,
   MarkLineComponentOption,
+  MarkPointComponentOption,
   TooltipComponentOption,
 } from "echarts/components";
 
@@ -19,6 +20,7 @@ export type ValidationChartOption = echarts.ComposeOption<
   | TooltipComponentOption
   | LegendComponentOption
   | MarkLineComponentOption
+  | MarkPointComponentOption
 >;
 
 export interface ChartTableRow {

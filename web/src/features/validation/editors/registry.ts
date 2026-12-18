@@ -10,6 +10,11 @@ import { Ep17Editor } from "./Ep17Editor";
 import { Ep26Editor } from "./Ep26Editor";
 import { Ep28Editor } from "./Ep28Editor";
 import { MuEditor, type MuEditorProps } from "./MuEditor";
+import { CarryoverEditor, Ep05Editor, Ep10Editor } from "./GroupBQualityEditors";
+import { Ep07Editor, Ep21Editor, Ep24Editor } from "./GroupBMethodEditors";
+import { Ep34Editor, Ep35Editor } from "./GroupBDilutionSampleEditors";
+import { ReagentEp12Editor, ReagentEp25Editor, ReagentEp26Editor } from "./GroupCReagentEditors";
+import { Iso11133Editor, M100Editor, Mm03Editor } from "./GroupCMicroPcrEditors";
 
 export interface PluginEditorExtraProps {
   muPullData?: MuPullResponse | null;
@@ -149,4 +154,18 @@ export const PROTOCOL_EDITOR_REGISTRY: Record<string, ProtocolEditorPlugin> = {
       };
     },
   },
+  EP05_A3: { Component: Ep05Editor },
+  EP07_EP37: { Component: Ep07Editor },
+  EP10_A3: { Component: Ep10Editor },
+  CARRYOVER: { Component: CarryoverEditor },
+  EP21_ED2: { Component: Ep21Editor },
+  EP24_A2: { Component: Ep24Editor },
+  EP34_DILUTION: { Component: Ep34Editor },
+  EP35_EP25_SAMPLE: { Component: Ep35Editor },
+  REAGENT_EP26_LOT: { Component: ReagentEp26Editor },
+  REAGENT_EP12_RAPID: { Component: ReagentEp12Editor },
+  REAGENT_EP25_STABILITY: { Component: ReagentEp25Editor },
+  REAGENT_ISO11133_MEDIA: { Component: Iso11133Editor },
+  REAGENT_M100_AST: { Component: M100Editor },
+  REAGENT_MM03_PCR: { Component: Mm03Editor },
 };

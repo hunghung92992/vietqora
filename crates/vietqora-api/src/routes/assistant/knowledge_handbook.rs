@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 use vietqora_domain::RoleCode;
 
 use super::knowledge_guide::{GUIDE_ENTRIES, GuideEntry};
+use super::knowledge_guide_validation::GUIDE_VALIDATION_ENTRIES;
 use super::pii_guard::fold_vietnamese_ascii;
 
 pub const QLCL_ENTRIES: &[GuideEntry] = &[
@@ -118,6 +119,32 @@ pub const QLCL_ENTRIES: &[GuideEntry] = &[
         staff_steps: &[],
         admin_steps: &[],
     },
+    GuideEntry {
+        id: "qlcl-validation-22-protocols",
+        route: Some("/validation"),
+        title: "Sổ tay XNGTSD: 22 chuẩn CLSI/ISO cho phương pháp, sinh phẩm và hóa chất",
+        keywords: &[
+            "xngtsd",
+            "validation",
+            "22 chuẩn",
+            "ep05",
+            "ep24",
+            "ep25",
+            "mm03",
+            "mu",
+            "u_rw",
+            "u_bias",
+        ],
+        summary: "Nguyên tắc chọn thiết kế xác nhận, đọc cảnh báo và lưu hồ sơ bằng chứng theo từng chuẩn.",
+        viewer_steps: &[
+            "Nhóm A gồm tám chuẩn lõi; Nhóm B gồm tám chuẩn đánh giá mở rộng; Nhóm C gồm sáu chuẩn sinh phẩm, hóa chất và vi sinh.",
+            "Đọc độ chụm EP05 cùng khoảng tin cậy, ROC EP24 cùng AUC/Youden, và ổn định EP25 cùng thời gian ước lượng.",
+            "Trong MU, diễn giải u_Rw từ IQC và u_bias từ EQA cùng nguồn dữ liệu và cảnh báo đi kèm.",
+            "Xem dấu toàn vẹn SHA-256 của hồ sơ đã khóa và liên kết tình trạng nghiệm thu/cách ly lô FEFO.",
+        ],
+        staff_steps: &[],
+        admin_steps: &[],
+    },
 ];
 
 /// Tìm kiếm top 3 mục HDSD/QLCL phù hợp nhất và lọc bước thao tác đúng vai trò.
@@ -133,6 +160,7 @@ pub fn query_embedded_guide(query: &str, current_route: Option<&str>, role: Role
 
     let mut scored: Vec<(i32, &GuideEntry)> = GUIDE_ENTRIES
         .iter()
+        .chain(GUIDE_VALIDATION_ENTRIES.iter())
         .chain(QLCL_ENTRIES.iter())
         .map(|entry| {
             let mut score = 0i32;
@@ -164,9 +192,23 @@ pub fn query_embedded_guide(query: &str, current_route: Option<&str>, role: Role
         .filter(|(s, _)| *s > 0)
         .collect();
 
+    if route_norm.as_deref() == Some("/validation") {
+        scored.retain(|(_, entry)| entry.route == Some("/validation"));
+    }
     scored.sort_by_key(|a| std::cmp::Reverse(a.0));
     if scored.is_empty() {
-        scored = GUIDE_ENTRIES.iter().take(2).map(|e| (1, e)).collect();
+        scored = if route_norm.as_deref() == Some("/validation") {
+            GUIDE_VALIDATION_ENTRIES
+                .iter()
+                .map(|entry| (1, entry))
+                .collect()
+        } else {
+            GUIDE_ENTRIES
+                .iter()
+                .take(2)
+                .map(|entry| (1, entry))
+                .collect()
+        };
     }
 
     let items: Vec<Value> = scored

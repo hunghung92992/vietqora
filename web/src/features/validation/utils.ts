@@ -199,11 +199,45 @@ const WARNING_LABELS: Record<string, string> = {
     "Hồ sơ sai số theo mức nồng độ LoQ không đơn điệu — cần rà soát lại các mức đo thấp.",
   LOQ_RAISED_TO_LOD:
     "Giới hạn định lượng LoQ ước tính thấp hơn LoD nên đã được nâng tối thiểu bằng LoD.",
+  INTERFERENCE_CI_CROSSES_LIMIT:
+    "Khoảng tin cậy của chênh lệch gây nhiễu đi qua giới hạn cho phép, cần xem xét kết quả thận trọng.",
+  WILSON_CI_LOWER_BELOW_THRESHOLD:
+    "Cận dưới khoảng tin cậy Wilson thấp hơn ngưỡng chấp nhận đã đặt.",
+  INVALID_PCR_SLOPE:
+    "Độ dốc đường chuẩn PCR nằm ngoài khoảng hiệu suất chấp nhận.",
+  LOD_TOTAL_UNDER_20:
+    "Số phép thử tại LoD dưới 20, cần cân nhắc tăng cỡ mẫu.",
+  PERFECT_SEPARATION_DEGENERATE_SE:
+    "Phân tách hoàn hảo làm sai số chuẩn AUC suy biến.",
+  SAMPLE_SIZE_UNDER_120:
+    "Cỡ mẫu dưới 120, kết luận độ đúng EP21 cần được xem xét theo kế hoạch nghiên cứu.",
+  SAMPLE_SIZE_UNDER_40:
+    "Cỡ mẫu tương đương ống dưới 40 cặp, cần diễn giải kết quả thận trọng theo thiết kế nghiên cứu.",
+  EXTENDED_SERIES_M100_5PCT_RULE:
+    "Chuỗi QC M100 dài hơn 30 phép đo, áp dụng quy tắc cho phép tối đa 5% kết quả ngoài dải.",
+  STERILITY_FAILED:
+    "Phát hiện khuẩn lạc trong phép thử vô khuẩn, lô môi trường không đạt và cần cách ly.",
 };
 
 export function translateWarning(code: string): string {
   const direct = WARNING_LABELS[code];
   if (direct) return direct;
+  const levelLimit = code.match(/^LEVEL_(\d+)_EXCEEDS_REJECTION_LIMIT$/);
+  if (levelLimit) return `Mức ${levelLimit[1]} vượt giới hạn bác bỏ, cần cách ly lô và điều tra nguyên nhân.`;
+  const biasExceeded = code.match(/^ALLOWABLE_BIAS_EXCEEDED_(.+)$/);
+  if (biasExceeded) {
+    const component: Record<string, string> = {
+      bias_low: "bias mức thấp",
+      bias_mid: "bias mức trung bình",
+      bias_high: "bias mức cao",
+      nonlinearity: "độ phi tuyến",
+      carryover: "nhiễm chéo",
+      drift: "độ trôi",
+    };
+    const key = biasExceeded[1];
+    const label = Object.hasOwn(component, key) ? component[key] : key;
+    return `${label} vượt giới hạn bias cho phép.`;
+  }
   const colonIdx = code.indexOf(": ");
   if (colonIdx > 0) {
     const prefix = code.slice(0, colonIdx);

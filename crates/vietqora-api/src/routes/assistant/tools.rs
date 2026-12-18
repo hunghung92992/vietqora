@@ -1,4 +1,6 @@
-//! Bộ điều phối Whitelist cứng 8 Typed Read-Only Tools cho Trợ lý AI (`MOD-AI`).
+#![forbid(unsafe_code)]
+
+//! Bộ điều phối Whitelist cứng 9 Typed Read-Only Tools cho Trợ lý AI (`MOD-AI`).
 //!
 //! Mọi tool DB đều chạy trong `TenantTx::begin_repeatable_read` (`REPEATABLE READ READ ONLY`,
 //! `SET LOCAL ROLE vietqora_api` và RLS). Đầu ra đi qua `sanitize_tool_value` để chống rò PII
@@ -20,11 +22,12 @@ use super::tools_ops_equipment::execute_get_equipment_status;
 use super::tools_ops_extra::{
     execute_get_eqa_overview, execute_get_lab_shift_summary, execute_get_open_capas,
 };
+use super::tools_ops_validation::execute_get_validation_summary;
 
 const MAX_TOOL_STRING_CHARS: usize = 400;
 
-/// Danh sách cứng đúng 8 công cụ đọc-chỉ được phép.
-pub const ALLOWED_TOOLS: [&str; 8] = [
+/// Danh sách cứng đúng 9 công cụ đọc-chỉ được phép.
+pub const ALLOWED_TOOLS: [&str; 9] = [
     "search_app_guide",
     "search_sop_and_knowledge",
     "get_hard_locks_and_iqc_alerts",
@@ -33,6 +36,7 @@ pub const ALLOWED_TOOLS: [&str; 8] = [
     "get_eqa_overview",
     "get_open_capas",
     "get_lab_shift_summary",
+    "get_validation_summary",
 ];
 
 /// Kết quả thực thi chuẩn hóa của 1 lượt gọi công cụ đọc-chỉ.
@@ -54,11 +58,12 @@ pub fn tool_display_label(name: &str) -> &'static str {
         "get_eqa_overview" => "Kiểm tra tổng quan Ngoại kiểm EQA",
         "get_open_capas" => "Kiểm tra phiếu SKPH & CAPA đang mở",
         "get_lab_shift_summary" => "Tổng hợp chỉ số ca trực phòng xét nghiệm",
+        "get_validation_summary" => "Tra cứu hồ sơ xác nhận phương pháp",
         _ => "Tra cứu dữ liệu hệ thống",
     }
 }
 
-/// Khai báo JSON Schema 8 công cụ đọc-chỉ gửi cho LLM.
+/// Khai báo JSON Schema 9 công cụ đọc-chỉ gửi cho LLM.
 pub fn tool_definitions(ctx: &TenantContext) -> Vec<ToolSpec> {
     let inv_desc = if can_view_financial(ctx) {
         "Đọc cảnh báo kho hóa chất/vật tư: lô hết hạn/cận hạn (FEFO), tồn dưới mức tối thiểu, lô chờ nghiệm thu."
@@ -145,10 +150,22 @@ pub fn tool_definitions(ctx: &TenantContext) -> Vec<ToolSpec> {
             description: "Tổng hợp nhanh 5 chỉ số ca trực: Hard-Lock, lỗi IQC hôm nay, lô cận/hết HSD, máy hỏng/bảo trì, CAPA/EQA cần xử lý.",
             parameters_schema: json!({ "type": "object", "properties": {} }),
         },
+        ToolSpec {
+            name: "get_validation_summary",
+            description: "Tra cứu tóm tắt hồ sơ xác nhận phương pháp, sinh phẩm và hóa chất. Chỉ trả mã hồ sơ, trạng thái, chuẩn và chỉ số toàn vẹn, không trả dữ liệu chi tiết hoặc PII.",
+            parameters_schema: json!({
+                "type": "object",
+                "properties": {
+                    "status": { "type": "string", "enum": ["DRAFT", "REVIEW", "APPROVED", "LOCKED", "REJECTED"] },
+                    "protocol_code": { "type": "string", "enum": ["EP15_A3", "ISO_20914_MU", "EP06_ED2", "EP28_A3C", "EP17_A2", "EP12_ED3", "EP09C", "EP26_ED2", "EP05_A3", "EP07_EP37", "EP10_A3", "CARRYOVER", "EP21_ED2", "EP24_A2", "EP34_DILUTION", "EP35_EP25_SAMPLE", "REAGENT_EP26_LOT", "REAGENT_EP12_RAPID", "REAGENT_EP25_STABILITY", "REAGENT_ISO11133_MEDIA", "REAGENT_M100_AST", "REAGENT_MM03_PCR"] },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 20, "default": 10 }
+                }
+            }),
+        },
     ]
 }
 
-/// Kiểm tra whitelist 8 tên công cụ và thực thi trên transaction chỉ-đọc `REPEATABLE READ READ ONLY`.
+/// Kiểm tra whitelist 9 tên công cụ và thực thi trên transaction chỉ-đọc `REPEATABLE READ READ ONLY`.
 pub async fn execute_tool(
     db: &PgPool,
     ctx: &TenantContext,
@@ -157,7 +174,7 @@ pub async fn execute_tool(
 ) -> Result<ToolExecution, ApiError> {
     if !ALLOWED_TOOLS.contains(&call.name.as_str()) {
         return Err(ApiError::validation(format!(
-            "Công cụ '{}' không nằm trong danh sách 8 công cụ đọc-chỉ được phép.",
+            "Công cụ '{}' không nằm trong danh sách 9 công cụ đọc-chỉ được phép.",
             call.name
         )));
     }
@@ -199,6 +216,12 @@ pub async fn execute_tool(
                 execute_get_open_capas(&mut tx, risk).await
             }
             "get_lab_shift_summary" => execute_get_lab_shift_summary(&mut tx).await,
+            "get_validation_summary" => {
+                let status = args.get("status").and_then(Value::as_str);
+                let protocol = args.get("protocol_code").and_then(Value::as_str);
+                let limit = args.get("limit").and_then(Value::as_i64);
+                execute_get_validation_summary(&mut tx, status, protocol, limit).await
+            }
             _ => Err(ApiError::validation("Công cụ không được hỗ trợ.")),
         };
         let _ = tx.rollback().await;

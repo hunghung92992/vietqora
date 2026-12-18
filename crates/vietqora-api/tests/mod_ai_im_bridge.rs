@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 //! Kiểm thử tích hợp Postgres thật cho Cầu nối IM & MCP Read-Only (`MOD-AI` — Gói 3.2D).
 
 #[allow(dead_code)]
@@ -273,7 +275,7 @@ async fn atomic_daily_quota_enforced_across_im_query_and_mcp() {
 }
 
 #[tokio::test]
-async fn mcp_handshake_lists_8_tools_and_blocks_unknown_methods_and_write_tools() {
+async fn mcp_handshake_lists_9_tools_and_blocks_unknown_methods_and_write_tools() {
     let (app, state) = build_app(None, 100);
     reset_today_quota(&state.db, Uuid::parse_str(LAB_A_ID).unwrap()).await;
     let adm_a = login_token(&app, "LABA-ADM").await;

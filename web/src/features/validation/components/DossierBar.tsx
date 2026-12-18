@@ -44,6 +44,7 @@ export interface DossierBarProps {
   statusFilter: string;
   targetFilter: string;
   protocols: ProtocolCatalogItem[];
+  protocolsLoading: boolean;
   activeProtocol: string;
   permissions: ValidationPermissions;
   verifyResult: VerifyHashResponse | null;
@@ -67,6 +68,7 @@ export function DossierBar({
   statusFilter,
   targetFilter,
   protocols,
+  protocolsLoading,
   activeProtocol,
   permissions,
   verifyResult,
@@ -242,6 +244,7 @@ export function DossierBar({
 
         <ProtocolGroupGrid
           protocols={protocols}
+          isLoading={protocolsLoading}
           studies={dossier?.studies ?? []}
           activeProtocol={activeProtocol}
           isSimplified={permissions.isSimplified}

@@ -17,6 +17,7 @@ mod im_mcp_validate;
 pub mod im_tokens;
 pub mod knowledge;
 pub mod knowledge_guide;
+mod knowledge_guide_validation;
 pub mod knowledge_handbook;
 pub mod orchestrator;
 pub mod pii_guard;
@@ -29,6 +30,8 @@ pub mod tools_ops;
 pub mod tools_ops_equipment;
 pub mod tools_ops_extra;
 pub mod tools_ops_inventory;
+pub mod tools_ops_validation;
+mod validation_sanitizer;
 
 use std::borrow::Cow;
 

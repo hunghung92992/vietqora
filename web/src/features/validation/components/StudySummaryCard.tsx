@@ -22,6 +22,7 @@ export interface StudySummaryCardProps {
   activeVerdict: VerdictCode | null;
   isPreviewOnly: boolean;
   permissions: ValidationPermissions;
+  inputPayload: Record<string, unknown>;
 }
 
 export function StudySummaryCard({
@@ -33,10 +34,11 @@ export function StudySummaryCard({
   activeVerdict,
   isPreviewOnly,
   permissions,
+  inputPayload,
 }: StudySummaryCardProps) {
   if (!protocol) return null;
   const verdictMeta = verdictBadgeMeta(activeVerdict ?? study?.verdict ?? null);
-  const table = envelope ? buildSummaryTable(protocol.code, envelope.metrics) : null;
+  const table = envelope ? buildSummaryTable(protocol.code, { ...envelope.metrics, warnings: envelope.warnings }, inputPayload) : null;
   const usingSampleData = draftIsSample || Boolean(study?.is_sample_data);
 
   return (

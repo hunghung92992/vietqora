@@ -1,6 +1,5 @@
 import * as React from "react";
 import { Calculator, Loader2, Play, Save } from "lucide-react";
-
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -9,22 +8,19 @@ import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { DossierBar } from "./components/DossierBar";
 import { DossierFormDrawer } from "./components/DossierFormDrawer";
 import { LifecycleDialogs } from "./components/LifecycleDialogs";
+import { StudyToolbar } from "./components/StudyToolbar";
 import { StudyEvidenceSection } from "./components/StudyEvidenceSection";
 import { StudyGuidanceBlocks } from "./components/StudyGuidanceBlocks";
 import { StudySummaryCard } from "./components/StudySummaryCard";
-import { StudyToolbar } from "./components/StudyToolbar";
 import { useValidationWorkspace } from "./useValidationWorkspace";
 import { formatValidationError } from "./utils";
-
 const ValidationChartPanel = React.lazy(() =>
   import("./charts/ValidationChartPanel").then((m) => ({
     default: m.ValidationChartPanel,
   })),
 );
-
 export function ValidationPage() {
   const ws = useValidationWorkspace();
-
   if (!ws.labReady) {
     return (
       <Card>
@@ -34,9 +30,7 @@ export function ValidationPage() {
       </Card>
     );
   }
-
   const EditorComponent = ws.plugin?.Component;
-
   return (
     <div className="space-y-4">
       <header className="flex flex-wrap items-start justify-between gap-3">
@@ -45,20 +39,18 @@ export function ValidationPage() {
             Xác nhận Giá trị Sử dụng Phương pháp, Sinh phẩm &amp; Hóa chất
           </h1>
           <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-            Bộ 8 chuẩn lõi CLSI/ISO, ước tính độ không đảm bảo đo từ Nội – Ngoại kiểm và liên thông nghiệm thu Lô Kho.
+            Đầy đủ 22 chuẩn CLSI/ISO thuộc ba nhóm, liên thông độ không đảm bảo đo và nghiệm thu lô kho.
           </p>
         </div>
         <Badge variant={ws.permissions.isViewer ? "secondary" : "outline"}>
           {ws.permissions.isViewer ? "Chỉ xem" : "Đang vận hành"}
         </Badge>
       </header>
-
       {ws.notice ? (
         <Alert role="status">
           <AlertDescription className="text-xs">{ws.notice}</AlertDescription>
         </Alert>
       ) : null}
-
       {ws.protocolsQuery.isError || ws.dossiersQuery.isError || ws.dossierQuery.isError ? (
         <Alert variant="destructive" role="alert">
           <AlertDescription className="text-xs">
@@ -68,7 +60,6 @@ export function ValidationPage() {
           </AlertDescription>
         </Alert>
       ) : null}
-
       <DossierBar
         dossiers={ws.dossiers}
         selectedDossierId={ws.selectedDossierId}
@@ -77,6 +68,7 @@ export function ValidationPage() {
         statusFilter={ws.statusFilter}
         targetFilter={ws.targetFilter}
         protocols={ws.protocols}
+        protocolsLoading={ws.protocolsQuery.isPending}
         activeProtocol={ws.activeProtocol}
         permissions={ws.permissions}
         verifyResult={ws.verifyResult}
@@ -107,19 +99,6 @@ export function ValidationPage() {
           )
         }
       />
-
-      <StudyToolbar
-        protocol={ws.activeProto}
-        canEdit={ws.canEditStudy}
-        permissions={ws.permissions}
-        pullBusy={ws.muPullMut.isPending}
-        clearBusy={ws.clearStudyMut.isPending}
-        onPullSource={ws.handlePullSource}
-        onApplyExcelPaste={ws.handleApplyExcelPaste}
-        onLoadSample={ws.handleLoadSample}
-        onClearData={() => ws.clearStudyMut.mutate()}
-      />
-
       <StudyGuidanceBlocks
         protocolCode={ws.activeProtocol}
         dossier={ws.dossier}
@@ -136,7 +115,17 @@ export function ValidationPage() {
           );
         }}
       />
-
+      <StudyToolbar
+        protocol={ws.activeProto}
+        canEdit={ws.canEditStudy}
+        permissions={ws.permissions}
+        pullBusy={ws.muPullMut.isPending}
+        clearBusy={ws.clearStudyMut.isPending}
+        onPullSource={ws.handlePullSource}
+        onApplyExcelPaste={ws.handleApplyExcelPaste}
+        onLoadSample={ws.handleLoadSample}
+        onClearData={() => ws.clearStudyMut.mutate()}
+      />
       <StudySummaryCard
         protocol={ws.activeProto}
         dossier={ws.dossier}
@@ -146,8 +135,8 @@ export function ValidationPage() {
         activeVerdict={ws.activeVerdict}
         isPreviewOnly={Boolean(ws.previewResult)}
         permissions={ws.permissions}
+        inputPayload={ws.draftInput}
       />
-
       {/* Khối 9 — Thân Nhập liệu Plugin, Biểu đồ ECharts & Bằng chứng đính kèm */}
       <Card aria-label="Khối 9: Nhập liệu chi tiết, biểu đồ và bằng chứng">
         <CardContent className="space-y-5 p-4">
@@ -170,7 +159,7 @@ export function ValidationPage() {
                 <Button
                   type="button"
                   size="sm"
-                  disabled={ws.saveStudyMut.isPending || ws.computeMut.isPending}
+                  disabled={ws.saveStudyMut.isPending || ws.computeMut.isPending || Object.keys(ws.draftInput).length === 0}
                   onClick={() =>
                     ws.saveStudyMut.mutate({
                       isSample: ws.draftIsSample,
@@ -189,28 +178,28 @@ export function ValidationPage() {
               </div>
             ) : null}
           </div>
-
           {ws.actionError ? (
             <Alert variant="destructive" role="alert">
               <AlertDescription className="text-xs">{ws.actionError}</AlertDescription>
             </Alert>
           ) : null}
-
-          {!ws.dossier && ws.permissions.canWrite ? (
+          {!ws.dossier ? (
             <div className="flex flex-col items-center justify-center gap-2 rounded-md border border-dashed border-border bg-background/60 p-6 text-center text-xs text-muted-foreground">
               <Calculator className="size-5 text-primary" aria-hidden="true" />
-              <p>
-                Chưa có hồ sơ xác nhận nào. Tạo hồ sơ mới để bắt đầu nhập liệu và lưu kết quả.
-              </p>
-              <Button type="button" size="sm" onClick={() => ws.setDrawerMode("create")}>
-                Tạo hồ sơ đầu tiên
-              </Button>
+              <p>{ws.permissions.canWrite ? "Chưa có hồ sơ xác nhận nào. Tạo hồ sơ mới để bắt đầu nhập liệu và lưu kết quả." : "Chưa có hồ sơ để tra cứu."}</p>
+              {ws.permissions.canWrite ? (
+                <Button type="button" size="sm" onClick={() => ws.setDrawerMode("create")}>
+                  Tạo hồ sơ đầu tiên
+                </Button>
+              ) : null}
             </div>
           ) : EditorComponent ? (
             <EditorComponent
+              key={`${ws.selectedDossierId ?? "none"}:${ws.activeProtocol}`}
               value={ws.draftInput}
               disabled={!ws.canEditStudy}
               onChange={(next) => {
+                if (!ws.canEditStudy) return;
                 ws.setDraftInput(next);
                 ws.setPreviewResult(null);
               }}
@@ -223,7 +212,6 @@ export function ValidationPage() {
               Biểu mẫu chuẩn {ws.activeProtocol} đang được cập nhật trong hệ thống Plugin.
             </p>
           )}
-
           <div className="space-y-2 border-t border-border pt-4">
             <div className="border-l-2 border-primary pl-2.5">
               <h4 className="text-sm font-semibold text-foreground">
@@ -258,7 +246,6 @@ export function ValidationPage() {
               </React.Suspense>
             </ErrorBoundary>
           </div>
-
           <StudyEvidenceSection
             dossier={ws.dossier}
             protocolCode={ws.activeProtocol}
@@ -266,7 +253,6 @@ export function ValidationPage() {
           />
         </CardContent>
       </Card>
-
       <DossierFormDrawer
         open={ws.drawerMode !== null}
         mode={ws.drawerMode ?? "create"}
@@ -283,7 +269,6 @@ export function ValidationPage() {
         onCreate={(payload) => ws.createDossierMut.mutate(payload)}
         onUpdate={(id, body) => ws.updateDossierMut.mutate({ id, body })}
       />
-
       <LifecycleDialogs
         openAction={ws.lifecycleAction}
         dossier={ws.dossier}

@@ -235,6 +235,35 @@ mod tests {
     }
 
     #[test]
+    fn validation_guide_is_visible_and_viewer_steps_remain_read_only() {
+        let staff = make_ctx(RoleCode::LabStaff, false);
+        let result =
+            execute_search_app_guide(&staff, "22 chuẩn và Khung 9 Khối", Some("/validation"));
+        let staff_text = result.summary_json.to_string();
+        assert!(staff_text.contains("guide-validation"));
+        assert!(staff_text.contains("Nạp dữ liệu ví dụ"));
+
+        let viewer = make_ctx(RoleCode::Viewer, false);
+        let read_only = execute_search_app_guide(&viewer, "22 chuẩn", Some("/validation"));
+        let text = read_only.summary_json.to_string();
+        assert!(text.contains("guide-validation"));
+        assert!(text.contains("chỉ xem"));
+        assert!(!text.contains("bấm [Tính toán & Lưu]"));
+        assert!(!text.contains("thực hiện phê duyệt"));
+    }
+
+    #[test]
+    fn validation_route_does_not_mix_guides_from_other_modules() {
+        let staff = make_ctx(RoleCode::LabStaff, false);
+        let result = execute_search_app_guide(&staff, "", Some("/validation"));
+        let matches = result.summary_json["matches"].as_array();
+        assert!(matches.is_some());
+        assert!(matches.is_some_and(|items| {
+            !items.is_empty() && items.iter().all(|item| item["route"] == "/validation")
+        }));
+    }
+
+    #[test]
     fn sop_filter_forces_active_for_viewer_and_level2() {
         assert!(!can_see_non_active_sop(&make_ctx(RoleCode::Viewer, false)));
         assert!(!can_see_non_active_sop(&make_ctx(RoleCode::Viewer, true)));
