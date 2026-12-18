@@ -38,6 +38,7 @@ const VIEWER_ALLOWED_MUTATION_PATHS: &[&str] = &[
     "/api/v1/auth/logout",
     "/api/v1/auth/2fa/setup",
 ];
+const KNOWLEDGE_PRACTICE_PREFIX: &str = "/api/v1/knowledge/items/";
 
 const SESSION_LOCK_EXEMPT_PATHS: &[&str] = &[
     "/api/v1/auth/lock",
@@ -193,6 +194,15 @@ fn is_viewer_allowed_mutation(method: &Method, path: &str) -> bool {
     if *method == Method::POST && path == "/api/v1/assistant/chat" {
         return true;
     }
+    if *method == Method::POST
+        && let Some(item_id) = path
+            .strip_prefix(KNOWLEDGE_PRACTICE_PREFIX)
+            .and_then(|tail| tail.strip_suffix("/practice"))
+        && !item_id.contains('/')
+        && Uuid::parse_str(item_id).is_ok()
+    {
+        return true;
+    }
     if *method == Method::DELETE
         && let Some(id_part) = path.strip_prefix("/api/v1/assistant/conversations/")
         && !id_part.contains('/')
@@ -233,6 +243,22 @@ mod viewer_mutation_tests {
         assert!(!is_viewer_allowed_mutation(
             &Method::POST,
             "/api/v1/capa/incidents"
+        ));
+        assert!(is_viewer_allowed_mutation(
+            &Method::POST,
+            &format!("/api/v1/knowledge/items/{valid_id}/practice")
+        ));
+        assert!(!is_viewer_allowed_mutation(
+            &Method::POST,
+            "/api/v1/knowledge/items/not-a-uuid/practice"
+        ));
+        assert!(!is_viewer_allowed_mutation(
+            &Method::POST,
+            &format!("/api/v1/knowledge/items/{valid_id}/practice/extra")
+        ));
+        assert!(!is_viewer_allowed_mutation(
+            &Method::PATCH,
+            &format!("/api/v1/knowledge/items/{valid_id}/practice")
         ));
     }
 }

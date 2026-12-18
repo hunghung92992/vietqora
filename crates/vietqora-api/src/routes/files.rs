@@ -278,6 +278,33 @@ async fn ensure_owner_exists_for_upload(
         }
     } else if owner_module == "MOD-002" {
         ensure_validation_dossier_accepts_evidence(tx, tenant_id, ctx, owner_id).await?;
+    } else if matches!(
+        owner_module,
+        "MOD-005" | "MOD-006" | "MOD-007" | "MOD-008" | "MOD-009" | "MOD-010"
+    ) {
+        if ctx.role == RoleCode::Viewer
+            || !(ctx.role.is_lab_admin_or_super() || ctx.can_edit_knowledge_mod(owner_module))
+        {
+            return Err(ApiError::forbidden());
+        }
+        let exists: bool = sqlx::query(
+            "SELECT id FROM public.knowledge_items WHERE tenant_id = $1 AND id = $2 AND module_code = $3 FOR SHARE",
+        )
+        .bind(tenant_id)
+        .bind(owner_id)
+        .bind(owner_module)
+        .fetch_optional(tx.tx_mut().as_mut())
+        .await
+        .map_err(|err| {
+            tracing::error!(error = %err, %tenant_id, %owner_id, owner_module, "ensure_owner_exists_for_upload: lỗi kiểm knowledge_items");
+            ApiError::database_unavailable()
+        })?
+        .is_some();
+        if !exists {
+            return Err(ApiError::not_found(
+                "Không tìm thấy nội dung tri thức trong phòng xét nghiệm.",
+            ));
+        }
     }
     Ok(())
 }
@@ -622,11 +649,10 @@ async fn presign_upload(
     Extension(ctx): Extension<TenantContext>,
     Json(req): Json<PresignUploadRequest>,
 ) -> Result<ApiResponse<PresignUploadResponse>, ApiError> {
-    let storage = require_storage(&state)?;
-
     let owner_module = validate_owner_module(&req.owner_module)?;
     let slot_code = validate_slot_code(req.slot_code.as_deref())?;
     require_module_upload_permission(&ctx, &owner_module, slot_code.as_deref())?;
+    let storage = require_storage(&state)?;
 
     validate_file_size(req.file_size_bytes)?;
     validate_mime_type(&req.mime_type, &owner_module)?;
