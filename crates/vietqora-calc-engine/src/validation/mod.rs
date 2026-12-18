@@ -9,6 +9,8 @@ pub mod ep15;
 pub mod ep17;
 pub mod ep26;
 pub mod ep28;
+pub mod group_b;
+pub mod group_c;
 pub mod mu_iso20914;
 pub mod registry;
 pub mod stats;

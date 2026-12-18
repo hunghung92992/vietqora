@@ -38,7 +38,7 @@ pub(crate) const STATUS_REJECTED: &str = "REJECTED";
 pub(crate) const STATUS_LOCKED: &str = "LOCKED";
 
 pub(crate) static PROTOCOL_REGISTRY: LazyLock<ProtocolRegistry> =
-    LazyLock::new(ProtocolRegistry::with_core_a);
+    LazyLock::new(ProtocolRegistry::with_all_22);
 
 pub(crate) use guard::{
     ensure_approve, ensure_read, ensure_reopen, ensure_validation_enabled, ensure_write,

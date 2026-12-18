@@ -20,7 +20,7 @@ use helpers::{
 };
 
 #[tokio::test]
-async fn protocols_catalog_and_stateless_compute_work_for_all_core_a() {
+async fn protocols_catalog_and_stateless_compute_work_for_all_22() {
     let (app, _state) = test_env();
     let admin = login_token(&app, "LABA-ADM").await;
     let viewer = login_token(&app, "LABA-VWR").await;
@@ -36,7 +36,7 @@ async fn protocols_catalog_and_stateless_compute_work_for_all_core_a() {
     assert_eq!(st, StatusCode::OK, "GET /protocols lỗi: {catalog}");
     let protocols = catalog["data"]["protocols"].as_array().unwrap();
     let templates = catalog["data"]["templates"].as_array().unwrap();
-    assert_eq!(protocols.len(), 8, "phải có đủ 8 chuẩn lõi Nhóm A");
+    assert_eq!(protocols.len(), 22, "phải có đủ 22 chuẩn Nhóm A/B/C");
     assert_eq!(templates.len(), 7, "phải có đủ 7 mẫu hồ sơ chuẩn");
 
     for proto in protocols {

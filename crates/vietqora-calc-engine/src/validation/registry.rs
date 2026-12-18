@@ -110,8 +110,32 @@ impl ProtocolRegistry {
             Arc::new(super::ep26::Ep26Protocol),
         ];
         for proto in defaults {
-            let key = normalize_code(proto.metadata().code);
-            reg.protocols.insert(key, proto);
+            let _ = reg.register(proto);
+        }
+        reg
+    }
+
+    /// Khởi tạo toàn bộ 22 plugin chuẩn MOD-002.
+    pub fn with_all_22() -> Self {
+        let mut reg = Self::with_core_a();
+        let extended: [Arc<dyn ValidationProtocol>; 14] = [
+            Arc::new(super::group_b::ep05_a3::Ep05A3Protocol),
+            Arc::new(super::group_b::ep07_ep37::Ep07Protocol),
+            Arc::new(super::group_b::ep10_a3::Ep10Protocol),
+            Arc::new(super::group_b::carryover::CarryoverProtocol),
+            Arc::new(super::group_b::ep21_ed2::Ep21Protocol),
+            Arc::new(super::group_b::ep24_a2::Ep24Protocol),
+            Arc::new(super::group_b::ep34_dilution::Ep34Protocol),
+            Arc::new(super::group_b::ep35_ep25_sample::Ep35Protocol),
+            Arc::new(super::group_c::ep26_lot::ReagentEp26Protocol),
+            Arc::new(super::group_c::ep12_rapid::ReagentEp12Protocol),
+            Arc::new(super::group_c::ep25_stability::ReagentEp25Protocol),
+            Arc::new(super::group_c::iso11133_media::Iso11133Protocol),
+            Arc::new(super::group_c::m100_ast::M100Protocol),
+            Arc::new(super::group_c::mm03_pcr::Mm03Protocol),
+        ];
+        for proto in extended {
+            let _ = reg.register(proto);
         }
         reg
     }
