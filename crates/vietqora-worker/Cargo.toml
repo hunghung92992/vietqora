@@ -1,0 +1,32 @@
+[package]
+name = "vietqora-worker"
+description = "VIETQORA — lõi cảnh báo, leo thang, lịch, digest và restore drill"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "vietqora_worker"
+path = "src/lib.rs"
+
+[[bin]]
+name = "vietqora-worker"
+path = "src/main.rs"
+
+[dependencies]
+vietqora-domain = { workspace = true }
+tokio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+chrono = { workspace = true }
+uuid = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+
+[lints]
+workspace = true
