@@ -11,12 +11,12 @@ mod results;
 mod results_write;
 mod rounds;
 
-use axum::Router;
-use chrono::NaiveDate;
+use axum::{Extension, Router, extract::State};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use vietqora_db::TenantTx;
-use vietqora_domain::{ApiError, PermissionFlag, RoleCode, TenantContext};
+use vietqora_domain::{ApiError, ApiResponse, PermissionFlag, RoleCode, TenantContext};
 
 use crate::routes::mod014_equipment::{ensure_lab_read_access, ensure_module_enabled};
 use crate::state::AppState;
@@ -29,6 +29,7 @@ pub(crate) const VOID: &str = "VOID";
 
 pub fn router() -> Router<AppState> {
     Router::new()
+        .route("/api/v1/eqa/assignees", axum::routing::get(list_assignees))
         .merge(programs::router())
         .merge(rounds::router())
         .merge(lifecycle::router())
@@ -37,6 +38,14 @@ pub fn router() -> Router<AppState> {
         .merge(analytics::router())
         .merge(capa_link::router())
         .merge(export::router())
+}
+
+#[derive(Debug, Serialize)]
+pub(crate) struct EqaAssigneeOptionDto {
+    pub id: Uuid,
+    pub full_name: String,
+    pub employee_code: Option<String>,
+    pub role: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -68,6 +77,12 @@ pub(crate) struct RoundDto {
     pub fail_count: i64,
     pub integrity_hash: Option<String>,
     pub excluded_from_statistics: bool,
+    pub assigned_to: Option<Uuid>,
+    pub assigned_to_name: Option<String>,
+    pub assigned_to_code: Option<String>,
+    pub assigned_by: Option<Uuid>,
+    pub assigned_by_name: Option<String>,
+    pub assigned_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -198,4 +213,79 @@ pub(crate) fn map_constraint(err: sqlx::Error, operation: &str) -> ApiError {
 
 pub(crate) fn map_calc(err: vietqora_calc_engine::CalcError) -> ApiError {
     ApiError::validation(format!("Tính EQA thất bại [{}]: {err}", err.code()))
+}
+
+pub(crate) fn format_assignee_label(name: Option<&str>, code: Option<&str>) -> Option<String> {
+    let trimmed_name = name.map(str::trim).filter(|s| !s.is_empty())?;
+    let trimmed_code = code.map(str::trim).filter(|s| !s.is_empty());
+    Some(match trimmed_code {
+        Some(c) => format!("{trimmed_name} ({c})"),
+        None => trimmed_name.to_owned(),
+    })
+}
+
+/// Kiểm tra nhân sự được phân công phải thuộc cùng Lab (`404` nếu khác Lab / không tồn tại),
+/// đang hoạt động và không mang vai trò `VIEWER` (`422`).
+pub(crate) async fn ensure_valid_assignee(
+    tx: &mut TenantTx<'_>,
+    assignee_id: Uuid,
+) -> Result<(), ApiError> {
+    let row: Option<(bool, String)> =
+        sqlx::query_as("SELECT is_active, role FROM public.users WHERE tenant_id = $1 AND id = $2")
+            .bind(tx.tenant_id())
+            .bind(assignee_id)
+            .fetch_optional(tx.tx_mut().as_mut())
+            .await
+            .map_err(|e| map_db(e, "check assignee"))?;
+    let Some((is_active, role)) = row else {
+        return Err(ApiError::not_found(
+            "Không tìm thấy người thực hiện trong phòng xét nghiệm.",
+        ));
+    };
+    if !is_active {
+        return Err(ApiError::validation(
+            "Nhân sự được phân công hiện đã ngừng hoạt động.",
+        ));
+    }
+    if role == "VIEWER" {
+        return Err(ApiError::validation(
+            "Không thể phân công tài khoản Chỉ xem (VIEWER) làm người thực hiện EQA.",
+        ));
+    }
+    Ok(())
+}
+
+/// `GET /api/v1/eqa/assignees` — Danh sách nhân sự hoạt động trong Lab (khác `VIEWER`) để phân công EQA.
+async fn list_assignees(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<TenantContext>,
+) -> Result<ApiResponse<Vec<EqaAssigneeOptionDto>>, ApiError> {
+    ensure_read(&ctx)?;
+    let mut tx = TenantTx::begin(&state.db, &ctx).await?;
+    ensure_eqa_enabled(&mut tx, &ctx).await?;
+    let rows: Vec<(Uuid, String, Option<String>, String)> = sqlx::query_as(
+        r#"
+        SELECT id, full_name, employee_code, role
+        FROM public.users
+        WHERE tenant_id = $1 AND is_active = true AND role <> 'VIEWER'
+        ORDER BY full_name ASC
+        "#,
+    )
+    .bind(tx.tenant_id())
+    .fetch_all(tx.tx_mut().as_mut())
+    .await
+    .map_err(|e| map_db(e, "list eqa assignees"))?;
+    tx.commit().await?;
+    Ok(ApiResponse::ok(
+        rows.into_iter()
+            .map(
+                |(id, full_name, employee_code, role)| EqaAssigneeOptionDto {
+                    id,
+                    full_name,
+                    employee_code,
+                    role,
+                },
+            )
+            .collect(),
+    ))
 }

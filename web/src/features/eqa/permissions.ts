@@ -23,6 +23,7 @@ export function getEqaPermissions(me: MeResponse | null): EqaPermissions {
   return {
     role,
     canManagePrograms: canWrite && APPROVAL_ROLES.has(role),
+    canAssign: canWrite && APPROVAL_ROLES.has(role),
     canWriteResults: canWrite,
     canApproveOrVoid,
     canReopen,

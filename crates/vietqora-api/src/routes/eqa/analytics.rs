@@ -5,6 +5,7 @@ use axum::{
     Extension, Router,
     extract::{Path, Query, State},
 };
+use sqlx::Row;
 use uuid::Uuid;
 use vietqora_calc_engine::eqa::{QcLevels, TrendConfig, evaluate_trend};
 use vietqora_db::TenantTx;
@@ -206,8 +207,21 @@ async fn review_form(
     ensure_read(&ctx)?;
     let mut tx = TenantTx::begin(&state.db, &ctx).await?;
     ensure_eqa_enabled(&mut tx, &ctx).await?;
-    let row = sqlx::query_as::<_, (serde_json::Value,String,Option<String>,String,Option<chrono::NaiveDate>,Option<chrono::NaiveDate>,Option<chrono::NaiveDate>)>(
-        "SELECT COALESCE(review_form_json,'{}'::jsonb),phase,integrity_hash::text,round_code,received_date,analyzed_date,report_received_date FROM public.eqa_rounds WHERE tenant_id=$1 AND id=$2",
+    let row = sqlx::query(
+        r#"
+        SELECT COALESCE(r.review_form_json, '{}'::jsonb) AS review_form_json,
+               r.phase, r.integrity_hash::text AS integrity_hash,
+               r.round_code, r.received_date, r.analyzed_date, r.report_received_date,
+               r.assigned_to, u_to.full_name AS assigned_to_name,
+               u_to.employee_code AS assigned_to_code,
+               r.assigned_by, u_by.full_name AS assigned_by_name, r.assigned_at
+        FROM public.eqa_rounds r
+        LEFT JOIN public.users u_to
+          ON u_to.tenant_id = r.tenant_id AND u_to.id = r.assigned_to
+        LEFT JOIN public.users u_by
+          ON u_by.tenant_id = r.tenant_id AND u_by.id = r.assigned_by
+        WHERE r.tenant_id = $1 AND r.id = $2
+        "#,
     )
     .bind(tx.tenant_id())
     .bind(id)
@@ -232,14 +246,20 @@ async fn review_form(
     Ok(ApiResponse::ok(serde_json::json!({
         "form_code": "XN.QTQL.016-BM.01",
         "round_id": id,
-        "round_code": row.3,
-        "phase": row.1,
-        "received_date": row.4,
-        "analyzed_date": row.5,
-        "report_received_date": row.6,
-        "review_form": row.0,
+        "round_code": row.get::<String, _>("round_code"),
+        "phase": row.get::<String, _>("phase"),
+        "received_date": row.get::<Option<chrono::NaiveDate>, _>("received_date"),
+        "analyzed_date": row.get::<Option<chrono::NaiveDate>, _>("analyzed_date"),
+        "report_received_date": row.get::<Option<chrono::NaiveDate>, _>("report_received_date"),
+        "assigned_to": row.get::<Option<Uuid>, _>("assigned_to"),
+        "assigned_to_name": row.get::<Option<String>, _>("assigned_to_name"),
+        "assigned_to_code": row.get::<Option<String>, _>("assigned_to_code"),
+        "assigned_by": row.get::<Option<Uuid>, _>("assigned_by"),
+        "assigned_by_name": row.get::<Option<String>, _>("assigned_by_name"),
+        "assigned_at": row.get::<Option<chrono::DateTime<chrono::Utc>>, _>("assigned_at"),
+        "review_form": row.get::<serde_json::Value, _>("review_form_json"),
         "results": results,
-        "integrity_hash": row.2,
+        "integrity_hash": row.get::<Option<String>, _>("integrity_hash"),
     })))
 }
 

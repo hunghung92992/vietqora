@@ -5,6 +5,13 @@ export type AssessmentType = "QUANT" | "SEMI_QUANT" | "QUAL";
 export type PeerTier = "ALL_METHODS" | "SAME_INSTRUMENT";
 export type EqaVerdict = "PASS" | "WARNING" | "FAIL" | string;
 
+export interface EqaAssigneeOption {
+  id: string;
+  full_name: string;
+  employee_code: string | null;
+  role: RoleCode | string;
+}
+
 export interface EqaProgram {
   id: string;
   provider_name: string;
@@ -32,6 +39,12 @@ export interface EqaRound {
   fail_count: number;
   integrity_hash: string | null;
   excluded_from_statistics: boolean;
+  assigned_to: string | null;
+  assigned_to_name: string | null;
+  assigned_to_code: string | null;
+  assigned_by: string | null;
+  assigned_by_name: string | null;
+  assigned_at: string | null;
 }
 
 export interface EqaResult {
@@ -132,6 +145,7 @@ export interface CreateRoundRequest {
   analyzed_date?: string;
   report_received_date?: string;
   review_form_json?: Record<string, unknown>;
+  assigned_to?: string | null;
 }
 
 export interface CreateResultRequest {
@@ -186,6 +200,7 @@ export interface LockRoundRequest {
 export interface EqaPermissions {
   role: RoleCode;
   canManagePrograms: boolean;
+  canAssign: boolean;
   canWriteResults: boolean;
   canApproveOrVoid: boolean;
   canReopen: boolean;

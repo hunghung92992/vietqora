@@ -1036,3 +1036,316 @@ async fn eqa_docx_exports_produce_valid_zip_and_ooxml() {
         "sectPr phải đặt footerReference trước pgSz"
     );
 }
+
+#[tokio::test]
+async fn eqa_round_assignee_rbac_multi_program_and_docx() {
+    let (app, _state) = test_env();
+    let admin = login_token(&app, "LABA-ADM").await;
+    let tk = login_token(&app, "LABA-TK").await;
+    let qa = login_token(&app, "LABA-QA").await;
+    let staff = login_token(&app, "LABA-KTV").await;
+    let viewer = login_token(&app, "LABA-VWR").await;
+    let lab_b_admin = login_token(&app, "LABB-ADM").await;
+
+    // 1) GET /api/v1/eqa/assignees trả nhân sự hoạt động cùng Lab, loại VIEWER và Lab B.
+    let (st, assignees_body) = send_req(
+        &app,
+        Method::GET,
+        "/api/v1/eqa/assignees",
+        Some(&staff),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "assignees lỗi: {assignees_body}");
+    let assignees = assignees_body["data"].as_array().expect("assignees array");
+    let ktv_id = assignees
+        .iter()
+        .find(|item| item["employee_code"].as_str() == Some("LABA-KTV"))
+        .expect("phải có LABA-KTV")["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let qa_id = assignees
+        .iter()
+        .find(|item| item["employee_code"].as_str() == Some("LABA-QA"))
+        .expect("phải có LABA-QA")["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(
+        assignees
+            .iter()
+            .all(|item| item["role"].as_str() != Some("VIEWER"))
+    );
+    assert!(assignees.iter().all(|item| {
+        !item["employee_code"]
+            .as_str()
+            .unwrap_or_default()
+            .starts_with("LABB-")
+    }));
+
+    let (_, viewer_me) = send_req(&app, Method::GET, "/api/v1/me", Some(&viewer), None).await;
+    let viewer_id = viewer_me["data"]["user"]["id"].as_str().unwrap().to_owned();
+    let (_, lab_b_me) = send_req(&app, Method::GET, "/api/v1/me", Some(&lab_b_admin), None).await;
+    let lab_b_user_id = lab_b_me["data"]["user"]["id"].as_str().unwrap().to_owned();
+
+    // 2) Tạo 2 chương trình khác nhau và gán cùng 1 KTV (LABA-KTV) chạy cả 2 chương trình trong cùng 1 đợt.
+    let suffix = tag();
+    let shared_round_code = format!("D01-{suffix}");
+    let mut program_ids = Vec::new();
+    for (idx, dept) in [("BIO", "Hóa sinh"), ("HEM", "Huyết học")] {
+        let (st_p, prog) = send_req(
+            &app,
+            Method::POST,
+            "/api/v1/eqa/programs",
+            Some(&tk),
+            Some(json!({
+                "provider_name": "VEQAS",
+                "program_name": format!("EQA {dept} {suffix}"),
+                "department": dept,
+                "stat_method": "ISO_13528",
+                "program_code": format!("{idx}-{suffix}"),
+                "cycle_year": 2026,
+                "plan_meta_json": {}
+            })),
+        )
+        .await;
+        assert_eq!(st_p, StatusCode::CREATED, "tạo program lỗi: {prog}");
+        program_ids.push(prog["data"]["id"].as_str().unwrap().to_owned());
+    }
+
+    // Đợt 1 (chương trình 1): TRUONG_KHOA tạo và gán ngay LABA-KTV.
+    let (st_r1, r1) = send_req(
+        &app,
+        Method::POST,
+        "/api/v1/eqa/rounds",
+        Some(&tk),
+        Some(json!({
+            "program_id": program_ids[0],
+            "round_code": shared_round_code,
+            "due_date": "2026-12-30",
+            "received_date": "2026-12-01",
+            "analyzed_date": "2026-12-05",
+            "report_received_date": "2026-12-10",
+            "assigned_to": ktv_id
+        })),
+    )
+    .await;
+    assert_eq!(st_r1, StatusCode::CREATED, "tạo đợt 1 lỗi: {r1}");
+    let round1_id = r1["data"]["id"].as_str().unwrap().to_owned();
+    assert_eq!(r1["data"]["assigned_to"].as_str(), Some(ktv_id.as_str()));
+    assert_eq!(r1["data"]["assigned_to_code"].as_str(), Some("LABA-KTV"));
+    assert!(r1["data"]["assigned_by"].as_str().is_some());
+    assert!(r1["data"]["assigned_at"].as_str().is_some());
+
+    // Đợt 2 (chương trình 2, cùng mã đợt): QA tạo chưa phân công rồi PATCH .../assignee sang cùng LABA-KTV.
+    let (st_r2, r2) = send_req(
+        &app,
+        Method::POST,
+        "/api/v1/eqa/rounds",
+        Some(&qa),
+        Some(json!({
+            "program_id": program_ids[1],
+            "round_code": shared_round_code,
+            "due_date": "2026-12-30",
+            "received_date": "2026-12-01",
+            "analyzed_date": "2026-12-05",
+            "report_received_date": "2026-12-10"
+        })),
+    )
+    .await;
+    assert_eq!(st_r2, StatusCode::CREATED, "tạo đợt 2 lỗi: {r2}");
+    let round2_id = r2["data"]["id"].as_str().unwrap().to_owned();
+    assert!(r2["data"]["assigned_to"].is_null());
+
+    let (st_un, unassigned_list) = send_req(
+        &app,
+        Method::GET,
+        &format!(
+            "/api/v1/eqa/rounds?program_id={}&unassigned=true",
+            program_ids[1]
+        ),
+        Some(&qa),
+        None,
+    )
+    .await;
+    assert_eq!(st_un, StatusCode::OK);
+    assert!(
+        unassigned_list["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["id"].as_str() == Some(round2_id.as_str()))
+    );
+
+    let (st_patch2, r2_assigned) = send_req(
+        &app,
+        Method::PATCH,
+        &format!("/api/v1/eqa/rounds/{round2_id}/assignee"),
+        Some(&qa),
+        Some(json!({ "assigned_to": ktv_id })),
+    )
+    .await;
+    assert_eq!(
+        st_patch2,
+        StatusCode::OK,
+        "PATCH assignee đợt 2 lỗi: {r2_assigned}"
+    );
+    assert_eq!(
+        r2_assigned["data"]["assigned_to"].as_str(),
+        Some(ktv_id.as_str())
+    );
+
+    // Lọc assigned_to=<ktv_id> trả đủ cả 2 đợt thuộc 2 chương trình khác nhau.
+    let (st_list, ktv_rounds) = send_req(
+        &app,
+        Method::GET,
+        &format!("/api/v1/eqa/rounds?assigned_to={ktv_id}"),
+        Some(&staff),
+        None,
+    )
+    .await;
+    assert_eq!(st_list, StatusCode::OK);
+    let ids: Vec<&str> = ktv_rounds["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|r| r["id"].as_str())
+        .collect();
+    assert!(ids.contains(&round1_id.as_str()));
+    assert!(ids.contains(&round2_id.as_str()));
+
+    // 3) RBAC & bảo mật: LAB_STAFF & VIEWER bị chặn 403; gán VIEWER bị 422; gán user Lab B bị 404.
+    for tok in [&staff, &viewer] {
+        let (st_forb, _) = send_req(
+            &app,
+            Method::PATCH,
+            &format!("/api/v1/eqa/rounds/{round1_id}/assignee"),
+            Some(tok),
+            Some(json!({ "assigned_to": qa_id })),
+        )
+        .await;
+        assert_eq!(st_forb, StatusCode::FORBIDDEN);
+    }
+    let (st_vwr, _) = send_req(
+        &app,
+        Method::PATCH,
+        &format!("/api/v1/eqa/rounds/{round1_id}/assignee"),
+        Some(&admin),
+        Some(json!({ "assigned_to": viewer_id })),
+    )
+    .await;
+    assert_eq!(st_vwr, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let (st_cross, _) = send_req(
+        &app,
+        Method::PATCH,
+        &format!("/api/v1/eqa/rounds/{round1_id}/assignee"),
+        Some(&admin),
+        Some(json!({ "assigned_to": lab_b_user_id })),
+    )
+    .await;
+    assert_eq!(st_cross, StatusCode::NOT_FOUND);
+
+    // Chặn payload thiếu trường assigned_to (422) để không vô tình gỡ phân công.
+    let (st_empty, _) = send_req(
+        &app,
+        Method::PATCH,
+        &format!("/api/v1/eqa/rounds/{round1_id}/assignee"),
+        Some(&admin),
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(st_empty, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // 4) Xuất phiếu xem xét .docx hợp lệ ZIP/OOXML và hiển thị tên người thực hiện.
+    let (st_docx, _, review_bytes) = send_binary(
+        &app,
+        &format!("/api/v1/eqa/rounds/{round1_id}/export/review-docx"),
+        &viewer,
+    )
+    .await;
+    assert_eq!(st_docx, StatusCode::OK);
+    let entries = verify_docx_zip(&review_bytes);
+    let doc_xml = entries.get("word/document.xml").unwrap();
+    assert!(
+        doc_xml.contains("Người thực hiện:") && doc_xml.contains("LABA-KTV"),
+        "review-docx phải chứa tên và mã người thực hiện LABA-KTV"
+    );
+
+    // 5) Gỡ phân công bằng null xóa sạch assigned_to, assigned_by, assigned_at.
+    let (st_clear, cleared) = send_req(
+        &app,
+        Method::PATCH,
+        &format!("/api/v1/eqa/rounds/{round2_id}/assignee"),
+        Some(&admin),
+        Some(json!({ "assigned_to": null })),
+    )
+    .await;
+    assert_eq!(st_clear, StatusCode::OK);
+    assert!(cleared["data"]["assigned_to"].is_null());
+    assert!(cleared["data"]["assigned_by"].is_null());
+    assert!(cleared["data"]["assigned_at"].is_null());
+
+    // 6) Đợt LOCKED và VOID chặn đổi người thực hiện với 409 RECORD_LOCKED.
+    let (st_pb, _) = send_req(
+        &app,
+        Method::POST,
+        &format!("/api/v1/eqa/rounds/{round1_id}/phase-b"),
+        Some(&admin),
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(st_pb, StatusCode::OK);
+    let (st_lk, _) = send_req(
+        &app,
+        Method::POST,
+        &format!("/api/v1/eqa/rounds/{round1_id}/lock"),
+        Some(&admin),
+        Some(json!({ "approval_note": "Khóa kiểm thử đổi phân công" })),
+    )
+    .await;
+    assert_eq!(st_lk, StatusCode::OK);
+    let (st_locked_assign, locked_body) = send_req(
+        &app,
+        Method::PATCH,
+        &format!("/api/v1/eqa/rounds/{round1_id}/assignee"),
+        Some(&admin),
+        Some(json!({ "assigned_to": qa_id })),
+    )
+    .await;
+    assert_eq!(st_locked_assign, StatusCode::CONFLICT);
+    assert_eq!(locked_body["code"].as_str(), Some("RECORD_LOCKED"));
+
+    let (st_void, _) = send_req(
+        &app,
+        Method::POST,
+        &format!("/api/v1/eqa/rounds/{round2_id}/void"),
+        Some(&admin),
+        Some(json!({ "reason": "Hủy đợt kiểm thử phân công" })),
+    )
+    .await;
+    assert_eq!(st_void, StatusCode::OK);
+    let (st_void_assign, void_body) = send_req(
+        &app,
+        Method::PATCH,
+        &format!("/api/v1/eqa/rounds/{round2_id}/assignee"),
+        Some(&admin),
+        Some(json!({ "assigned_to": qa_id })),
+    )
+    .await;
+    assert_eq!(st_void_assign, StatusCode::CONFLICT);
+    assert_eq!(void_body["code"].as_str(), Some("RECORD_LOCKED"));
+
+    // 7) Audit Hash Chain hợp lệ sau toàn bộ thao tác phân công.
+    let (st_v, verify) = send_req(
+        &app,
+        Method::POST,
+        "/api/v1/audit-logs/verify-chain",
+        Some(&admin),
+        None,
+    )
+    .await;
+    assert_eq!(st_v, StatusCode::OK);
+    assert_eq!(verify["data"]["status"].as_str(), Some("VALID"));
+}

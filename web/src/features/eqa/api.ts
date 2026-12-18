@@ -4,6 +4,7 @@ import type {
   CreateProgramRequest,
   CreateResultRequest,
   CreateRoundRequest,
+  EqaAssigneeOption,
   EqaCapaLink,
   EqaChartPayload,
   EqaProgram,
@@ -48,6 +49,7 @@ export const eqaApi = {
       })),
     };
   },
+  listAssignees: () => apiRequest<EqaAssigneeOption[]>("/eqa/assignees"),
   listPrograms: (params: { active?: boolean; department?: string; q?: string } = {}) =>
     apiRequest<EqaProgram[]>(`/eqa/programs${query(params)}`),
   createProgram: (body: CreateProgramRequest) =>
@@ -57,14 +59,23 @@ export const eqaApi = {
       method: "PATCH",
       body,
     }),
-  listRounds: (params: {
-    program_id?: string;
-    phase?: string;
-    include_void?: boolean;
-  } = {}) => apiRequest<EqaRound[]>(`/eqa/rounds${query(params)}`),
+  listRounds: (
+    params: {
+      program_id?: string;
+      phase?: string;
+      include_void?: boolean;
+      assigned_to?: string;
+      unassigned?: boolean;
+    } = {},
+  ) => apiRequest<EqaRound[]>(`/eqa/rounds${query(params)}`),
   getRound: (id: string) => apiRequest<EqaRound>(`/eqa/rounds/${encodeURIComponent(id)}`),
   createRound: (body: CreateRoundRequest) =>
     apiRequest<EqaRound>("/eqa/rounds", { method: "POST", body }),
+  updateRoundAssignee: (roundId: string, assignedTo: string | null) =>
+    apiRequest<EqaRound>(`/eqa/rounds/${encodeURIComponent(roundId)}/assignee`, {
+      method: "PATCH",
+      body: { assigned_to: assignedTo },
+    }),
   listResults: (
     roundId: string,
     params: { sample_code?: string; test_id?: string; peer_tier?: PeerTier } = {},

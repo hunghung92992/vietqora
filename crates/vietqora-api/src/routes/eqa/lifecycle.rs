@@ -12,6 +12,7 @@ use axum::{
 };
 use chrono::Utc;
 use sha2::{Digest, Sha256};
+use sqlx::Row;
 use uuid::Uuid;
 use vietqora_db::{TenantTx, append_audit_log};
 use vietqora_domain::{ApiError, ApiResponse, AuditRecordInput, TenantContext};
@@ -42,23 +43,57 @@ type LockRoundRow = (
 );
 
 pub(crate) async fn read_round(tx: &mut TenantTx<'_>, id: Uuid) -> Result<RoundDto, ApiError> {
-    let r = sqlx::query_as::<_, (Uuid,Uuid,String,String,String,Option<chrono::NaiveDate>,Option<chrono::NaiveDate>,Option<chrono::NaiveDate>,chrono::NaiveDate,i16,i64,Option<String>)>(r#"SELECT r.id,r.program_id,r.round_code,r.program_name,r.phase,r.received_date,r.analyzed_date,r.report_received_date,r.due_date,COUNT(e.id)::smallint,COUNT(e.id) FILTER (WHERE e.verdict='FAIL'),r.integrity_hash FROM public.eqa_rounds r LEFT JOIN public.eqa_results e ON e.tenant_id=r.tenant_id AND e.round_id=r.id WHERE r.tenant_id=$1 AND r.id=$2 GROUP BY r.id"#)
-        .bind(tx.tenant_id()).bind(id).fetch_optional(tx.tx_mut().as_mut()).await.map_err(|e|map_db(e,"read round"))?
-        .ok_or_else(||ApiError::not_found("Không tìm thấy đợt EQA."))?;
+    let r = sqlx::query(
+        r#"
+        SELECT r.id, r.program_id, r.round_code, r.program_name, r.phase,
+               r.received_date, r.analyzed_date, r.report_received_date, r.due_date,
+               COUNT(e.id)::smallint AS sample_count,
+               COUNT(e.id) FILTER (WHERE e.verdict = 'FAIL') AS fail_count,
+               r.integrity_hash,
+               r.assigned_to,
+               u_to.full_name AS assigned_to_name,
+               u_to.employee_code AS assigned_to_code,
+               r.assigned_by,
+               u_by.full_name AS assigned_by_name,
+               r.assigned_at
+        FROM public.eqa_rounds r
+        LEFT JOIN public.eqa_results e
+          ON e.tenant_id = r.tenant_id AND e.round_id = r.id
+        LEFT JOIN public.users u_to
+          ON u_to.tenant_id = r.tenant_id AND u_to.id = r.assigned_to
+        LEFT JOIN public.users u_by
+          ON u_by.tenant_id = r.tenant_id AND u_by.id = r.assigned_by
+        WHERE r.tenant_id = $1 AND r.id = $2
+        GROUP BY r.id, u_to.full_name, u_to.employee_code, u_by.full_name
+        "#,
+    )
+    .bind(tx.tenant_id())
+    .bind(id)
+    .fetch_optional(tx.tx_mut().as_mut())
+    .await
+    .map_err(|e| map_db(e, "read round"))?
+    .ok_or_else(|| ApiError::not_found("Không tìm thấy đợt EQA."))?;
+    let phase: String = r.get("phase");
     Ok(RoundDto {
-        id: r.0,
-        program_id: r.1,
-        round_code: r.2,
-        program_name: r.3,
-        phase: r.4.clone(),
-        received_date: r.5,
-        analyzed_date: r.6,
-        report_received_date: r.7,
-        due_date: r.8,
-        sample_count: r.9,
-        fail_count: r.10,
-        integrity_hash: r.11,
-        excluded_from_statistics: r.4 == VOID,
+        id: r.get("id"),
+        program_id: r.get("program_id"),
+        round_code: r.get("round_code"),
+        program_name: r.get("program_name"),
+        excluded_from_statistics: phase == VOID,
+        phase,
+        received_date: r.get("received_date"),
+        analyzed_date: r.get("analyzed_date"),
+        report_received_date: r.get("report_received_date"),
+        due_date: r.get("due_date"),
+        sample_count: r.get("sample_count"),
+        fail_count: r.get("fail_count"),
+        integrity_hash: r.get("integrity_hash"),
+        assigned_to: r.get("assigned_to"),
+        assigned_to_name: r.get("assigned_to_name"),
+        assigned_to_code: r.get("assigned_to_code"),
+        assigned_by: r.get("assigned_by"),
+        assigned_by_name: r.get("assigned_by_name"),
+        assigned_at: r.get("assigned_at"),
     })
 }
 

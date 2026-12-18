@@ -1,6 +1,6 @@
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, FileArchive, FileCheck2, LockKeyhole, RotateCcw, ShieldAlert, Upload } from "lucide-react";
+import { Download, FileArchive, FileCheck2, LockKeyhole, RotateCcw, ShieldAlert, Upload, UserCheck } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,8 @@ import { ApiError, apiClient } from "@/lib/api";
 import { uploadEvidenceFileTwoStep, validateEvidenceFile } from "@/lib/file-upload";
 import { eqaApi } from "../api";
 import type { EqaPermissions, EqaRound } from "../types";
+import { AssignRoundDrawer } from "./AssignRoundDrawer";
+import { formatAssigneeLabel } from "./assigneeUi";
 
 const SLOTS = [
   ["NOTICE_GUIDANCE", "Thông báo & hướng dẫn"],
@@ -29,6 +31,7 @@ function phaseLabel(phase: EqaRound["phase"]): string { return phase === "PHASE_
 export function ReviewEvidenceTab({ roundId, round, roundError, permissions }: { roundId: string; round: EqaRound | null; roundError?: unknown; permissions: EqaPermissions }) {
   const client = useQueryClient();
   const [dialog, setDialog] = React.useState<"phase-b" | "lock" | "void" | "reopen" | null>(null);
+  const [assignOpen, setAssignOpen] = React.useState(false);
   const [evidenceSlot, setEvidenceSlot] = React.useState<SlotCode | null>(null);
   const [message, setMessage] = React.useState<string | null>(null);
   const [exportBusy, setExportBusy] = React.useState<"docx" | "zip" | null>(null);
@@ -36,6 +39,17 @@ export function ReviewEvidenceTab({ roundId, round, roundError, permissions }: {
   const review = useQuery({ queryKey: ["eqa", "review-form", roundId], queryFn: () => eqaApi.getReviewForm(roundId), enabled: Boolean(roundId) });
   const statistics = useQuery({ queryKey: ["eqa", "statistics", roundId], queryFn: () => eqaApi.getStatistics(roundId), enabled: Boolean(roundId) });
   const files = useQuery({ queryKey: ["eqa", "evidence", roundId], queryFn: () => apiClient.listCommittedFiles("MOD-011", roundId), enabled: Boolean(roundId) });
+  const assignees = useQuery({ queryKey: ["eqa", "assignees"], queryFn: eqaApi.listAssignees, enabled: Boolean(roundId) && permissions.canAssign });
+  const reassign = useMutation({
+    mutationFn: ({ id, assignedTo }: { id: string; assignedTo: string | null }) => eqaApi.updateRoundAssignee(id, assignedTo),
+    onSuccess: (updated) => {
+      setAssignOpen(false);
+      setMessage(updated.assigned_to_name ? `Đã phân công ${updated.assigned_to_name} cho đợt ${updated.round_code}.` : `Đã gỡ phân công đợt ${updated.round_code}.`);
+      void client.invalidateQueries({ queryKey: ["eqa", "round", updated.id] });
+      void client.invalidateQueries({ queryKey: ["eqa", "review-form", updated.id] });
+      void client.invalidateQueries({ queryKey: ["eqa", "rounds"] });
+    },
+  });
   const lifecycle = useMutation({
     mutationFn: async (input: { action: "phase-b" | "lock" | "void" | "reopen"; reason?: string }) => {
       if (input.action === "phase-b") return eqaApi.moveToEvaluation(roundId);
@@ -43,8 +57,18 @@ export function ReviewEvidenceTab({ roundId, round, roundError, permissions }: {
       if (input.action === "void") return eqaApi.voidRound(roundId, { reason: input.reason ?? "" });
       return eqaApi.reopenRound(roundId, { reason: input.reason ?? "" });
     },
-    onSuccess: (updated) => { setDialog(null); setMessage(`Đợt ${updated.round_code} đã chuyển sang trạng thái ${phaseLabel(updated.phase)}.`); void client.invalidateQueries({ queryKey: ["eqa", "round", roundId] }); void client.invalidateQueries({ queryKey: ["eqa", "review-form", roundId] }); void client.invalidateQueries({ queryKey: ["eqa", "statistics", roundId] }); void client.invalidateQueries({ queryKey: ["eqa", "rounds"] }); },
+    onSuccess: (updated) => { setDialog(null); setMessage(`Đợt ${updated.round_code} đã chuyển sang trạng thái ${phaseLabel(updated.phase)}.`); void client.invalidateQueries({ queryKey: ["eqa", "round", updated.id] }); void client.invalidateQueries({ queryKey: ["eqa", "review-form", updated.id] }); void client.invalidateQueries({ queryKey: ["eqa", "statistics", updated.id] }); void client.invalidateQueries({ queryKey: ["eqa", "rounds"] }); },
   });
+  React.useEffect(() => {
+    setMessage(null);
+    setExportError(null);
+    setAssignOpen(false);
+    setDialog(null);
+    setEvidenceSlot(null);
+    reassign.reset();
+    lifecycle.reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roundId]);
   const locked = !round || round.phase === "LOCKED" || round.phase === "VOID";
   if (!roundId) return <Card><CardContent className="p-8 text-center text-sm text-muted-foreground">Chọn một đợt mẫu để mở Phiếu xem xét và bằng chứng.</CardContent></Card>;
   if (roundError) return <Alert variant="destructive" role="alert"><AlertDescription>{errorText(roundError)}</AlertDescription></Alert>;
@@ -56,19 +80,20 @@ export function ReviewEvidenceTab({ roundId, round, roundError, permissions }: {
   const downloadZip = async () => { setExportBusy("zip"); setExportError(null); try { await downloadEvidenceZip(round, fileItems, setMessage); } catch (reason) { setExportError(errorText(reason)); } finally { setExportBusy(null); } };
   return <div className="space-y-4">
     {message ? <Alert role="status"><AlertDescription>{message}</AlertDescription></Alert> : null}
-    {review.isError || statistics.isError || files.isError ? <Alert variant="destructive"><AlertDescription>{errorText(review.error ?? statistics.error ?? files.error)}</AlertDescription></Alert> : null}
+    {review.isError || statistics.isError || files.isError || assignees.isError ? <Alert variant="destructive" role="alert"><AlertDescription>{errorText(review.error ?? statistics.error ?? files.error ?? assignees.error)}</AlertDescription></Alert> : null}
     {exportError ? <Alert variant="destructive" role="alert"><AlertDescription>{exportError}</AlertDescription></Alert> : null}
     <Card>
       <CardHeader className="flex-row flex-wrap items-start justify-between gap-3 space-y-0"><div><CardTitle>Phiếu xem xét XN.QTQL.016-BM.01</CardTitle><p className="mt-1 text-xs text-muted-foreground">{round.round_code} · {round.program_name} · {phaseLabel(round.phase)}</p></div><Badge variant={round.phase === "LOCKED" ? "default" : round.phase === "VOID" ? "destructive" : "secondary"}>{round.phase === "LOCKED" && <LockKeyhole className="mr-1 size-3" aria-hidden="true" />}{phaseLabel(round.phase)}</Badge></CardHeader>
-      <CardContent className="space-y-4"><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><Summary label="Mã phiếu" value={fieldText(reviewData.form_code) || "XN.QTQL.016-BM.01"} /><Summary label="Ngày nhận mẫu" value={fieldText(reviewData.received_date) || "—"} /><Summary label="Ngày phân tích" value={fieldText(reviewData.analyzed_date) || "—"} /><Summary label="Ngày nhận báo cáo" value={fieldText(reviewData.report_received_date) || "—"} /></div><div className="rounded-md border bg-muted/30 p-3 text-sm"><strong>Hai tầng Peer Group:</strong> Tất cả phương pháp và cùng thiết bị. {round.phase === "VOID" ? <span className="text-destructive">Đợt đã hủy nên không được tính vào thống kê.</span> : null}</div><div className="flex flex-wrap gap-2">{permissions.canApproveOrVoid && round.phase === "PHASE_A_SUBMIT" ? <Button size="sm" onClick={() => setDialog("phase-b")}><FileCheck2 aria-hidden="true" /> Chuyển Giai đoạn B</Button> : null}{permissions.canApproveOrVoid && round.phase === "PHASE_B_EVAL" ? <Button size="sm" onClick={() => setDialog("lock")}><LockKeyhole aria-hidden="true" /> Phê duyệt & khóa đợt</Button> : null}{permissions.canApproveOrVoid && !locked ? <Button variant="destructive" size="sm" onClick={() => setDialog("void")}><ShieldAlert aria-hidden="true" /> Hủy đợt</Button> : null}{permissions.canReopen && round.phase === "LOCKED" ? <Button variant="outline" size="sm" onClick={() => setDialog("reopen")}><RotateCcw aria-hidden="true" /> Mở khóa ngược</Button> : null}<Button variant="outline" size="sm" disabled={round.phase === "VOID" || exportBusy !== null} onClick={() => void downloadDocx()}><Download aria-hidden="true" /> {exportBusy === "docx" ? "Đang tải…" : "Tải phiếu .docx"}</Button><Button variant="outline" size="sm" disabled={fileItems.length === 0 || exportBusy !== null} onClick={() => void downloadZip()}><FileArchive aria-hidden="true" /> {exportBusy === "zip" ? "Đang đóng gói…" : "Đóng gói .zip"}</Button></div>{round.integrity_hash ? <p className="break-all rounded-md border border-purple-200 bg-purple-50 p-3 font-mono text-xs text-purple-900">Mã toàn vẹn SHA-256: {round.integrity_hash}</p> : null}</CardContent>
+      <CardContent className="space-y-4"><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5"><Summary label="Mã phiếu" value={fieldText(reviewData.form_code) || "XN.QTQL.016-BM.01"} /><Summary label="Người thực hiện" value={formatAssigneeLabel(round.assigned_to_name, round.assigned_to_code, permissions.canAssign)} hint={round.assigned_by_name ? `Phân công bởi ${round.assigned_by_name}` : undefined} /><Summary label="Ngày nhận mẫu" value={fieldText(reviewData.received_date) || "—"} /><Summary label="Ngày phân tích" value={fieldText(reviewData.analyzed_date) || "—"} /><Summary label="Ngày nhận báo cáo" value={fieldText(reviewData.report_received_date) || "—"} /></div><div className="rounded-md border bg-muted/30 p-3 text-sm"><strong>Hai tầng Peer Group:</strong> Tất cả phương pháp và cùng thiết bị. {round.phase === "VOID" ? <span className="text-destructive">Đợt đã hủy nên không được tính vào thống kê.</span> : null}</div><div className="flex flex-wrap gap-2">{permissions.canAssign && !locked ? <Button variant="outline" size="sm" onClick={() => { reassign.reset(); setAssignOpen(true); }}><UserCheck aria-hidden="true" /> Phân công</Button> : null}{permissions.canApproveOrVoid && round.phase === "PHASE_A_SUBMIT" ? <Button size="sm" onClick={() => { lifecycle.reset(); setDialog("phase-b"); }}><FileCheck2 aria-hidden="true" /> Chuyển Giai đoạn B</Button> : null}{permissions.canApproveOrVoid && round.phase === "PHASE_B_EVAL" ? <Button size="sm" onClick={() => { lifecycle.reset(); setDialog("lock"); }}><LockKeyhole aria-hidden="true" /> Phê duyệt & khóa đợt</Button> : null}{permissions.canApproveOrVoid && !locked ? <Button variant="destructive" size="sm" onClick={() => { lifecycle.reset(); setDialog("void"); }}><ShieldAlert aria-hidden="true" /> Hủy đợt</Button> : null}{permissions.canReopen && round.phase === "LOCKED" ? <Button variant="outline" size="sm" onClick={() => { lifecycle.reset(); setDialog("reopen"); }}><RotateCcw aria-hidden="true" /> Mở khóa ngược</Button> : null}<Button variant="outline" size="sm" disabled={round.phase === "VOID" || exportBusy !== null} onClick={() => void downloadDocx()}><Download aria-hidden="true" /> {exportBusy === "docx" ? "Đang tải…" : "Tải phiếu .docx"}</Button><Button variant="outline" size="sm" disabled={fileItems.length === 0 || exportBusy !== null} onClick={() => void downloadZip()}><FileArchive aria-hidden="true" /> {exportBusy === "zip" ? "Đang đóng gói…" : "Đóng gói .zip"}</Button></div>{round.integrity_hash ? <p className="break-all rounded-md border border-purple-200 bg-purple-50 p-3 font-mono text-xs text-purple-900">Mã toàn vẹn SHA-256: {round.integrity_hash}</p> : null}</CardContent>
     </Card>
     <EvidenceGrid files={fileItems} loading={files.isPending} canUpload={!locked && !permissions.isViewer} onUpload={(slot) => setEvidenceSlot(slot)} onRefresh={() => void client.invalidateQueries({ queryKey: ["eqa", "evidence", roundId] })} />
-    <LifecycleDialog open={dialog !== null} action={dialog} busy={lifecycle.isPending} error={lifecycle.error} onClose={() => setDialog(null)} onConfirm={submitAction} />
+    <LifecycleDialog open={dialog !== null} action={dialog} busy={lifecycle.isPending} error={lifecycle.error} onClose={() => { lifecycle.reset(); setDialog(null); }} onConfirm={submitAction} />
+    {assignOpen ? <AssignRoundDrawer key={`review-assign-${round.id}`} open round={round} assignees={assignees.data ?? []} assigneesLoading={assignees.isPending} assigneesError={assignees.isError} saving={reassign.isPending} error={reassign.error} onClose={() => { if (reassign.isPending) return; reassign.reset(); setAssignOpen(false); }} onSubmit={(id, assignedTo) => reassign.mutate({ id, assignedTo })} /> : null}
     <EvidenceDrawer open={evidenceSlot !== null} slot={evidenceSlot} roundId={round.id} onClose={() => setEvidenceSlot(null)} onUploaded={() => { setEvidenceSlot(null); setMessage("Đã tải và xác nhận tệp bằng chứng."); void client.invalidateQueries({ queryKey: ["eqa", "evidence", roundId] }); }} />
   </div>;
 }
 
-function Summary({ label, value }: { label: string; value: string }) { return <div className="rounded-md border p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-sm font-medium">{value}</p></div>; }
+function Summary({ label, value, hint }: { label: string; value: string; hint?: string }) { return <div className="rounded-md border p-3"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-sm font-medium">{value}</p>{hint ? <p className="mt-0.5 text-[11px] text-muted-foreground">{hint}</p> : null}</div>; }
 function EvidenceGrid({ files, loading, canUpload, onUpload, onRefresh }: { files: Array<{ id: string; slot_code: string | null; file_name: string; file_size_bytes: number; sha256: string }>; loading: boolean; canUpload: boolean; onUpload: (slot: SlotCode) => void; onRefresh: () => void }) {
   return <Card><CardHeader className="flex-row items-center justify-between space-y-0"><CardTitle>Bằng chứng lưu trữ S3</CardTitle><Button variant="ghost" size="sm" onClick={onRefresh}>Làm mới</Button></CardHeader><CardContent><div className="grid gap-3 md:grid-cols-2">{SLOTS.map(([code, label]) => { const items = files.filter((file) => file.slot_code === code); return <div key={code} className="rounded-md border p-3"><div className="flex items-start justify-between gap-2"><div><p className="text-sm font-medium">{label}</p><p className="text-xs text-muted-foreground">{code}</p></div>{canUpload ? <Button variant="outline" size="sm" onClick={() => onUpload(code)}><Upload aria-hidden="true" /> Tải lên</Button> : null}</div>{loading ? <p className="mt-3 text-xs text-muted-foreground" role="status">Đang tải tệp…</p> : items.length === 0 ? <p className="mt-3 text-xs text-muted-foreground">Chưa có tệp.</p> : <ul className="mt-3 space-y-2">{items.map((file) => <li key={file.id} className="flex items-center justify-between gap-2 text-xs"><span className="min-w-0 truncate" title={file.file_name}>{file.file_name}</span><FileDownload file={file} /></li>)}</ul>}</div>; })}</div></CardContent></Card>;
 }

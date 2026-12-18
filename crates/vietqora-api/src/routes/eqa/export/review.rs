@@ -11,7 +11,7 @@ use uuid::Uuid;
 use vietqora_db::TenantTx;
 use vietqora_domain::{ApiError, TenantContext};
 
-use super::super::{VOID, ensure_eqa_enabled, map_db};
+use super::super::{VOID, ensure_eqa_enabled, format_assignee_label, map_db};
 use super::docx::{doc, p, response, table};
 use crate::{routes::mod014_equipment::ensure_lab_read_access, state::AppState};
 
@@ -72,13 +72,23 @@ async fn handler(
     let mut tx = TenantTx::begin(&state.db, &ctx).await?;
     ensure_eqa_enabled(&mut tx, &ctx).await?;
     let (org, dept) = tenant(&mut tx).await?;
-    let r = sqlx::query("SELECT program_name,round_code,phase,received_date,analyzed_date,report_received_date FROM public.eqa_rounds WHERE tenant_id=$1 AND id=$2")
-        .bind(tx.tenant_id())
-        .bind(id)
-        .fetch_optional(tx.tx_mut().as_mut())
-        .await
-        .map_err(|e| map_db(e, "review round"))?
-        .ok_or_else(|| ApiError::not_found("Không tìm thấy đợt EQA."))?;
+    let r = sqlx::query(
+        r#"
+        SELECT r.program_name, r.round_code, r.phase,
+               r.received_date, r.analyzed_date, r.report_received_date,
+               u.full_name AS assigned_to_name, u.employee_code AS assigned_to_code
+        FROM public.eqa_rounds r
+        LEFT JOIN public.users u
+          ON u.tenant_id = r.tenant_id AND u.id = r.assigned_to
+        WHERE r.tenant_id = $1 AND r.id = $2
+        "#,
+    )
+    .bind(tx.tenant_id())
+    .bind(id)
+    .fetch_optional(tx.tx_mut().as_mut())
+    .await
+    .map_err(|e| map_db(e, "review round"))?
+    .ok_or_else(|| ApiError::not_found("Không tìm thấy đợt EQA."))?;
     let phase: String = r.try_get("phase").map_err(|e| map_db(e, "phase"))?;
     if phase == VOID {
         return Err(ApiError::conflict(
@@ -89,6 +99,14 @@ async fn handler(
         .try_get("program_name")
         .map_err(|e| map_db(e, "program"))?;
     let code: String = r.try_get("round_code").map_err(|e| map_db(e, "code"))?;
+    let assignee_name: Option<String> = r
+        .try_get("assigned_to_name")
+        .map_err(|e| map_db(e, "review assignee name"))?;
+    let assignee_code: Option<String> = r
+        .try_get("assigned_to_code")
+        .map_err(|e| map_db(e, "review assignee code"))?;
+    let performer = format_assignee_label(assignee_name.as_deref(), assignee_code.as_deref())
+        .unwrap_or_else(|| "Chưa phân công".to_owned());
     let dates = (
         r.try_get("received_date").ok(),
         r.try_get("analyzed_date").ok(),
@@ -130,6 +148,7 @@ async fn handler(
         ),
         false,
     ));
+    body.push_str(&p(&format!("Người thực hiện: {performer}"), false));
     body.push_str(&p(
         &format!(
             "Ngày nhận mẫu: {}    Ngày thực hiện XN: {}    Ngày nhận báo cáo: {}",

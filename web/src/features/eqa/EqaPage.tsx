@@ -39,7 +39,7 @@ export function EqaPage() {
   const round = useQuery({
     queryKey: ["eqa", "round", roundId],
     queryFn: () => eqaApi.getRound(roundId),
-    enabled: Boolean(roundId),
+    enabled: Boolean(roundId) && Boolean(me) && !(isSuperAdmin && !me?.super_context),
   });
 
   if (isSuperAdmin && !me?.super_context) {
@@ -62,7 +62,7 @@ export function EqaPage() {
   };
 
   return (
-    <main className="mx-auto w-full max-w-[1600px] space-y-4 p-4 md:p-6">
+    <div className="mx-auto w-full max-w-[1600px] space-y-4 p-4 md:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div><p className="text-xs font-medium uppercase tracking-[0.16em] text-primary">Ngoại kiểm</p><h1 className="mt-1 text-2xl font-semibold tracking-tight">Chương trình và đánh giá EQA</h1><p className="mt-1 max-w-3xl text-sm text-muted-foreground">Theo dõi đợt mẫu, nhập kết quả đa mẫu và liên kết SKPH/CAPA theo quy trình ISO 13528.</p></div>
         <Badge variant={permissions.isViewer ? "secondary" : "outline"}>{permissions.isViewer ? "Chỉ xem" : "Đang vận hành"}</Badge>
@@ -72,6 +72,6 @@ export function EqaPage() {
       {tab === "results" ? <section id="eqa-panel-results" role="tabpanel" aria-labelledby="eqa-tab-results"><ResultsEvaluationTab roundId={roundId} round={(round.data as EqaRound | undefined) ?? null} roundLoading={round.isPending} roundError={round.error} permissions={permissions} /></section> : null}
       {tab === "analytics" ? <section id="eqa-panel-analytics" role="tabpanel" aria-labelledby="eqa-tab-analytics"><ErrorBoundary fallback={<Card><CardContent className="p-8 text-center text-sm text-destructive">Không thể tải biểu đồ EQA.</CardContent></Card>}><React.Suspense fallback={<Card><CardContent className="p-8 text-center text-sm text-muted-foreground">Đang tải biểu đồ…</CardContent></Card>}><AnalyticsChartsTab roundId={roundId} /></React.Suspense></ErrorBoundary></section> : null}
       {tab === "documents" ? <section id="eqa-panel-documents" role="tabpanel" aria-labelledby="eqa-tab-documents"><ReviewEvidenceTab roundId={roundId} round={(round.data as EqaRound | undefined) ?? null} roundError={round.error} permissions={permissions} /></section> : null}
-    </main>
+    </div>
   );
 }

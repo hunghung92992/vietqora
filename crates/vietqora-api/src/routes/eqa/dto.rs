@@ -1,7 +1,15 @@
 //! DTO dùng chung cho các endpoint EQA (`MOD-011`).
 
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 use uuid::Uuid;
+
+fn deserialize_double_option<'de, T, D>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    T: Deserialize<'de>,
+    D: Deserializer<'de>,
+{
+    Deserialize::deserialize(deserializer).map(Some)
+}
 
 #[derive(Debug, Deserialize)]
 pub struct ListProgramsQuery {
@@ -44,6 +52,8 @@ pub struct ListRoundsQuery {
     pub program_id: Option<Uuid>,
     pub phase: Option<String>,
     pub include_void: Option<bool>,
+    pub assigned_to: Option<Uuid>,
+    pub unassigned: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -59,6 +69,15 @@ pub struct CreateRoundRequest {
     pub report_received_date: Option<String>,
     #[serde(default)]
     pub review_form_json: Option<serde_json::Value>,
+    #[serde(default)]
+    pub assigned_to: Option<Uuid>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateRoundAssigneeRequest {
+    #[serde(default, deserialize_with = "deserialize_double_option")]
+    pub assigned_to: Option<Option<Uuid>>,
 }
 
 #[derive(Debug, Deserialize)]

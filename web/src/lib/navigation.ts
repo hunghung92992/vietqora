@@ -105,7 +105,6 @@ export const NAV_GROUPS: NavGroupDef[] = [
         label: "Ngoại kiểm EQA",
         moduleCode: "MOD-011",
         icon: Award,
-        phase: "GĐ 3",
       },
     ],
   },
@@ -118,7 +117,6 @@ export const NAV_GROUPS: NavGroupDef[] = [
         label: "Xác nhận Phương pháp",
         moduleCode: "MOD-002",
         icon: FlaskConical,
-        phase: "GĐ 3",
       },
       {
         to: "/capa",
