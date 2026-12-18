@@ -2739,6 +2739,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "vietqora-reports"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "vietqora-calc-engine",
+]
+
+[[package]]
 name = "vietqora-storage"
 version = "0.1.0"
 dependencies = [

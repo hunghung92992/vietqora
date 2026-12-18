@@ -9,6 +9,7 @@ members = [
     "crates/vietqora-api",
     "crates/vietqora-edge-bridge",
     "crates/vietqora-lis-sim",
+    "crates/vietqora-reports",
 ]
 
 [workspace.package]
@@ -24,6 +25,7 @@ vietqora-domain = { path = "crates/vietqora-domain", default-features = false }
 vietqora-db = { path = "crates/vietqora-db" }
 vietqora-calc-engine = { path = "crates/vietqora-calc-engine", default-features = false }
 vietqora-storage = { path = "crates/vietqora-storage" }
+vietqora-reports = { path = "crates/vietqora-reports" }
 
 # Phụ thuộc ngoài đã ghim theo cache WSL2 & Cargo.lock
 axum = "0.8.9"
