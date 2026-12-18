@@ -1,6 +1,12 @@
 export type ModuleCode = "MOD-005" | "MOD-006" | "MOD-007" | "MOD-008" | "MOD-009" | "MOD-010";
 export type KnowledgeScope = "ALL" | "GLOBAL" | "LAB";
 export type KnowledgeStatus = "DRAFT" | "PENDING" | "PUBLISHED" | "ARCHIVED";
+export interface SimulationHotspot {
+    id: string;
+    label: string;
+    description: string;
+    position: [number, number, number];
+}
 export interface KnowledgeItem {
     id: string;
     tenant_id: string | null;

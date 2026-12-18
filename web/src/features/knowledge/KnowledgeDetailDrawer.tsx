@@ -7,6 +7,7 @@ import { knowledgeApi } from "./api";
 import { KnowledgeContent } from "./KnowledgeContent";
 import { KnowledgeSpecialty } from "./KnowledgeSpecialty";
 import type { KnowledgeItem, PracticeRecord } from "./types";
+import { hasQuizQuestions, isSafeMediaUrl, parseHotspots } from "./utils";
 
 const Simulation3dViewer = lazy(() =>
   import("./Simulation3dViewer").then(module => ({ default: module.Simulation3dViewer })),
@@ -44,6 +45,10 @@ export function KnowledgeDetailDrawer({ item, open, onClose }: Props) {
   });
   const current = detail.data?.item ?? item;
   const quiz = Array.isArray(current?.content_json.quiz) ? current.content_json.quiz : [];
+  const modelFile = detail.data?.evidence_files.find(file => {
+    const name = file.file_name.toLowerCase();
+    return name.endsWith(".glb") || name.endsWith(".gltf");
+  });
 
   return (
     <RightDrawer
@@ -70,6 +75,8 @@ export function KnowledgeDetailDrawer({ item, open, onClose }: Props) {
               <Simulation3dViewer
                 source={String(current.content_json.media_url ?? "")}
                 type={String(current.content_json.media_type ?? "")}
+                glbFileId={modelFile?.id}
+                hotspots={parseHotspots(current.content_json.hotspots)}
               />
             </Suspense>
           )}
@@ -83,7 +90,7 @@ export function KnowledgeDetailDrawer({ item, open, onClose }: Props) {
               </ul>
             </section>
           ) : null}
-          {quiz.length > 0 && (
+          {hasQuizQuestions(current.content_json) && (
             <QuizSection
               quiz={quiz}
               status={current.status}
@@ -207,11 +214,8 @@ function FileLink({ fileId, name }: { fileId: string; name: string }) {
   const openFile = async () => {
     try {
       const url = await knowledgeApi.fileUrl(fileId);
-      const parsed = new URL(url);
-      const isLocalHttp = parsed.protocol === "http:"
-        && (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost");
-      if (parsed.protocol === "https:" || isLocalHttp) {
-        setHref(parsed.href);
+      if (isSafeMediaUrl(url)) {
+        setHref(new URL(url).href);
       } else {
         setError(true);
       }

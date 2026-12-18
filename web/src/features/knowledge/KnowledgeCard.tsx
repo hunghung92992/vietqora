@@ -1,5 +1,6 @@
 import { Button } from "@/components/ui/button";
 import type { KnowledgeItem } from "./types";
+import { hasQuizQuestions } from "./utils";
 
 interface Props {
   item: KnowledgeItem;
@@ -27,7 +28,7 @@ export function KnowledgeCard({ item, editable, canPractice, onOpen, onEdit }: P
       </p>
       <div className="mt-4 flex flex-wrap justify-between gap-2 border-t border-border pt-3">
         <Button variant="outline" size="sm" onClick={onOpen}>
-          Đọc{canPractice && Array.isArray(item.content_json.quiz) && item.content_json.quiz.length > 0
+          Đọc{canPractice && hasQuizQuestions(item.content_json)
             ? " & tự luyện"
             : " chi tiết"}
         </Button>

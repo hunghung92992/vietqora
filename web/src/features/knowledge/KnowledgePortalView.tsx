@@ -10,11 +10,7 @@ import { KnowledgeDetailDrawer } from "./KnowledgeDetailDrawer";
 import { KnowledgeStudioDrawer } from "./KnowledgeStudioDrawer";
 import type { KnowledgeItem, KnowledgeScope, KnowledgeStatus, ModuleCode } from "./types";
 import { KnowledgeFilters, KnowledgeResults } from "./KnowledgePortalParts";
-
-const norm = (value: string) => value.normalize("NFD")
-  .replace(/[đĐ]/g, "d")
-  .replace(/[\u0300-\u036f]/g, "")
-  .toLocaleLowerCase("vi");
+import { normalizeVietnamese } from "./utils";
 
 interface Props {
   moduleCode: ModuleCode;
@@ -48,8 +44,8 @@ export function KnowledgePortalView({ moduleCode }: Props) {
   });
   const items = useMemo(() => (list.data ?? []).filter(item => {
     const content = JSON.stringify(item.content_json);
-    return norm(`${item.title} ${content}`).includes(norm(search))
-      && (!category || norm(content).includes(norm(category)));
+    return normalizeVietnamese(`${item.title} ${content}`).includes(normalizeVietnamese(search))
+      && (!category || normalizeVietnamese(content).includes(normalizeVietnamese(category)));
   }), [list.data, search, category]);
 
   return (

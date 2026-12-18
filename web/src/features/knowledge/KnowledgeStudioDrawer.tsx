@@ -9,6 +9,7 @@ import { knowledgeApi } from "./api";
 import { MODULES } from "./moduleConfig";
 import { SpecialtyFields } from "./SpecialtyFields";
 import type { KnowledgeItem, ModuleCode } from "./types";
+import { hasQuizQuestions, slugifyVietnamese } from "./utils";
 
 interface Props {
   moduleCode: ModuleCode;
@@ -42,7 +43,7 @@ export function KnowledgeStudioDrawer({
     setSummary(typeof content.summary === "string" ? content.summary : "");
     setBody(typeof content.body === "string" ? content.body : "");
     setSpecialtyFields(Object.fromEntries(fields));
-    setQuizText(JSON.stringify(content.quiz ?? [], null, 2));
+    setQuizText(JSON.stringify(hasQuizQuestions(content) ? content.quiz : [], null, 2));
     setScope(item?.tenant_id === null ? "GLOBAL" : "LAB");
     setPinned(item?.is_pinned ?? false);
     setAck(item?.require_ack ?? false);
@@ -65,12 +66,7 @@ export function KnowledgeStudioDrawer({
         quiz,
         ...specialtyFields,
       };
-      const slug = item?.slug ?? title.normalize("NFD")
-        .replace(/[đĐ]/g, "d")
-        .replace(/[\u0300-\u036f]/g, "")
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-|-$/g, "");
+      const slug = item?.slug ?? slugifyVietnamese(title);
       const payload = { title, slug, content_json, is_pinned: pinned, require_ack: ack };
       return item
         ? knowledgeApi.update(item.id, payload)
