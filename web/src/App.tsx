@@ -64,6 +64,11 @@ const LisBridgePage = lazy(() =>
     default: m.LisBridgePage,
   })),
 );
+const ValidationPage = lazy(() =>
+  import("@/features/validation/ValidationPage").then((m) => ({
+    default: m.ValidationPage,
+  })),
+);
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -136,13 +141,9 @@ export function App() {
                 <Route
                   path="/validation"
                   element={
-                    <ModulePlaceholderPage
-                      moduleCode="MOD-002"
-                      phase="Giai đoạn 3 · Bước 3.3–3.4"
-                      title="Xác nhận Giá trị Sử dụng Phương pháp, Sinh phẩm & Hóa chất"
-                      description="Kiến trúc Plugin ProtocolRegistry hỗ trợ trọn bộ 22 chuẩn CLSI/ISO/2429-BYT, Khung 9 Khối chuẩn và liên thông nghiệm thu Lô Kho FEFO."
-                      plannedEndpoint="/api/v1/validation/protocols, /api/v1/validation/dossiers/{id}/lock"
-                    />
+                    <ErrorBoundary>
+                      <ValidationPage />
+                    </ErrorBoundary>
                   }
                 />
 
