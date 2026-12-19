@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-# Giai đoạn 1 — 5/9 crate lõi (khởi tạo lũy tiến theo docs/IMPLEMENTATION_PLAN.md Mục 1.2)
+# Đủ 9/9 crate workspace VIETQORA v3.0-RS (theo docs/IMPLEMENTATION_PLAN.md Mục 1.2)
 members = [
     "crates/vietqora-domain",
     "crates/vietqora-db",
@@ -10,6 +10,7 @@ members = [
     "crates/vietqora-edge-bridge",
     "crates/vietqora-lis-sim",
     "crates/vietqora-reports",
+    "crates/vietqora-worker",
 ]
 
 [workspace.package]
@@ -26,6 +27,7 @@ vietqora-db = { path = "crates/vietqora-db" }
 vietqora-calc-engine = { path = "crates/vietqora-calc-engine", default-features = false }
 vietqora-storage = { path = "crates/vietqora-storage" }
 vietqora-reports = { path = "crates/vietqora-reports" }
+vietqora-worker = { path = "crates/vietqora-worker" }
 
 # Phụ thuộc ngoài đã ghim theo cache WSL2 & Cargo.lock
 axum = "0.8.9"
