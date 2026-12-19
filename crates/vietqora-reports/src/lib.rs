@@ -1,10 +1,16 @@
 #![forbid(unsafe_code)]
 
+mod calendar_plan_report;
+mod docx_ooxml;
 mod error;
 pub mod iso2429_excel;
 pub mod iso2429_import;
 mod iso2429_summary;
 pub mod iso2429_zip;
+mod management_review_docx;
+mod management_review_pack;
+mod management_review_types;
+mod management_review_xlsx;
 pub mod mod002_report;
 mod ooxml;
 pub mod sop_docx_extract;
@@ -15,6 +21,10 @@ pub mod zip_bundle;
 mod zip_inflate;
 mod zip_read;
 
+pub use calendar_plan_report::{
+    AnnualPlanItem, MonthlyCalendarEvent, MonthlyCalendarInput, QualityAnnualPlanInput,
+    render_annual_plan_docx, render_annual_plan_xlsx, render_monthly_calendar_docx,
+};
 pub use error::ReportError;
 pub use iso2429_excel::{
     Iso2429CriterionInput, Iso2429ExcelInput, render_iso2429_16sheet_xlsx, render_iso2429_xlsx,
@@ -22,6 +32,13 @@ pub use iso2429_excel::{
 pub use iso2429_import::Iso2429ImportReport;
 pub use iso2429_import::parse_and_validate_iso2429_xlsx;
 pub use iso2429_zip::build_iso2429_12folder_zip;
+pub use management_review_docx::render_management_review_docx;
+pub use management_review_pack::build_management_review_zip;
+pub use management_review_types::{
+    BiClusterSummary, CapaSummary, EqaSummary, EquipmentSummary, InventoryFefoSummary,
+    IqcSigmaSummary, ManagementReviewInput, MultiLabRow, ValidationLisAlertsSummary,
+};
+pub use management_review_xlsx::render_management_review_xlsx;
 pub use mod002_report::{
     Mod002DossierReportInput, Mod002StudySummary, build_mod002_zip_bundle, render_mod002_docx,
     render_mod002_xlsx,
