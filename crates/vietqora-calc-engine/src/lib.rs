@@ -31,9 +31,11 @@
 //! | CALC-025 | [`iqc::cusum`] |
 //! | CALC-026 | [`iqc::charts`] |
 //! | CALC-027..029 | [`iso2429`] |
+//! | CALC-030..034 | [`bi`] |
 
 #![forbid(unsafe_code)]
 
+pub mod bi;
 pub mod eqa;
 pub mod error;
 pub mod iqc;
