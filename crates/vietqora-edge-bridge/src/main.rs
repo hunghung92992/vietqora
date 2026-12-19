@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 use std::path::PathBuf;
 use vietqora_edge_bridge::archive::EdgeArchive;
 
