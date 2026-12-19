@@ -10,8 +10,8 @@ select plan(10);
 -- 1) Đúng 70 bảng nghiệp vụ trong schema public (M00-M26).
 select is(
   (select count(*)::integer from pg_tables where schemaname = 'public'),
-  71,
-  'Schema public bao gom 71 bang (M00-M29)'
+  73,
+  'Schema public bao gom 73 bang (M00-M31)'
 );
 
 -- 2) Danh sách 70 bảng khớp chính xác danh mục chuẩn v3.0-RS + M15-M26.
@@ -23,6 +23,7 @@ select is(
     'ai_im_bot_tokens',
     'ai_messages',
     'ai_usage_daily',
+    'alert_channel_settings',
     'alerts',
     'audit_logs',
     'auth_mfa_challenges',
@@ -79,6 +80,7 @@ select is(
     'lis_ingest_batches',
     'lis_quarantine_items',
     'qc_lots',
+    'quality_annual_plans',
     'saved_reports',
     'shift_handovers',
     'sop_documents',

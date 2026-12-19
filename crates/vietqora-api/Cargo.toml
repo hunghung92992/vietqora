@@ -17,9 +17,10 @@ vietqora-db = { workspace = true }
 vietqora-calc-engine = { workspace = true }
 vietqora-storage = { workspace = true }
 vietqora-reports = { workspace = true }
+vietqora-worker = { workspace = true }
 axum = { workspace = true }
 tokio = { workspace = true }
-tokio-stream = "0.1.19"
+tokio-stream = { version = "0.1.19", features = ["sync"] }
 sqlx = { workspace = true }
 tower-http = { workspace = true }
 serde = { workspace = true }

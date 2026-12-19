@@ -17,6 +17,7 @@ pub mod mod003_lis_maps;
 pub mod mod011_capa;
 pub mod mod014_equipment;
 pub mod mod014_inventory;
+pub mod mod015;
 pub mod mod017_admin;
 pub mod mod018_audit;
 pub mod super_labs;

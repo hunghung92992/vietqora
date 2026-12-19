@@ -187,8 +187,8 @@ select is(
 -- 14) Tong so bang la 71 sau M29
 select is(
   (select count(*)::integer from pg_tables where schemaname = 'public'),
-  71,
-  'Tong so bang public sau M29 migration la 71 bang'
+  73,
+  'Tong so bang public sau M31 migration la 73 bang'
 );
 
 -- 13-20) Policy counts verification for all 7 tables

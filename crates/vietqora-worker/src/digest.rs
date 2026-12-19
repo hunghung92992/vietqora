@@ -21,7 +21,7 @@ pub fn build_daily_digest(
         .collect();
     if alerts.iter().any(|alert| {
         contains_pii(&alert.message)
-            || contains_pii(&alert.entity_id)
+            || (Uuid::parse_str(&alert.entity_id).is_err() && contains_pii(&alert.entity_id))
             || contains_pii(&alert.rule_code)
     }) {
         return Err(WorkerError::PiiRejected);

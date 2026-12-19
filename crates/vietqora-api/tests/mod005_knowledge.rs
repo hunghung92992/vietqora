@@ -166,7 +166,6 @@ async fn knowledge_scopes_search_permissions_viewer_practice_and_zero_pii() {
 }
 
 #[tokio::test]
-#[ignore = "chờ M29 vá trigger knowledge_items_global_guard (M20 chèn NULL audit_logs và chặn mọi DELETE)"]
 async fn global_update_and_draft_delete_wait_for_m29_trigger_fix() {
     let app = app();
     let super_admin = login(&app, "SUP001").await;

@@ -4,12 +4,41 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use sqlx::PgPool;
+use tokio::sync::broadcast;
+use uuid::Uuid;
 use vietqora_db::create_lazy_pool;
 use vietqora_storage::StorageClient;
 
 use crate::auth::{AuthSecurityStore, GoTrueClient, JwksVerifier, TotpCrypto};
 use crate::config::{Config, DEFAULT_AI_DAILY_QUOTA};
 use crate::routes::assistant::provider::{LlmProvider, build_provider};
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct AlertEvent {
+    pub tenant_id: Uuid,
+    pub event_type: String,
+    pub payload: serde_json::Value,
+}
+
+#[derive(Clone)]
+pub struct AlertEventHub {
+    sender: broadcast::Sender<AlertEvent>,
+}
+
+impl AlertEventHub {
+    pub fn new(capacity: usize) -> Self {
+        let (sender, _) = broadcast::channel(capacity.max(16));
+        Self { sender }
+    }
+
+    pub fn subscribe(&self) -> broadcast::Receiver<AlertEvent> {
+        self.sender.subscribe()
+    }
+
+    pub fn publish(&self, event: AlertEvent) {
+        let _ = self.sender.send(event);
+    }
+}
 
 #[derive(Clone)]
 pub struct AppState {
@@ -22,6 +51,7 @@ pub struct AppState {
     pub ai_provider: Option<Arc<dyn LlmProvider>>,
     pub ai_daily_quota: i32,
     pub cookie_secure: bool,
+    pub alert_events: AlertEventHub,
 }
 
 impl AppState {
@@ -90,6 +120,7 @@ impl AppState {
             ai_provider,
             ai_daily_quota,
             cookie_secure,
+            alert_events: AlertEventHub::new(256),
         })
     }
 
