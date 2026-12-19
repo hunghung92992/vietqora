@@ -1,8 +1,10 @@
-use vietqora_calc_engine::iso2429::{StarLevel, load_manifest};
+use vietqora_calc_engine::iso2429::{CriterionStatus, StarLevel, SubItemEvalInput, load_manifest};
 
-use crate::ReportError;
-use crate::mod002_report::contains_pii;
-use crate::ooxml::{formula_cell, number_cell, row, text_cell, worksheet, xlsx_package};
+use crate::{
+    ReportError, iso2429_summary,
+    mod002_report::contains_pii,
+    ooxml::{formula_cell, number_cell, row, text_cell, worksheet, xlsx_package},
+};
 
 pub const ISO2429_SHEET_NAMES: [&str; 16] = [
     "HOME",
@@ -31,6 +33,20 @@ pub struct Iso2429ExcelInput {
     pub exported_at: String,
     pub inspector_name: String,
     pub hide_financial_inspector_view: bool,
+    pub criteria: Vec<Iso2429CriterionInput>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Iso2429CriterionInput {
+    pub criterion_code: String,
+    pub status: CriterionStatus,
+    pub sub_items: Vec<SubItemEvalInput>,
+    pub comment: Option<String>,
+    pub evidence_note: Option<String>,
+}
+
+pub fn render_iso2429_16sheet_xlsx(input: &Iso2429ExcelInput) -> Result<Vec<u8>, ReportError> {
+    render_iso2429_xlsx(input)
 }
 
 pub fn render_iso2429_xlsx(input: &Iso2429ExcelInput) -> Result<Vec<u8>, ReportError> {
@@ -42,32 +58,49 @@ pub fn render_iso2429_xlsx(input: &Iso2429ExcelInput) -> Result<Vec<u8>, ReportE
     ] {
         if contains_pii(value) {
             return Err(ReportError::ZeroPiiViolation(
-                "ISO 2429 workbook metadata contains PII".to_owned(),
+                "ISO 2429 metadata contains PII".into(),
             ));
         }
     }
-    let manifest = load_manifest().map_err(|error| ReportError::CalcEngine(error.to_string()))?;
-    let mut sheets = Vec::with_capacity(16);
-    sheets.push(("HOME".to_owned(), home_sheet(input)));
-    sheets.push(("Hướng dẫn".to_owned(), guide_sheet()));
-    sheets.push(("Thông tin PXN".to_owned(), lab_info_sheet(input)));
-    sheets.push(("Tổng kết".to_owned(), summary_sheet(manifest)));
-    for chapter in &manifest.chapters {
-        sheets.push((chapter.sheet_name.clone(), chapter_sheet(chapter)));
+    for criterion in &input.criteria {
+        for value in [&criterion.comment, &criterion.evidence_note]
+            .into_iter()
+            .flatten()
+        {
+            if contains_pii(value) {
+                return Err(ReportError::ZeroPiiViolation(
+                    "ISO 2429 criterion text contains PII".into(),
+                ));
+            }
+        }
     }
+    let manifest = load_manifest().map_err(|e| ReportError::CalcEngine(e.to_string()))?;
+    let mut sheets = vec![
+        ("HOME".into(), home_sheet(input)),
+        ("Hướng dẫn".into(), guide_sheet()),
+        ("Thông tin PXN".into(), lab_info_sheet(input)),
+        ("Tổng kết".into(), iso2429_summary::summary_sheet(manifest)),
+    ];
+    sheets.extend(
+        manifest
+            .chapters
+            .iter()
+            .map(|chapter| (chapter.sheet_name.clone(), chapter_sheet(chapter, input))),
+    );
     xlsx_package(sheets)
 }
 
 fn home_sheet(input: &Iso2429ExcelInput) -> String {
-    let rows = row(
-        1,
-        text_cell(0, 1, &input.lab_name)
-            + &number_cell(1, 1, input.fiscal_year)
-            + &text_cell(2, 1, &input.exported_at),
-    );
-    worksheet(rows, None)
+    worksheet(
+        row(
+            1,
+            text_cell(0, 1, &input.lab_name)
+                + &number_cell(1, 1, input.fiscal_year)
+                + &text_cell(2, 1, &input.exported_at),
+        ),
+        None,
+    )
 }
-
 fn guide_sheet() -> String {
     let mut rows = row(
         1,
@@ -88,12 +121,12 @@ fn guide_sheet() -> String {
     }
     worksheet(rows, None)
 }
-
 fn lab_info_sheet(input: &Iso2429ExcelInput) -> String {
+    let year = input.fiscal_year.to_string();
     let fields = [
         ("Tên cơ sở y tế", input.organization_name.as_str()),
         ("Tên phòng XN", input.lab_name.as_str()),
-        ("Năm tài chính", &input.fiscal_year.to_string()),
+        ("Năm tài chính", year.as_str()),
         ("Người lập báo cáo", input.inspector_name.as_str()),
     ];
     let rows = fields
@@ -108,174 +141,78 @@ fn lab_info_sheet(input: &Iso2429ExcelInput) -> String {
         .collect::<String>();
     worksheet(rows, None)
 }
-
-fn summary_sheet(manifest: &vietqora_calc_engine::iso2429::Iso2429Manifest) -> String {
-    let max_scores = [23, 10, 21, 13, 30, 13, 23, 57, 11, 14, 21, 32];
-    let mut rows = row(1, text_cell(0, 1, "TỔNG KẾT 2429-BYT"));
-    rows.push_str(&row(
-        3,
-        [
-            "Chương",
-            "Nội dung",
-            "Điểm tối đa",
-            "Điểm áp dụng",
-            "Điểm đạt",
-            "Tỷ lệ (%)",
-            "SL 1* áp dụng",
-            "SL 3* áp dụng",
-            "Đạt 1*",
-            "Đạt 3*",
-        ]
-        .iter()
-        .enumerate()
-        .map(|(col, value)| text_cell(col, 3, value))
-        .collect::<String>(),
-    ));
-    for (index, chapter) in manifest.chapters.iter().enumerate() {
-        let row_no = index + 4;
-        let chapter_ref = format!("'{}'!", chapter.sheet_name.replace('"', ""));
-        let cells = text_cell(0, row_no, &format!("CH{:02}", index + 1))
-            + &text_cell(1, row_no, &chapter.title)
-            + &number_cell(2, row_no, max_scores[index])
-            + &formula_cell(
-                3,
-                row_no,
-                &format!(
-                    "IF(COUNTIF({chapter_ref}C8:C200,\"KAD\")>0,C{}-SUMIF({chapter_ref}C8:C200,\"KAD\",{chapter_ref}B8:B200),C{})",
-                    row_no, row_no
-                ),
-            )
-            + &formula_cell(
-                4,
-                row_no,
-                &format!(
-                    "SUMPRODUCT(({chapter_ref}C8:C200=\"Đ\")*{chapter_ref}D8:D200)+SUMPRODUCT(({chapter_ref}C8:C200=\"MP\")*{chapter_ref}D8:D200/2)"
-                ),
-            )
-            + &formula_cell(
-                5,
-                row_no,
-                &format!("IF(D{}=0,0,E{}/D{}*100)", row_no, row_no, row_no),
-            )
-            + &number_cell(
-                6,
-                row_no,
-                chapter
-                    .criteria
-                    .iter()
-                    .filter(|item| {
-                        matches!(
-                            item.star_level,
-                            vietqora_calc_engine::iso2429::StarLevel::Star1
-                        )
-                    })
-                    .count(),
-            )
-            + &number_cell(
-                7,
-                row_no,
-                chapter
-                    .criteria
-                    .iter()
-                    .filter(|item| {
-                        matches!(
-                            item.star_level,
-                            vietqora_calc_engine::iso2429::StarLevel::Star3
-                        )
-                    })
-                    .count(),
-            )
-            + &formula_cell(
-                8,
-                row_no,
-                &format!("COUNTIFS({chapter_ref}C8:C200,\"Đ\",{chapter_ref}H8:H200,1)"),
-            )
-            + &formula_cell(
-                9,
-                row_no,
-                &format!("COUNTIFS({chapter_ref}C8:C200,\"Đ\",{chapter_ref}H8:H200,3)"),
-            );
-        rows.push_str(&row(row_no, cells));
-    }
-    rows.push_str(&row(
-        16,
-        text_cell(0, 16, "Tổng số")
-            + &formula_cell(2, 16, "SUM(C4:C15)")
-            + &formula_cell(3, 16, "SUM(D4:D15)")
-            + &formula_cell(4, 16, "SUM(E4:E15)")
-            + &formula_cell(5, 16, "IF(D16=0,0,E16/D16*100)"),
-    ));
-    rows.push_str(&row(
-        17,
-        text_cell(0, 17, "Tổng điểm tối đa") + &number_cell(1, 17, 268),
-    ));
-    rows.push_str(&row(
-        18,
-        text_cell(0, 18, "Mức chất lượng theo %")
-            + &formula_cell(
-                4,
-                18,
-                "IF(F16<20,\"Chưa xếp mức\",IF(F16<35,\"Mức 1\",IF(F16<65,\"Mức 2\",IF(F16<85,\"Mức 3\",IF(F16<95,\"Mức 4\",\"Mức 5\")))))",
-            ),
-    ));
-    rows.push_str(&row(
-        19,
-        text_cell(
-            0,
-            19,
-            "Mức tổng hợp — Inspector View không hiển thị thông tin tài chính",
-        ) + &text_cell(4, 19, "Theo cổng sao 1*/3* và tỷ lệ điểm"),
-    ));
-    worksheet(rows, None)
-}
-
-fn chapter_sheet(chapter: &vietqora_calc_engine::iso2429::ChapterManifest) -> String {
+fn chapter_sheet(
+    chapter: &vietqora_calc_engine::iso2429::ChapterManifest,
+    input: &Iso2429ExcelInput,
+) -> String {
     let mut rows = row(1, text_cell(0, 1, "KẾT QUẢ ĐÁNH GIÁ 2429"));
     rows.push_str(&row(3, text_cell(0, 3, &chapter.title)));
-    rows.push_str(&row(
-        5,
-        text_cell(0, 5, "Người đánh giá") + &text_cell(3, 5, "Ngày đánh giá"),
-    ));
+    let headers = [
+        "NỘI DUNG",
+        "Điểm tối đa",
+        "Đánh giá (Đ/MP/K/KAD)",
+        "Điểm áp dụng",
+        "Điểm đạt",
+        "Nhận xét",
+        "Nội dung minh chứng (tham khảo)",
+        "Mức sao",
+        "Tiểu mục (mã:Đ/K)",
+    ];
     rows.push_str(&row(
         7,
-        [
-            "NỘI DUNG",
-            "Điểm tối đa",
-            "Đánh giá (Đ/MP/K/KAD)",
-            "Điểm áp dụng",
-            "Điểm đạt",
-            "Nhận xét",
-            "Nội dung minh chứng (tham khảo)",
-            "Mức sao",
-        ]
-        .iter()
-        .enumerate()
-        .map(|(col, value)| text_cell(col, 7, value))
-        .collect::<String>(),
+        headers
+            .iter()
+            .enumerate()
+            .map(|(col, value)| text_cell(col, 7, value))
+            .collect(),
     ));
     for (index, criterion) in chapter.criteria.iter().enumerate() {
         let row_no = index + 8;
-        let label = format!("{} — {}", criterion.code, criterion.title);
-        let star_cell = match criterion.star_level {
+        let selected = input
+            .criteria
+            .iter()
+            .find(|item| item.criterion_code == criterion.code);
+        let status = selected.map_or(CriterionStatus::KhongDat, |x| x.status);
+        let status_text = match status {
+            CriterionStatus::Dat => "Đ",
+            CriterionStatus::MotPhan => "MP",
+            CriterionStatus::KhongDat => "K",
+            CriterionStatus::KhongApDung => "KAD",
+        };
+        let stars = match criterion.star_level {
             StarLevel::Star1 => number_cell(7, row_no, 1),
             StarLevel::Star3 => number_cell(7, row_no, 3),
             StarLevel::None => text_cell(7, row_no, ""),
         };
-        let cells = text_cell(0, row_no, &label)
-            + &number_cell(1, row_no, criterion.max_score)
-            + &text_cell(2, row_no, "K")
-            + &formula_cell(3, row_no, &format!("IF(C{}=\"KAD\",0,B{})", row_no, row_no))
+        let comment = selected.and_then(|x| x.comment.as_deref()).unwrap_or("");
+        let evidence = selected
+            .and_then(|x| x.evidence_note.as_deref())
+            .unwrap_or("");
+        let sub_items = selected
+            .map(|x| {
+                x.sub_items
+                    .iter()
+                    .map(|item| format!("{}:{}", item.code, if item.passed { "Đ" } else { "K" }))
+                    .collect::<Vec<_>>()
+                    .join(";")
+            })
+            .unwrap_or_default();
+        let cells = text_cell(
+            0,
+            row_no,
+            &format!("{} — {}", criterion.code, criterion.title),
+        ) + &number_cell(1, row_no, criterion.max_score)
+            + &text_cell(2, row_no, status_text)
+            + &formula_cell(3, row_no, &format!("IF(C{row_no}=\"KAD\",0,B{row_no})"))
             + &formula_cell(
                 4,
                 row_no,
-                &format!(
-                    "IF(C{}=\"Đ\",D{},IF(C{}=\"MP\",D{}/2,0))",
-                    row_no, row_no, row_no, row_no
-                ),
+                &format!("IF(C{row_no}=\"Đ\",D{row_no},IF(C{row_no}=\"MP\",D{row_no}/2,0))"),
             )
-            + &text_cell(5, row_no, "")
-            + &text_cell(6, row_no, "")
-            + &star_cell;
+            + &text_cell(5, row_no, comment)
+            + &text_cell(6, row_no, evidence)
+            + &stars
+            + &text_cell(8, row_no, &sub_items);
         rows.push_str(&row(row_no, cells));
     }
     worksheet(rows, None)
