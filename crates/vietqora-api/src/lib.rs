@@ -9,8 +9,10 @@ pub mod routes;
 pub mod state;
 
 use axum::Router;
-use axum::http::{HeaderName, HeaderValue, Method, header};
+use axum::body::Body;
+use axum::http::{HeaderName, HeaderValue, Method, Request, header};
 use axum::middleware;
+use axum::response::Response;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::trace::TraceLayer;
 
@@ -43,7 +45,32 @@ pub fn build_router(state: AppState, cors_allowed_origins: &[String]) -> Router 
         .merge(protected)
         .with_state(state)
         .layer(cors_layer(cors_allowed_origins))
+        .layer(middleware::from_fn(security_headers))
         .layer(TraceLayer::new_for_http())
+}
+
+async fn security_headers(req: Request<Body>, next: middleware::Next) -> Response {
+    let mut response = next.run(req).await;
+    let headers = response.headers_mut();
+    if !headers.contains_key("x-content-type-options") {
+        headers.insert(
+            HeaderName::from_static("x-content-type-options"),
+            HeaderValue::from_static("nosniff"),
+        );
+    }
+    if !headers.contains_key("x-frame-options") {
+        headers.insert(
+            HeaderName::from_static("x-frame-options"),
+            HeaderValue::from_static("DENY"),
+        );
+    }
+    if !headers.contains_key("referrer-policy") {
+        headers.insert(
+            HeaderName::from_static("referrer-policy"),
+            HeaderValue::from_static("strict-origin-when-cross-origin"),
+        );
+    }
+    response
 }
 
 fn cors_layer(origins: &[String]) -> CorsLayer {

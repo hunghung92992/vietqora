@@ -11,6 +11,8 @@ services:
     image: ${LANGBOT_IMAGE:-rockchin/langbot:v4.3.0}
     container_name: vietqora-langbot-sidecar
     restart: unless-stopped
+    # Override with the host UID/GID that owns ./data; never run the sidecar as root.
+    user: "${LANGBOT_UID_GID:-1000:1000}"
     env_file:
       - path: ./.env.langbot
         required: false

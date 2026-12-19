@@ -168,6 +168,7 @@ export function RightDrawer({
           variant="ghost"
           size="icon"
           disabled={preventClose}
+          className="shrink-0 min-w-9"
           onClick={() => {
             if (!preventClose) dialogRef.current?.close();
           }}

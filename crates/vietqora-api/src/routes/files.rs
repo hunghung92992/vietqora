@@ -249,6 +249,20 @@ async fn ensure_owner_exists_for_upload(
     slot_code: Option<&str>,
     mime_type: &str,
 ) -> Result<(), ApiError> {
+    match owner_module {
+        "MOD-001" | "MOD-016" | "MOD-015" | "MOD-013" | "MOD-003" | "MOD-003-CAT" => {
+            return Err(ApiError::validation(
+                "Phân hệ này không hỗ trợ tải bằng chứng trực tiếp.",
+            ));
+        }
+        "MOD-017" if owner_id != tenant_id => {
+            return Err(ApiError::not_found(
+                "Không tìm thấy phòng xét nghiệm tương ứng với tệp bằng chứng.",
+            ));
+        }
+        _ => {}
+    }
+
     if owner_module == "MOD-014" {
         let exists: bool = sqlx::query_scalar(
             r#"

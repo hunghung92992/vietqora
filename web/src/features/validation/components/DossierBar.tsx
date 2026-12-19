@@ -126,7 +126,7 @@ export function DossierBar({
             <label className="space-y-1 text-xs font-medium text-muted-foreground">
               <span>Trạng thái</span>
               <Select aria-label="Lọc theo trạng thái hồ sơ" value={statusFilter} onChange={(e) => onStatusFilterChange(e.target.value)}>
-                <option value="">Tất cả trạng thái</option>
+                <option value="">Mọi trạng thái</option>
                 <option value="DRAFT">Đang soạn</option>
                 <option value="REVIEW">Chờ soát xét</option>
                 <option value="APPROVED">Đã phê duyệt</option>

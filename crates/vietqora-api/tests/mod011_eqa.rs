@@ -170,6 +170,12 @@ async fn eqa_docx_exports_have_safe_headers_for_reader_roles() {
             res.headers()[header::CONTENT_TYPE],
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         );
+        assert_eq!(res.headers()["x-content-type-options"], "nosniff");
+        assert_eq!(res.headers()["x-frame-options"], "DENY");
+        assert_eq!(
+            res.headers()["referrer-policy"],
+            "strict-origin-when-cross-origin"
+        );
         let disposition = res.headers()[header::CONTENT_DISPOSITION].to_str().unwrap();
         assert!(disposition.contains("filename*="));
         assert!(!disposition.contains('\n'));

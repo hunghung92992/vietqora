@@ -7,6 +7,7 @@ Thư mục này đóng gói **`langbot-app/langbot`** như một sidecar Docker 
 1. **Lớp 1 — Cách ly Container & Mạng (`deploy/langbot/docker-compose.langbot.yml`):**
    - Chạy trên mạng bridge riêng `vietqora_langbot_isolated`, giới hạn RAM `512m` / CPU `1.0` / `pids_limit: 256` / `cap_drop: [ALL]` / `no-new-privileges:true`, xoay vòng log (`10m × 3`), chỉ bind giao diện quản trị vào `127.0.0.1:5300`.
    - Ghim phiên bản ảnh mặc định `rockchin/langbot:v4.3.0` (khuyến nghị ghim thêm `@sha256:<digest>` theo kiểm soát thay đổi ISO 15189 trước khi triển khai production).
+   - Compose ép chạy UID/GID không phải root qua `LANGBOT_UID_GID` (mặc định `1000:1000`). Trước khi khởi chạy, cấp quyền thư mục dữ liệu: `sudo chown -R 1000:1000 deploy/langbot/data` hoặc thay `1000:1000` bằng UID/GID đã đặt trong `.env.langbot`.
    - Tuyệt đối **không** truyền `DATABASE_URL`, `SUPABASE_*`, `S3_*` và **không** mount volume DB/Storage.
    - Điểm giao tiếp duy nhất là HTTP API Read-Only của `vietqora-api`.
 2. **Lớp 2 — Xác thực Scoped Bot Token (`ai_im_bot_tokens`):**

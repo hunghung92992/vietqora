@@ -430,8 +430,8 @@ export function AppShell() {
           {!simplified ? (
             <div className="border-t border-border bg-background px-3.5 py-2.5 text-[11px] text-muted-foreground">
               <div className="flex items-center justify-between">
-                <span>Zero-PII · RLS 43 bảng</span>
-                <span className="font-mono text-primary">GĐ 1</span>
+                <span>Zero-PII · RLS 71 bảng</span>
+                <span className="font-mono text-primary">GĐ 3</span>
               </div>
             </div>
           ) : null}

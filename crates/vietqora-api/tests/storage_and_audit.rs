@@ -323,6 +323,45 @@ async fn storage_security_guards_magic_bytes_mod007_glb_and_orphan_cleanup() {
     let staff_a_tok = login_token(&app, "staff.a@vietqora.local", SEED_PASSWORD).await;
     let viewer_a_tok = login_token(&app, "viewer.a@vietqora.local", SEED_PASSWORD).await;
 
+    // Regression: unsupported direct owners are rejected before an orphan evidence row can exist.
+    let rejected_payload = json!({
+        "owner_module": "MOD-001",
+        "owner_id": Uuid::new_v4(),
+        "file_name": "unsupported.pdf",
+        "mime_type": "application/pdf",
+        "size_bytes": 8,
+        "client_sha256": "a".repeat(64),
+    });
+    let (st_mod001, _) = send_req(
+        &app,
+        Method::POST,
+        "/api/v1/files/presign",
+        Some(&admin_a_tok),
+        None,
+        Some(rejected_payload),
+    )
+    .await;
+    assert_eq!(st_mod001, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let (st_mod017_cross_owner, _) = send_req(
+        &app,
+        Method::POST,
+        "/api/v1/files/presign",
+        Some(&admin_a_tok),
+        None,
+        Some(json!({
+            "owner_module": "MOD-017",
+            "owner_id": Uuid::new_v4(),
+            "slot_code": "LAB_LOGO",
+            "file_name": "cross-lab.png",
+            "mime_type": "image/png",
+            "size_bytes": 8,
+            "client_sha256": "a".repeat(64),
+        })),
+    )
+    .await;
+    assert_eq!(st_mod017_cross_owner, StatusCode::NOT_FOUND);
+
     let owner_id = Uuid::new_v4();
     let lab_a_uuid: Uuid = LAB_A_ID.parse().unwrap();
     let sample_bytes = b"%PDF-1.4\n% forged sha256 test\n%%EOF\n";
@@ -624,6 +663,105 @@ async fn storage_security_guards_magic_bytes_mod007_glb_and_orphan_cleanup() {
         "commit .glb MOD-007 lỗi: {body_commit_glb}"
     );
     let _ = storage.delete_object(glb_s3_key).await;
+
+    // 2h. F-01 regression: `video/mp4` end-to-end trên Supabase Storage S3 cho `MOD-002` guide
+    let mp4_payload = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2mp41";
+    let mp4_sha = compute_sha256_hex(mp4_payload);
+    let (st_ens, body_ens) = send_req(
+        &app,
+        Method::POST,
+        "/api/v1/validation/guides/REAGENT_EP12_RAPID/ensure",
+        Some(&admin_a_tok),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st_ens, StatusCode::OK, "ensure guide lỗi: {body_ens}");
+    let guide_id = body_ens["data"]["id"].as_str().unwrap();
+
+    let (st_pre_mp4, body_pre_mp4) = send_req(
+        &app,
+        Method::POST,
+        "/api/v1/files/presign",
+        Some(&admin_a_tok),
+        None,
+        Some(json!({
+            "owner_module": "MOD-002",
+            "owner_id": guide_id,
+            "slot_code": "VALIDATION_GUIDE_VIDEO",
+            "file_name": "guide-ep12.mp4",
+            "mime_type": "video/mp4",
+            "size_bytes": mp4_payload.len(),
+            "client_sha256": mp4_sha,
+        })),
+    )
+    .await;
+    assert_eq!(
+        st_pre_mp4,
+        StatusCode::OK,
+        "presign .mp4 lỗi: {body_pre_mp4}"
+    );
+    let mp4_id = body_pre_mp4["data"]["file_id"].as_str().unwrap();
+    let mp4_put_url = body_pre_mp4["data"]["upload_url"].as_str().unwrap();
+    let mp4_s3_key = body_pre_mp4["data"]["s3_key"].as_str().unwrap();
+
+    let put_mp4 = http
+        .put(mp4_put_url)
+        .header("Content-Type", "video/mp4")
+        .body(mp4_payload.to_vec())
+        .send()
+        .await
+        .unwrap();
+    assert!(
+        put_mp4.status().is_success(),
+        "S3 PUT video/mp4 phải 2xx (không được 415), nhận: {}",
+        put_mp4.status()
+    );
+
+    let (st_commit_mp4, body_commit_mp4) = send_req(
+        &app,
+        Method::POST,
+        "/api/v1/files/commit",
+        Some(&admin_a_tok),
+        None,
+        Some(json!({ "file_id": mp4_id })),
+    )
+    .await;
+    assert_eq!(
+        st_commit_mp4,
+        StatusCode::CREATED,
+        "commit .mp4 MOD-002 lỗi: {body_commit_mp4}"
+    );
+    let (st_dl_mp4, body_dl_mp4) = send_req(
+        &app,
+        Method::GET,
+        &format!("/api/v1/files/{mp4_id}/download-url"),
+        Some(&viewer_a_tok),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(
+        st_dl_mp4,
+        StatusCode::OK,
+        "download-url .mp4 lỗi: {body_dl_mp4}"
+    );
+    let dl_url = body_dl_mp4["data"]["download_url"].as_str().unwrap();
+    let get_mp4 = http.get(dl_url).send().await.unwrap();
+    assert!(get_mp4.status().is_success());
+    assert_eq!(get_mp4.bytes().await.unwrap().as_ref(), mp4_payload);
+
+    let (st_rst, _) = send_req(
+        &app,
+        Method::DELETE,
+        "/api/v1/validation/guides/REAGENT_EP12_RAPID",
+        Some(&admin_a_tok),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(st_rst, StatusCode::OK);
+    let _ = storage.delete_object(mp4_s3_key).await;
 }
 
 // =============================================================================

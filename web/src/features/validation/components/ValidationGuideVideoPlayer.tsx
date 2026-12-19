@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { validationApi } from "../api";
-import { resolveVideoUrl } from "../videoUrl";
+import { isAllowedVideoPlaybackUrl, resolveVideoUrl } from "../videoUrl";
 import type { ValidationProtocolGuideDto } from "../guideTypes";
 import { formatValidationError } from "../utils";
 
@@ -42,7 +42,7 @@ export function ValidationGuideVideoPlayer({ guide, videoTitle, onConfigure }: V
     let safeUrl: string | null = null;
     try {
       const parsed = new URL(downloadUrl);
-      if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      if (isAllowedVideoPlaybackUrl(downloadUrl)) {
         safeUrl = parsed.toString();
       }
     } catch {

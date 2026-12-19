@@ -9,6 +9,19 @@ import { Select } from "@/components/ui/select";
 import type { EqaPermissions, EqaProgram } from "../types";
 import { eqaErrorText } from "./assigneeUi";
 
+const DEPARTMENT_LABELS: Record<string, string> = {
+  BIOCHEMISTRY: "Hóa sinh",
+  HEMATOLOGY: "Huyết học",
+  MICROBIOLOGY: "Vi sinh",
+  IMMUNOLOGY: "Miễn dịch",
+  MOLECULAR: "Sinh học phân tử",
+};
+
+function formatDepartmentLabel(department: string | null): string {
+  if (!department) return "—";
+  return DEPARTMENT_LABELS[department.trim().toUpperCase()] ?? department;
+}
+
 export function ProgramsCard({
   items,
   loading,
@@ -123,7 +136,7 @@ export function ProgramsCard({
                       <p className="font-medium">{item.program_name}</p>
                       <p className="text-xs text-muted-foreground">{item.provider_name}</p>
                     </td>
-                    <td className="px-3 py-2">{item.department ?? "—"}</td>
+                    <td className="px-3 py-2">{formatDepartmentLabel(item.department)}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{item.cycle_year ?? "—"}</td>
                     <td className="px-3 py-2">
                       <Badge variant={item.is_active ? "success" : "secondary"}>

@@ -8,6 +8,7 @@ mod export;
 mod lifecycle;
 mod programs;
 mod results;
+mod results_patch;
 mod results_write;
 mod rounds;
 
@@ -35,6 +36,7 @@ pub fn router() -> Router<AppState> {
         .merge(lifecycle::router())
         .merge(results::router())
         .merge(results_write::router())
+        .merge(results_patch::router())
         .merge(analytics::router())
         .merge(capa_link::router())
         .merge(export::router())

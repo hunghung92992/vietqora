@@ -807,20 +807,17 @@ async fn verify_2fa(
     let raw_secret = state.totp.decrypt_secret(secret_enc)?;
 
     let Some(matched_step) = verify_totp_code(&raw_secret, &req.totp_code, now_unix) else {
-        log_auth_event(
+        let api_err = handle_failed_credential_attempt(
             &state,
             Some(user.tenant_id),
-            Some(user.user_id),
+            user.user_id,
             &user.email,
             "2FA_FAIL",
             ip_addr.as_deref(),
             user_agent.as_deref(),
         )
-        .await;
-        return Err(ApiError::new(
-            ErrorCode::InvalidCredentials,
-            "Mã xác thực 2FA không chính xác.",
-        ));
+        .await?;
+        return Err(api_err);
     };
 
     if !pre_auth::claim_totp_step(&state.db, user.user_id, matched_step, Utc::now()).await? {

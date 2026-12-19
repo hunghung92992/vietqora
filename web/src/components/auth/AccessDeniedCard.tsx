@@ -4,6 +4,8 @@ import { ArrowLeft, ShieldBan } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
+import { useAuth } from "@/contexts/auth-context";
+import { isSimplifiedRole } from "@/lib/navigation";
 
 interface AccessDeniedCardProps {
   moduleCode: string;
@@ -16,6 +18,15 @@ export function AccessDeniedCard({
   requiredPermission,
   reason = "Tài khoản hiện tại không có quyền truy cập phân hệ này (cưỡng chế phân quyền 2 lớp).",
 }: AccessDeniedCardProps) {
+  const { me } = useAuth();
+  const isSimplified = isSimplifiedRole(me?.role);
+  const friendlyNotice = "Khu vực quản trị nội bộ — Chỉ dành cho Quản trị viên phòng xét nghiệm.";
+  const title = isSimplified ? "Bạn chưa thể truy cập khu vực này" : "403 — Không có quyền truy cập";
+  const description = isSimplified ? "Khu vực quản trị nội bộ" : `Phân hệ ${moduleCode}`;
+  const visibleReason = isSimplified
+    ? "Tài khoản hiện tại không được cấp quyền vào trang này. Quay về Tổng quan để tiếp tục."
+    : reason;
+
   return (
     <div className="mx-auto max-w-xl py-8" data-testid="access-denied-card">
       <Card>
@@ -27,21 +38,27 @@ export function AccessDeniedCard({
               </div>
               <div>
                 <h1 className="text-base font-semibold leading-snug tracking-tight text-foreground">
-                  403 — Không có quyền truy cập
+                  {title}
                 </h1>
-                <CardDescription>Phân hệ {moduleCode}</CardDescription>
+                <CardDescription>{description}</CardDescription>
               </div>
             </div>
-            <Badge variant="destructive">FORBIDDEN</Badge>
+            {isSimplified ? null : <Badge variant="destructive">FORBIDDEN</Badge>}
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
-          <p className="text-sm text-foreground">{reason}</p>
+          <p className="text-sm text-foreground">{visibleReason}</p>
           <div className="rounded-md border border-border bg-background px-3 py-2 text-xs text-muted-foreground">
-            Yêu cầu quyền:{" "}
-            <span className="font-mono font-semibold text-foreground">
-              {requiredPermission}
-            </span>
+            {isSimplified ? (
+              friendlyNotice
+            ) : (
+              <>
+                Yêu cầu quyền:{" "}
+                <span className="font-mono font-semibold text-foreground">
+                  {requiredPermission}
+                </span>
+              </>
+            )}
           </div>
           <Button asChild variant="outline" size="sm">
             <Link to="/dashboard">

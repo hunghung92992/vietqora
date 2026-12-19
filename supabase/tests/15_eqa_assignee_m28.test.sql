@@ -82,7 +82,9 @@ select throws_ok($sql$
 $sql$, '42501', null, 'Đợt LOCKED chặn thay đổi assigned_to');
 
 insert into public.eqa_rounds (id, tenant_id, program_id, program_name, round_code, due_date, phase)
-values ('a2860000-0000-4000-8000-000000000003', 'a2800000-0000-4000-8000-00000000000a', 'a2850000-0000-4000-8000-000000000001', 'Hóa sinh M28', 'EQA-2026-VOID', current_date, 'VOID');
+values ('a2860000-0000-4000-8000-000000000003', 'a2800000-0000-4000-8000-00000000000a', 'a2850000-0000-4000-8000-000000000001', 'Hóa sinh M28', 'EQA-2026-VOID', current_date, 'PHASE_A_SUBMIT');
+update public.eqa_rounds set phase = 'VOID'
+ where id = 'a2860000-0000-4000-8000-000000000003';
 select throws_ok($sql$
   update public.eqa_rounds set assigned_to = 'a2810000-0000-4000-8000-000000000002'
    where id = 'a2860000-0000-4000-8000-000000000003'

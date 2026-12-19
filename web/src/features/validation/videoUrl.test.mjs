@@ -1,6 +1,26 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolveVideoUrl } from "./videoUrl.ts";
+import { isAllowedVideoPlaybackUrl, resolveVideoUrl } from "./videoUrl.ts";
+
+test("allows secure video playback URLs and local HTTP development servers only", () => {
+  for (const url of [
+    "https://media.example.org/training.mp4?token=abc",
+    "https://localhost/training.mp4",
+    "http://localhost:54321/training.mp4",
+    "http://127.0.0.1:54321/training.mp4",
+  ]) {
+    assert.equal(isAllowedVideoPlaybackUrl(url), true, url);
+  }
+  for (const url of [
+    "http://media.example.org/training.mp4",
+    "http://127.0.0.2/training.mp4",
+    "http://localhost.example.org/training.mp4",
+    "javascript:alert(1)",
+    "https://user:password@media.example.org/training.mp4",
+  ]) {
+    assert.equal(isAllowedVideoPlaybackUrl(url), false, url);
+  }
+});
 
 test("resolves supported YouTube URLs to privacy-enhanced embeds", () => {
   for (const href of [

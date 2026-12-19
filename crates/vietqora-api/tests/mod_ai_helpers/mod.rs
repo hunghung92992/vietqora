@@ -222,7 +222,7 @@ pub async fn seed_viewer_security_fixture(
     .unwrap();
 
     sqlx::query(
-        "INSERT INTO public.eqa_rounds (id, tenant_id, program_id, program_name, round_code, due_date, phase) VALUES ($1,$2,$3,$4,$5,(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date + 3,'VOID')",
+        "INSERT INTO public.eqa_rounds (id, tenant_id, program_id, program_name, round_code, due_date, phase) VALUES ($1,$2,$3,$4,$5,(now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date + 3,'PHASE_A_SUBMIT')",
     )
     .bind(eqa_round_id)
     .bind(tenant_id)
@@ -232,6 +232,12 @@ pub async fn seed_viewer_security_fixture(
     .execute(db)
     .await
     .unwrap();
+    sqlx::query("UPDATE public.eqa_rounds SET phase = 'VOID' WHERE id = $1 AND tenant_id = $2")
+        .bind(eqa_round_id)
+        .bind(tenant_id)
+        .execute(db)
+        .await
+        .unwrap();
 
     let inv_item_id = Uuid::new_v4();
     let inv_lot_id = Uuid::new_v4();
@@ -270,26 +276,18 @@ pub async fn seed_viewer_security_fixture(
 }
 
 pub async fn cleanup_viewer_security_fixture(db: &sqlx::PgPool, f: &ViewerSecurityFixture) {
-    let _ = sqlx::query("DELETE FROM public.sop_documents WHERE id IN ($1,$2,$3)")
-        .bind(f.sop_ids[0])
-        .bind(f.sop_ids[1])
-        .bind(f.sop_ids[2])
+    let _ = sqlx::query("DELETE FROM public.sop_documents WHERE id = ANY($1)")
+        .bind(f.sop_ids.as_slice())
         .execute(db)
         .await;
-    let _ = sqlx::query("DELETE FROM public.eqa_rounds WHERE id = $1")
-        .bind(f.eqa_round_id)
-        .execute(db)
-        .await;
-    let _ = sqlx::query("DELETE FROM public.eqa_programs WHERE id = $1")
-        .bind(f.eqa_prog_id)
-        .execute(db)
-        .await;
-    let _ = sqlx::query("DELETE FROM public.inventory_lots WHERE id = $1")
-        .bind(f.inv_lot_id)
-        .execute(db)
-        .await;
-    let _ = sqlx::query("DELETE FROM public.inventory_items WHERE id = $1")
-        .bind(f.inv_item_id)
-        .execute(db)
-        .await;
+    const Q: [&str; 4] = [
+        "DELETE FROM public.eqa_rounds WHERE id = $1",
+        "DELETE FROM public.eqa_programs WHERE id = $1",
+        "DELETE FROM public.inventory_lots WHERE id = $1",
+        "DELETE FROM public.inventory_items WHERE id = $1",
+    ];
+    let ids = [f.eqa_round_id, f.eqa_prog_id, f.inv_lot_id, f.inv_item_id];
+    for (s, id) in Q.into_iter().zip(ids) {
+        let _ = sqlx::query(s).bind(id).execute(db).await;
+    }
 }

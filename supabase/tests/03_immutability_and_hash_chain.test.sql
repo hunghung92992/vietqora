@@ -180,7 +180,9 @@ insert into public.eqa_programs (id, tenant_id, provider_name, program_name) val
   ('30000000-0000-4000-8000-000000000060', '30000000-0000-4000-8000-000000000001', 'VEQAS', 'Hoa sinh');
 
 insert into public.eqa_rounds (id, tenant_id, program_id, program_name, round_code, due_date, phase) values
-  ('30000000-0000-4000-8000-000000000061', '30000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000060', 'Hoa sinh', 'R-2026-01', current_date, 'LOCKED');
+  ('30000000-0000-4000-8000-000000000061', '30000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000060', 'Hoa sinh', 'R-2026-01', current_date, 'PHASE_A_SUBMIT');
+update public.eqa_rounds set phase = 'LOCKED'
+ where id = '30000000-0000-4000-8000-000000000061';
 
 insert into public.sop_documents (id, tenant_id, doc_code, title, category, version, status, s3_key, sha256) values
   ('30000000-0000-4000-8000-000000000070', '30000000-0000-4000-8000-000000000001', 'XN.QTQL.001', 'SOP cu', 'SOP', 'v1.0', 'OBSOLETE', '30000000-0000-4000-8000-000000000001/DOC/sop.pdf', repeat('c', 64));

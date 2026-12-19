@@ -21,7 +21,7 @@ const groupLabels: Record<ProtocolGroupCode, { title: string; description: strin
 };
 const groupCounts: Record<ProtocolGroupCode, number> = { CORE_A: 8, EXTENDED_B: 8, REAGENT_C: 6 };
 const groupCodes: Record<ProtocolGroupCode, string[]> = {
-  CORE_A: ["EP15_A3", "ISO_20914_MU", "EP06_ED2", "EP28_A3C", "EP17_A2", "EP09C", "EP12_ED3", "EP26_ED2"],
+  CORE_A: ["EP15_A3", "ISO_20914_MU", "EP06_ED2", "EP28_A3C", "EP17_A2", "EP12_ED3", "EP09C", "EP26_ED2"],
   EXTENDED_B: ["EP05_A3", "EP07_EP37", "EP10_A3", "CARRYOVER", "EP21_ED2", "EP24_A2", "EP34_DILUTION", "EP35_EP25_SAMPLE"],
   REAGENT_C: ["REAGENT_EP26_LOT", "REAGENT_EP12_RAPID", "REAGENT_EP25_STABILITY", "REAGENT_ISO11133_MEDIA", "REAGENT_M100_AST", "REAGENT_MM03_PCR"],
 };

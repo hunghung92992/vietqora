@@ -239,14 +239,14 @@ mod tests {
         let on = Config::from_lookup(lookup(&[
             ("DATABASE_URL", "postgres://x"),
             ("AI_PROVIDER", "gemini"),
-            ("AI_API_KEY", "  sk_live_super_secret_ai_key  "),
+            ("AI_API_KEY", "  test-synthetic-ai-placeholder-key  "),
             ("AI_DAILY_QUOTA_PER_TENANT", " 250 "),
         ]))
         .unwrap();
         let ai = on.ai.as_ref().unwrap();
-        assert_eq!(ai.api_key, "sk_live_super_secret_ai_key");
+        assert_eq!(ai.api_key, "test-synthetic-ai-placeholder-key");
         assert_eq!(ai.daily_quota_per_tenant, 250);
-        assert!(!format!("{on:?}").contains("sk_live_super_secret_ai_key"));
+        assert!(!format!("{on:?}").contains("test-synthetic-ai-placeholder-key"));
     }
 
     #[test]

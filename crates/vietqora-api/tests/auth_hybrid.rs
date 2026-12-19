@@ -717,6 +717,16 @@ async fn totp_2fa_setup_verify_and_mfa_required_login_flow() {
     )
     .await;
     assert_eq!(st_bad, StatusCode::UNAUTHORIZED);
+    let attempts_after_bad: i32 =
+        sqlx::query_scalar("SELECT failed_login_attempts FROM public.users WHERE id = $1")
+            .bind(uid)
+            .fetch_one(&state.db)
+            .await
+            .unwrap();
+    assert_eq!(
+        attempts_after_bad, 1,
+        "mã TOTP setup sai phải tăng bộ đếm chống dò"
+    );
 
     // 3. Xác thực kích hoạt 2FA với mã RFC 6238 đúng -> 200 `{ totp_enabled: true }`
     let raw_secret = base32_decode(&secret_b32).unwrap();

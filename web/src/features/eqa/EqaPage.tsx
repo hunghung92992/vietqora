@@ -64,7 +64,7 @@ export function EqaPage() {
   return (
     <div className="mx-auto w-full max-w-[1600px] space-y-4 p-4 md:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div><p className="text-xs font-medium uppercase tracking-[0.16em] text-primary">Ngoại kiểm</p><h1 className="mt-1 text-2xl font-semibold tracking-tight">Chương trình và đánh giá EQA</h1><p className="mt-1 max-w-3xl text-sm text-muted-foreground">Theo dõi đợt mẫu, nhập kết quả đa mẫu và liên kết SKPH/CAPA theo quy trình ISO 13528.</p></div>
+        <div><h1 className="text-2xl font-semibold tracking-tight">Chương trình và đánh giá EQA</h1><p className="mt-1 max-w-3xl text-sm text-muted-foreground">Theo dõi đợt mẫu, nhập kết quả đa mẫu và liên kết SKPH/CAPA theo quy trình ISO 13528.</p></div>
         <Badge variant={permissions.isViewer ? "secondary" : "outline"}>{permissions.isViewer ? "Chỉ xem" : "Đang vận hành"}</Badge>
       </div>
       <Card><CardContent className="p-2"><div className="grid grid-cols-2 gap-1 lg:grid-cols-4" role="tablist" aria-label="Các khu vực EQA" onKeyDown={handleTabKeyDown}>{TABS.map(({ id, label, icon: Icon }) => <button key={id} id={`eqa-tab-${id}`} ref={(node) => { if (node) tabRefs.set(id, node); else tabRefs.delete(id); }} type="button" role="tab" aria-controls={`eqa-panel-${id}`} aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} onClick={() => selectTab(id)} className={`flex min-h-10 items-center justify-center gap-2 rounded-md px-3 text-sm transition-colors ${tab === id ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}><Icon className="size-4" aria-hidden="true" />{label}</button>)}</div></CardContent></Card>

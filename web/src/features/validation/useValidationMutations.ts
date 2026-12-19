@@ -158,18 +158,22 @@ export function useValidationMutations(deps: ValidationMutationDeps) {
   const clearStudyMut = useMutation({
     mutationFn: async () => {
       const ctx = { dossierId: deps.dossier?.id ?? deps.activeCtxRef.current.dossierId, protocol: deps.activeProto?.code ?? deps.activeProtocol };
+      let deletedStudy = false;
       if (deps.currentStudy && deps.dossier && isDossierEditableStatus(deps.dossier.status)) {
-        await validationApi.updateStudy(deps.currentStudy.id, { input_payload: {}, is_sample_data: false, run_compute: false });
+        await validationApi.deleteStudy(deps.currentStudy.id);
+        deletedStudy = true;
       }
-      return { ctx };
+      return { ctx, deletedStudy };
     },
-    onSuccess: async ({ ctx }) => {
+    onSuccess: async ({ ctx, deletedStudy }) => {
       if (isSameCtx(ctx.dossierId, ctx.protocol)) {
         deps.setDraftInput({});
         deps.setDraftIsSample(false);
         deps.setPreviewResult(null);
         deps.setActionError(null);
-        deps.setNotice("Đã xóa trắng dữ liệu nhập của chuẩn hiện tại.");
+        deps.setNotice(deletedStudy
+          ? "Đã xóa chuẩn hiện tại khỏi hồ sơ."
+          : "Đã xóa trắng dữ liệu nhập của chuẩn hiện tại.");
       }
       if (ctx.dossierId) await invalidateDossier(ctx.dossierId);
     },

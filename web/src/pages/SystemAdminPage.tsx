@@ -1605,7 +1605,7 @@ export function SystemAdminPage() {
               </span>
             </label>
 
-            <label className="flex items-center gap-2.5 rounded-md border border-border bg-background p-2.5 text-xs">
+            <label className="flex cursor-pointer items-center gap-2.5 rounded-md border border-border bg-background p-2.5 text-xs">
               <input
                 type="checkbox"
                 checked={Boolean(uScoped.validation_guide_editor)}

@@ -214,7 +214,9 @@ begin
       'image/jpeg',
       'image/webp',
       'text/csv',
-      'model/gltf-binary'
+      'model/gltf-binary',
+      'video/mp4',
+      'video/webm'
     ]::text[]
   )
   on conflict (id) do update

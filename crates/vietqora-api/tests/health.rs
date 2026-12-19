@@ -32,6 +32,12 @@ async fn health_returns_503_problem_json_when_db_unreachable() {
         .await
         .unwrap();
     assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(res.headers()["x-content-type-options"], "nosniff");
+    assert_eq!(res.headers()["x-frame-options"], "DENY");
+    assert_eq!(
+        res.headers()["referrer-policy"],
+        "strict-origin-when-cross-origin"
+    );
     assert_eq!(
         res.headers()[header::CONTENT_TYPE],
         "application/problem+json"

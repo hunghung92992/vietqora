@@ -196,6 +196,7 @@ pub fn response(name: &str, bytes: Vec<u8>) -> Result<Response<Body>, ApiError> 
             HeaderValue::from_str(&cd).map_err(|_| ApiError::internal())?,
         )
         .header(CACHE_CONTROL, "no-store")
+        .header("X-Content-Type-Options", "nosniff")
         .body(Body::from(bytes))
         .map_err(|_| ApiError::internal())
 }
@@ -203,14 +204,13 @@ pub fn response(name: &str, bytes: Vec<u8>) -> Result<Response<Body>, ApiError> 
 mod tests {
     use super::*;
     use std::collections::HashMap;
-
     fn u16_at(b: &[u8], i: usize) -> u16 {
         u16::from_le_bytes([b[i], b[i + 1]])
     }
     fn u32_at(b: &[u8], i: usize) -> u32 {
         u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]])
     }
-
+    #[allow(clippy::expect_used)]
     fn parse_and_verify_zip(b: &[u8]) -> HashMap<String, String> {
         assert!(b.len() >= 22);
         let eocd = b.len() - 22;
@@ -262,8 +262,8 @@ mod tests {
         assert_eq!(pos, eocd);
         map
     }
-
     #[test]
+    #[allow(clippy::expect_used)]
     fn xml_and_layout_helpers() {
         assert_eq!(xml("Đạt & <đúng>\u{0b}\u{ffff}"), "Đạt &amp; &lt;đúng&gt;");
         assert!(p("Dòng 1\nDòng 2", true).contains("<w:br/>"));
@@ -271,6 +271,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::expect_used)]
     fn zip_ooxml_central_directory_and_schema_order() {
         let mut body = p("Tiếng Việt", true);
         body.push_str(&table(&[

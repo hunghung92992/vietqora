@@ -6,6 +6,23 @@ export type ResolvedVideoUrl =
 
 const invalid: ResolvedVideoUrl = { kind: "invalid" };
 const VIDEO_ID = /^[A-Za-z0-9_-]{6,64}$/;
+
+export function isAllowedVideoPlaybackUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    const isLocalDevelopmentHost =
+      url.hostname === "localhost" || url.hostname === "127.0.0.1";
+    return (
+      !url.username &&
+      !url.password &&
+      (url.protocol === "https:" ||
+        (url.protocol === "http:" && isLocalDevelopmentHost))
+    );
+  } catch {
+    return false;
+  }
+}
+
 function isPrivateIpv4(hostname: string): boolean {
   const parts = hostname.split(".");
   if (parts.length !== 4 || parts.some((part) => !/^\d{1,3}$/.test(part))) return false;

@@ -537,7 +537,7 @@ function ViewerDashboard({
         data.qcLotsAlertCount > 0
           ? `${data.qcLotsAlertCount} lô cận / hết hạn sử dụng`
           : "Tất cả lô QC còn hạn sử dụng",
-      cta: "Tra cứu Lô QC & Mốc kiểm soát",
+      cta: "Tra cứu Lô QC",
       icon: Layers,
     },
     ...(data.hasMod011
@@ -625,7 +625,7 @@ function ViewerDashboard({
                   asChild
                   variant="outline"
                   size="sm"
-                  className="w-full justify-between text-xs"
+                  className="w-full max-w-full justify-between whitespace-normal text-left text-xs"
                 >
                   <Link to={card.to}>
                     <span>{card.cta}</span>
@@ -845,7 +845,7 @@ export function DashboardPage() {
             </CardTitle>
           </CardHeader>
           <CardContent className="text-xs text-muted-foreground">
-            Zero-PII · RLS 43 bảng · Audit Hash Chain
+            Zero-PII · RLS 71 bảng · Audit Hash Chain
           </CardContent>
         </Card>
 
