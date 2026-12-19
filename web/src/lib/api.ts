@@ -718,7 +718,7 @@ export async function downloadBinaryFile(
   const isValidBinary =
     normalizedCt.includes(
       "application/vnd.openxmlformats-officedocument.",
-    ) || normalizedCt.includes("application/octet-stream");
+    ) || normalizedCt.includes("application/octet-stream") || normalizedCt.includes("text/calendar");
   if (!isValidBinary) {
     throw new ApiError({
       status: 500,

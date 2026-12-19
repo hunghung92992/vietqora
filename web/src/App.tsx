@@ -54,6 +54,9 @@ const ModulePlaceholderPage = lazy(() =>
     default: m.ModulePlaceholderPage,
   })),
 );
+const CalendarPage = lazy(() =>
+  import("@/features/calendar/CalendarPage").then((m) => ({ default: m.CalendarPage })),
+);
 const EqaPage = lazy(() =>
   import("@/features/eqa/EqaPage").then((m) => ({
     default: m.EqaPage,
@@ -169,13 +172,9 @@ export function App() {
                 <Route
                   path="/calendar"
                   element={
-                    <ModulePlaceholderPage
-                      moduleCode="MOD-015"
-                      phase="Giai đoạn 4 · Bước 4.1"
-                      title="Lịch Công việc, Cảnh báo 6 Nguồn & Bàn giao Ca"
-                      description="Trung tâm cảnh báo 6 nguồn thời gian thực (SSE), leo thang 3 tầng, Quiet Hours, Sổ bàn giao ca và Kế hoạch Chất lượng 12 tháng."
-                      plannedEndpoint="/api/v1/alerts, /api/v1/events/stream, /api/v1/shift-handovers"
-                    />
+                    <ErrorBoundary>
+                      <CalendarPage />
+                    </ErrorBoundary>
                   }
                 />
                 <Route

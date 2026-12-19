@@ -161,7 +161,6 @@ export const NAV_GROUPS: NavGroupDef[] = [
         label: "Lịch và Cảnh Báo",
         moduleCode: "MOD-015",
         icon: CalendarClock,
-        phase: "GĐ 4",
       },
     ],
   },

@@ -2,7 +2,6 @@ import * as React from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
-  Bell,
   Building2,
   ChevronDown,
   ChevronRight,
@@ -24,6 +23,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/auth-context";
 import { AssistantLauncher } from "@/features/assistant/AssistantLauncher";
+import { AlertBellMenu } from "@/features/calendar/AlertBellMenu";
+import { useAlertStream } from "@/features/calendar/useAlertStream";
 import { apiClient, subscribeAuthEvents } from "@/lib/api";
 import { filterNavGroups, isSimplifiedRole } from "@/lib/navigation";
 import { ROLE_METADATA } from "@/lib/types";
@@ -65,34 +66,18 @@ export function AppShell() {
 
   const [mobileMenuOpen, setMobileMenuOpen] = React.useState(false);
   const [searchOpen, setSearchOpen] = React.useState(false);
-  const [alertsOpen, setAlertsOpen] = React.useState(false);
   const [exitingLab, setExitingLab] = React.useState(false);
   const [shellError, setShellError] = React.useState<string | null>(null);
   const [logoLoadFailed, setLogoLoadFailed] = React.useState(false);
   const retriedLogoUrlRef = React.useRef<string | null>(null);
-  const alertsContainerRef = React.useRef<HTMLDivElement | null>(null);
 
+  useAlertStream();
   const visibleGroups = React.useMemo(() => filterNavGroups(me), [me]);
 
   // Reset fallback logo mỗi khi URL presigned thay đổi (sau khi tải lên / xóa logo hoặc chuyển Lab)
   React.useEffect(() => {
     setLogoLoadFailed(false);
   }, [me?.tenant.logo_url, me?.tenant.id]);
-
-  // Đóng popover chuông cảnh báo khi click ra ngoài
-  React.useEffect(() => {
-    if (!alertsOpen) return;
-    const handleOutside = (event: PointerEvent) => {
-      if (
-        alertsContainerRef.current &&
-        !alertsContainerRef.current.contains(event.target as Node)
-      ) {
-        setAlertsOpen(false);
-      }
-    };
-    window.addEventListener("pointerdown", handleOutside);
-    return () => window.removeEventListener("pointerdown", handleOutside);
-  }, [alertsOpen]);
 
   // Trạng thái mở/đóng 6 nhóm Accordion (mặc định mở tất cả nhóm chính để thao tác nhanh)
   const [expandedGroups, setExpandedGroups] = React.useState<Record<string, boolean>>(
@@ -154,7 +139,6 @@ export function AppShell() {
   React.useEffect(() => {
     if (isLocked) {
       setSearchOpen(false);
-      setAlertsOpen(false);
       setMobileMenuOpen(false);
     }
   }, [isLocked]);
@@ -168,7 +152,6 @@ export function AppShell() {
         setSearchOpen((prev) => !prev);
       } else if (event.key === "Escape") {
         setMobileMenuOpen(false);
-        setAlertsOpen(false);
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -596,40 +579,7 @@ export function AppShell() {
                 </button>
               ) : null}
 
-              {/* Alert Bell */}
-              <div className="relative" ref={alertsContainerRef}>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8"
-                  onClick={() => setAlertsOpen((prev) => !prev)}
-                  aria-label="Trung tâm cảnh báo"
-                  aria-expanded={alertsOpen}
-                  title="Trung tâm cảnh báo"
-                >
-                  <Bell className="size-4" aria-hidden="true" />
-                </Button>
-                {alertsOpen ? (
-                  <div
-                    role="region"
-                    aria-label="Tóm tắt cảnh báo hệ thống"
-                    className="absolute right-0 top-9 z-30 w-72 max-w-[calc(100vw-1.5rem)] rounded-md border border-border bg-card p-3 text-xs"
-                  >
-                    <div className="flex items-center justify-between border-b border-border pb-2">
-                      <span className="font-semibold text-foreground">
-                        {simplified ? "Thông báo ca trực" : "Cảnh báo 6 nguồn (MOD-015)"}
-                      </span>
-                      <Badge variant="success">{simplified ? "Ổn định" : "0 đỏ"}</Badge>
-                    </div>
-                    <p className="mt-2 text-muted-foreground">
-                      {simplified
-                        ? "Hiện chưa có cảnh báo khẩn cấp mới trong ca làm việc."
-                        : "Chưa có cảnh báo khẩn cấp. Dòng sự kiện SSE thời gian thực sẽ được kết nối đầy đủ ở Giai đoạn 4."}
-                    </p>
-                  </div>
-                ) : null}
-              </div>
+              <AlertBellMenu isLocked={isLocked} />
 
               {/* Lock Screen Immediately (compact icon button with tooltip) */}
               <Button
