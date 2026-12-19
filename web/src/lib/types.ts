@@ -52,6 +52,7 @@ export interface ScopedPermissions {
   iso2429_chapters: number[];
   knowledge_mods: string[];
   documents_editor: boolean;
+  validation_guide_editor?: boolean;
 }
 
 export interface HealthResponse {

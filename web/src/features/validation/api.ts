@@ -20,6 +20,11 @@ import type {
   ValidationCatalogOptions,
   VerifyHashResponse,
 } from "./types";
+import type {
+  ResetValidationGuideResponse,
+  UpdateValidationGuidePayload,
+  ValidationProtocolGuideDto,
+} from "./guideTypes";
 
 function buildQuery(params: Record<string, string | number | undefined>): string {
   const sp = new URLSearchParams();
@@ -33,6 +38,30 @@ function buildQuery(params: Record<string, string | number | undefined>): string
 }
 
 export const validationApi = {
+  listGuides: (): Promise<ValidationProtocolGuideDto[]> =>
+    apiRequest<ValidationProtocolGuideDto[]>("/validation/guides"),
+
+  ensureGuide: (protocolCode: string): Promise<ValidationProtocolGuideDto> =>
+    apiRequest<ValidationProtocolGuideDto>(
+      `/validation/guides/${encodeURIComponent(protocolCode)}/ensure`,
+      { method: "POST" },
+    ),
+
+  upsertGuide: (
+    protocolCode: string,
+    payload: UpdateValidationGuidePayload,
+  ): Promise<ValidationProtocolGuideDto> =>
+    apiRequest<ValidationProtocolGuideDto>(
+      `/validation/guides/${encodeURIComponent(protocolCode)}`,
+      { method: "PUT", body: payload },
+    ),
+
+  resetGuide: (protocolCode: string): Promise<ResetValidationGuideResponse> =>
+    apiRequest<ResetValidationGuideResponse>(
+      `/validation/guides/${encodeURIComponent(protocolCode)}`,
+      { method: "DELETE" },
+    ),
+
   listProtocols: () =>
     apiRequest<ProtocolsCatalogResponse>("/validation/protocols"),
 

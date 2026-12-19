@@ -11,6 +11,7 @@ import { LifecycleDialogs } from "./components/LifecycleDialogs";
 import { StudyToolbar } from "./components/StudyToolbar";
 import { StudyEvidenceSection } from "./components/StudyEvidenceSection";
 import { StudyGuidanceBlocks } from "./components/StudyGuidanceBlocks";
+import { ValidationGuideEditorDrawer } from "./components/ValidationGuideEditorDrawer";
 import { StudySummaryCard } from "./components/StudySummaryCard";
 import { useValidationWorkspace } from "./useValidationWorkspace";
 import { formatValidationError } from "./utils";
@@ -21,6 +22,7 @@ const ValidationChartPanel = React.lazy(() =>
 );
 export function ValidationPage() {
   const ws = useValidationWorkspace();
+  const [guideEditorProtocol, setGuideEditorProtocol] = React.useState<string | null>(null);
   if (!ws.labReady) {
     return (
       <Card>
@@ -51,11 +53,11 @@ export function ValidationPage() {
           <AlertDescription className="text-xs">{ws.notice}</AlertDescription>
         </Alert>
       ) : null}
-      {ws.protocolsQuery.isError || ws.dossiersQuery.isError || ws.dossierQuery.isError ? (
+      {ws.protocolsQuery.isError || ws.guidesQuery.isError || ws.dossiersQuery.isError || ws.dossierQuery.isError ? (
         <Alert variant="destructive" role="alert">
           <AlertDescription className="text-xs">
             {formatValidationError(
-              ws.protocolsQuery.error ?? ws.dossiersQuery.error ?? ws.dossierQuery.error,
+              ws.protocolsQuery.error ?? ws.guidesQuery.error ?? ws.dossiersQuery.error ?? ws.dossierQuery.error,
             )}
           </AlertDescription>
         </Alert>
@@ -104,6 +106,11 @@ export function ValidationPage() {
         dossier={ws.dossier}
         currentIsSampleData={ws.draftIsSample}
         canEdit={ws.canEditStudy}
+        guideOverride={ws.guidesByProtocol.get(ws.activeProtocol.toUpperCase())}
+        canEditGuides={ws.permissions.canEditGuides}
+        onEditGuide={() => {
+          setGuideEditorProtocol(ws.activeProtocol);
+        }}
         muPullBusy={ws.muPullMut.isPending}
         muPullData={ws.muPullData}
         onPullMu={() => ws.muPullMut.mutate({})}
@@ -115,6 +122,16 @@ export function ValidationPage() {
           );
         }}
       />
+      {guideEditorProtocol ? (
+        <ValidationGuideEditorDrawer
+          key={guideEditorProtocol}
+          open
+          protocolCode={guideEditorProtocol}
+          guide={ws.guidesByProtocol.get(guideEditorProtocol.toUpperCase())}
+          onClose={() => setGuideEditorProtocol(null)}
+          onSaved={() => void ws.guidesQuery.refetch()}
+        />
+      ) : null}
       <StudyToolbar
         protocol={ws.activeProto}
         canEdit={ws.canEditStudy}

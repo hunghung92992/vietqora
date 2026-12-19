@@ -28,6 +28,10 @@ export function getValidationPermissions(me: MeResponse | null): ValidationPermi
   const canApproveOrLock = canWrite && (isAdmin || flags.includes("APPROVE_VALIDATION_DOSSIER"));
   const canReopen =
     canWrite && APPROVAL_ROLES.has(role) && (isAdmin || flags.includes("REOPEN_LOCKED_PERIOD"));
+  const canEditGuides =
+    canWrite &&
+    (APPROVAL_ROLES.has(role) ||
+      Boolean(me?.scoped_permissions?.validation_guide_editor));
 
   return {
     role,
@@ -36,6 +40,7 @@ export function getValidationPermissions(me: MeResponse | null): ValidationPermi
     canWrite,
     canApproveOrLock,
     canReopen,
+    canEditGuides,
     flags,
   };
 }

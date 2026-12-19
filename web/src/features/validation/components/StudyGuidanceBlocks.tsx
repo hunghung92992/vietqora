@@ -14,7 +14,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { getProtocolGuide } from "../protocolGuides";
 import type { DossierDetailDto, MuPullResponse } from "../types";
+import type { ValidationProtocolGuideDto } from "../guideTypes";
 import { lotQcStatusMeta, verdictBadgeMeta } from "../utils";
+import { ValidationGuideVideoPlayer } from "./ValidationGuideVideoPlayer";
 
 export interface StudyGuidanceBlocksProps {
   protocolCode: string;
@@ -26,6 +28,9 @@ export interface StudyGuidanceBlocksProps {
   onPullMu: () => void;
   onSelectProtocol: (code: string) => void;
   onSwitchToRealData: () => void;
+  guideOverride?: ValidationProtocolGuideDto;
+  canEditGuides: boolean;
+  onEditGuide: () => void;
 }
 
 export function StudyGuidanceBlocks({
@@ -38,9 +43,22 @@ export function StudyGuidanceBlocks({
   onPullMu,
   onSelectProtocol,
   onSwitchToRealData,
+  guideOverride,
+  canEditGuides,
+  onEditGuide,
 }: StudyGuidanceBlocksProps) {
   const [videoOpen, setVideoOpen] = React.useState(false);
-  const guide = getProtocolGuide(protocolCode);
+  React.useEffect(() => setVideoOpen(false), [protocolCode]);
+  const defaults = getProtocolGuide(protocolCode);
+  const guide = {
+    ...defaults,
+    sectionRef: guideOverride?.section_ref ?? defaults.sectionRef,
+    samplePrepTitle: guideOverride?.sample_prep_title ?? defaults.samplePrepTitle,
+    principles: guideOverride?.principles ?? defaults.principles,
+    recordsToKeep: guideOverride?.records_to_keep ?? defaults.recordsToKeep,
+    videoTitle: guideOverride?.video_title ?? defaults.videoTitle,
+    videoDurationHint: guideOverride?.video_duration_hint ?? defaults.videoDurationHint,
+  };
 
   const showSampleWarning =
     currentIsSampleData || Boolean(dossier?.has_sample_data);
@@ -59,12 +77,20 @@ export function StudyGuidanceBlocks({
         <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-4 py-2.5 text-sm font-medium text-foreground hover:bg-muted/40">
           <span className="flex items-center gap-2">
             <BookOpen className="size-4 shrink-0 text-primary" aria-hidden="true" />
-            <span>
-              Hướng dẫn Chuẩn bị Mẫu Chuyên sâu ({guide.sectionRef})
-            </span>
+              <span className="min-w-0 break-words">
+                Hướng dẫn Chuẩn bị Mẫu Chuyên sâu ({guide.sectionRef})
+              </span>
           </span>
           <span className="text-xs text-muted-foreground">Mở / Thu gọn</span>
         </summary>
+        {canEditGuides ? (
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border px-4 py-2">
+            {guideOverride ? <Badge variant="secondary">Đã tùy chỉnh bởi Lab</Badge> : null}
+            <Button type="button" size="sm" variant="outline" onClick={onEditGuide}>Biên tập hướng dẫn &amp; video</Button>
+          </div>
+        ) : guideOverride ? (
+          <div className="border-t border-border px-4 pt-2"><Badge variant="secondary">Đã tùy chỉnh bởi Lab</Badge></div>
+        ) : null}
         <div className="grid gap-4 border-t border-border px-4 py-3 text-xs md:grid-cols-2">
           <div className="space-y-1.5">
             <p className="font-semibold text-foreground">
@@ -90,33 +116,39 @@ export function StudyGuidanceBlocks({
       {/* Khối 4 — Thanh Video hướng dẫn */}
       <div className="rounded-lg border border-border bg-card">
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2">
-          <div className="flex items-center gap-2 text-xs font-medium text-foreground">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs font-medium text-foreground">
             <PlayCircle className="size-4 shrink-0 text-primary" aria-hidden="true" />
-            <span>Video hướng dẫn: {guide.videoTitle}</span>
+            <span className="min-w-0 break-words">Video hướng dẫn: {guide.videoTitle}</span>
             <Badge variant="secondary" className="tabular-nums">
               {guide.videoDurationHint}
             </Badge>
+            {guideOverride ? <Badge variant="secondary">Đã tùy chỉnh bởi Lab</Badge> : null}
           </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            aria-expanded={videoOpen}
-            onClick={() => setVideoOpen((prev) => !prev)}
-          >
-            {videoOpen ? "Ẩn khung video" : "Mở xem hướng dẫn"}
-          </Button>
+          <div className="flex flex-wrap items-center gap-1">
+            {canEditGuides ? (
+              <Button type="button" variant="outline" size="sm" onClick={onEditGuide}>
+                Biên tập hướng dẫn &amp; video
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-expanded={videoOpen}
+              onClick={() => setVideoOpen((previous) => !previous)}
+            >
+              {videoOpen ? "Ẩn khung video" : "Mở xem hướng dẫn"}
+            </Button>
+          </div>
         </div>
         {videoOpen ? (
           <div className="border-t border-border bg-background/60 px-4 py-3 text-xs text-muted-foreground">
-            <p className="font-medium text-foreground">
-              Phòng xét nghiệm chưa gắn đường dẫn video đào tạo nội bộ cho chuẩn{" "}
-              {guide.shortLabel}.
-            </p>
-            <p className="mt-1">
-              Quản trị viên phòng xét nghiệm có thể cấu hình liên kết video SOP nội bộ;
-              trong lúc đó nhân viên đối chiếu trực tiếp phần Hướng dẫn chuẩn bị mẫu phía trên.
-            </p>
+            <ValidationGuideVideoPlayer
+              key={protocolCode + ":" + (guideOverride?.video_file_id ?? guideOverride?.video_url ?? "default")}
+              guide={guideOverride ?? null}
+              videoTitle={guide.videoTitle}
+              onConfigure={canEditGuides ? onEditGuide : undefined}
+            />
           </div>
         ) : null}
       </div>

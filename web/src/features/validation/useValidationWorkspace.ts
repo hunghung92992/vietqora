@@ -47,6 +47,16 @@ export function useValidationWorkspace() {
     enabled: labReady,
   });
 
+  const guidesQuery = useQuery({
+    queryKey: ["validation", "guides"],
+    queryFn: () => validationApi.listGuides(),
+    enabled: labReady,
+  });
+  const guidesByProtocol = React.useMemo(
+    () => new Map((guidesQuery.data ?? []).map((guide) => [guide.protocol_code, guide])),
+    [guidesQuery.data],
+  );
+
   const dossiersQuery = useQuery({
     queryKey: ["validation", "dossiers", statusFilter, targetFilter],
     queryFn: () =>
@@ -203,7 +213,7 @@ export function useValidationWorkspace() {
     draftInput, setDraftInput, draftIsSample, setDraftIsSample,
     previewResult, setPreviewResult, muPullData, verifyResult, setVerifyResult,
     notice, setNotice, actionError,
-    protocolsQuery, dossiersQuery, dossierQuery, catalogsQuery,
+    protocolsQuery, guidesQuery, guidesByProtocol, dossiersQuery, dossierQuery, catalogsQuery,
     dossiers, dossier, protocols, activeProto, currentStudy,
     canEditStudy, plugin, activeEnvelope, activeVerdict,
     ...mutations,

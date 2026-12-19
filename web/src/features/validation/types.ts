@@ -1,4 +1,10 @@
 import type { PermissionFlag, RoleCode } from "@/lib/types";
+export type {
+  ResetValidationGuideResponse,
+  UpdateValidationGuidePayload,
+  ValidationGuideVideoSource,
+  ValidationProtocolGuideDto,
+} from "./guideTypes";
 
 export type ProtocolGroupCode = "CORE_A" | "EXTENDED_B" | "REAGENT_C";
 
@@ -23,8 +29,10 @@ export interface ValidationPermissions {
   canWrite: boolean;
   canApproveOrLock: boolean;
   canReopen: boolean;
+  canEditGuides: boolean;
   flags: PermissionFlag[];
 }
+
 
 export interface ProtocolCatalogItem {
   code: string;

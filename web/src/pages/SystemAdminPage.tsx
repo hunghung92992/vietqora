@@ -66,6 +66,7 @@ const EMPTY_SCOPED: ScopedPermissions = {
   iso2429_chapters: [],
   knowledge_mods: [],
   documents_editor: false,
+  validation_guide_editor: false,
 };
 
 export function SystemAdminPage() {
@@ -431,6 +432,9 @@ export function SystemAdminPage() {
             iso2429_chapters: [...u.scoped_permissions.iso2429_chapters],
             knowledge_mods: [...u.scoped_permissions.knowledge_mods],
             documents_editor: Boolean(u.scoped_permissions.documents_editor),
+            validation_guide_editor: Boolean(
+              u.scoped_permissions.validation_guide_editor,
+            ),
           },
     );
     setUserFormError(null);
@@ -1598,6 +1602,23 @@ export function SystemAdminPage() {
                   Quản lý & Soạn thảo SOP / Biểu mẫu (/documents)
                 </strong>{" "}
                 — Cấp 1 (tải lên, chỉnh sửa, đồng bộ 2429-BYT)
+              </span>
+            </label>
+
+            <label className="flex items-center gap-2.5 rounded-md border border-border bg-background p-2.5 text-xs">
+              <input
+                type="checkbox"
+                checked={Boolean(uScoped.validation_guide_editor)}
+                onChange={(event) =>
+                  setUScoped((prev) => ({
+                    ...prev,
+                    validation_guide_editor: event.target.checked,
+                  }))
+                }
+                className="h-4 w-4 rounded border-input accent-primary"
+              />
+              <span className="font-semibold text-foreground">
+                Biên tập Hướng dẫn &amp; Video XNGTSD (MOD-002)
               </span>
             </label>
 
