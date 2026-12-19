@@ -1,0 +1,125 @@
+{
+  "chapter_no": 2,
+  "sheet_name": "Chương 2",
+  "title": "CHƯƠNG II: QUẢN LÝ TÀI LIỆU VÀ HỒ SƠ",
+  "criteria": [
+    {
+      "code": "2.1",
+      "title": "2.1. PXN có quy trình kiểm soát tài liệu bên ngoài và nội bộ gồm cả hướng dẫn biên soạn quy trình thực hành chuẩn, hướng dẫn rút gọn, các biểu mẫu",
+      "max_score": 2,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "2.2",
+      "title": "2.2. Tất cả các tài liệu được PXN xây dựng bao gồm các yếu tố nhận dạng sau:",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": [
+        {
+          "code": "2.2.a",
+          "title": "a) Tên tài liệu"
+        },
+        {
+          "code": "2.2.b",
+          "title": "b) Mã tài liệu trên mỗi trang"
+        },
+        {
+          "code": "2.2.c",
+          "title": "c) Ngày ban hành của phiên bản hiện tại và số phiên bản"
+        },
+        {
+          "code": "2.2.d",
+          "title": "d) Số thứ tự của trang trên tổng số trang"
+        },
+        {
+          "code": "2.2.e",
+          "title": "e) Chữ ký xác nhận của người xem xét và phê duyệt, ban hành"
+        }
+      ]
+    },
+    {
+      "code": "2.3",
+      "title": "2.3. Tất cả các tài liệu được bảo quản hợp lý dễ dàng truy cập",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "2.4",
+      "title": "2.4. PXN thực hiện kiểm soát tài liệu chặt chẽ bao gồm: (***)",
+      "max_score": 2,
+      "star_level": "STAR_3",
+      "allow_kad": false,
+      "sub_items": [
+        {
+          "code": "2.4.a",
+          "title": "a) Có phiếu yêu cầu xây dựng, sửa đổi, xem xét và phê duyệt tài liệu"
+        },
+        {
+          "code": "2.4.b",
+          "title": "b) Hồ sơ phân phối tài liệu"
+        },
+        {
+          "code": "2.4.c",
+          "title": "c) Danh mục tài liệu nội bộ và bên ngoài có kiểm soát"
+        },
+        {
+          "code": "2.4.d",
+          "title": "d) Những thay đổi trong tài liệu được nhận biết"
+        },
+        {
+          "code": "2.4.e",
+          "title": "e) Tài liệu được xem xét, rà soát định kỳ để đảm bảo phù hợp nhất với thực tế sử dụng"
+        },
+        {
+          "code": "2.4.f",
+          "title": "f) Tài liệu còn nguyên vẹn, dễ đọc"
+        },
+        {
+          "code": "2.4.g",
+          "title": "g) Tài liệu hết hiệu lực áp dụng có được ghi ngày và đánh dấu hết hiệu lực"
+        },
+        {
+          "code": "2.4.h",
+          "title": "h) PXN lưu ít nhất một bản tài liệu hết hiệu lực gần đây nhất trong một khoảng thời gian tối thiểu là 12 tháng"
+        }
+      ]
+    },
+    {
+      "code": "2.5",
+      "title": "2.5. Các quy trình rút gọn/hướng dẫn có được kiểm soát",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "2.6",
+      "title": "2.6. PXN có quy trình và thực hiện nhận biết, thu thập, đánh số, truy cập, lưu trữ, bảo quản, chỉnh sửa và hủy hồ sơ an toàn",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "2.7",
+      "title": "2.7. PXN có quy định thời gian lưu đối với từng loại hồ sơ và phù hợp với các quy định quốc gia hoặc các quy định có liên quan",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "2.8",
+      "title": "2.8. PXN có nơi lưu hồ sơ phù hợp (hồ sơ bản giấy hoặc bản mềm/bản điện tử), bảo đảm hồ sơ không bị hư hại, thất lạc hoặc truy cập trái phép",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    }
+  ]
+}

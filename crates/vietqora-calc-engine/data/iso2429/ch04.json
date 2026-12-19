@@ -1,0 +1,144 @@
+{
+  "chapter_no": 4,
+  "sheet_name": "Chương 4",
+  "title": "CHƯƠNG IV: CUNG CẤP DỊCH VỤ VÀ QUẢN LÝ KHÁCH HÀNG",
+  "criteria": [
+    {
+      "code": "4.1",
+      "title": "4.1. PXN có quy trình khảo sát sự hài lòng khách hàng",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "4.2",
+      "title": "4.2. PXN có quy trình quản lý khiếu nại hoặc phản hồi của khách hàng, các bên liên quan và nhân viên (***)",
+      "max_score": 1,
+      "star_level": "STAR_3",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "4.3",
+      "title": "4.3. PXN có công cụ đánh giá định kỳ mức độ hài lòng khách hàng",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "4.4",
+      "title": "4.4. PXN có hồ sơ khảo sát ý kiến khách hàng",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "4.5",
+      "title": "4.5. PXN có đánh giá thỏa thuận sử dụng dịch vụ với PXN chuyển gửi như xem xét khả năng cung ứng dịch vụ có đáp ứng các yêu cầu chất lượng.",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": true,
+      "sub_items": []
+    },
+    {
+      "code": "4.6",
+      "title": "4.6. PXN có hồ sơ xem xét và giải quyết các khiếu nại/ phản hồi khách hàng",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "4.7",
+      "title": "4.7. PXN có lưu hồ sơ khiếu nại và HĐKP",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "4.8",
+      "title": "4.8. Sổ tay dịch vụ khách hàng/ Sổ tay lấy mẫu được ban hành và phân phối cho các khoa có liên quan (*)",
+      "max_score": 2,
+      "star_level": "STAR_1",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "4.9",
+      "title": "4.9. Bản sao sổ tay dịch vụ khách hàng/ Sổ tay lấy mẫu sẵn để nhân viên PXN tiếp cận được dễ dàng",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "4.10",
+      "title": "4.10. PXN có sẵn các thông tin cần thiết cho khách hàng, bao gồm:",
+      "max_score": 3,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": [
+        {
+          "code": "4.10.a",
+          "title": "a) Vị trí của PXN;"
+        },
+        {
+          "code": "4.10.b",
+          "title": "b) Các loại dịch vụ PXN cung cấp bao gồm các xét nghiệm chuyển gửi;"
+        },
+        {
+          "code": "4.10.c",
+          "title": "c) Lịch làm việc của PXN;"
+        },
+        {
+          "code": "4.10.d",
+          "title": "d) Các xét nghiệm do PXN cung cấp bao gồm: thông tin liên quan đến mẫu yêu cầu, thể tích mẫu ban đầu, các lưu ý đặc biệt, thời gian trả kết quả, khoảng tham chiếu sinh học, và các giá trị quyết định lâm sàng (có thể cung cấp trong các danh mục chung hoặc theo nhóm xét nghiệm);"
+        },
+        {
+          "code": "4.10.e",
+          "title": "e) Hướng dẫn cách điền phiếu yêu cầu xét nghiệm;"
+        },
+        {
+          "code": "4.10.f",
+          "title": "f) Hướng dẫn chuẩn bị người bệnh;"
+        },
+        {
+          "code": "4.10.g",
+          "title": "g) Hướng dẫn thu thập mẫu xét nghiệm;"
+        },
+        {
+          "code": "4.10.h",
+          "title": "h) Hướng dẫn vận chuyển mẫu bao gồm các yêu cầu xử lý mẫu;"
+        },
+        {
+          "code": "4.10.i",
+          "title": "i) Các yêu cầu liên quan đến bảo mật thông tin người bệnh (ví dụ: đồng ý tiết lộ thông tin lâm sàng và tiền sử gia đình cho các chuyên gia chăm sóc sức khỏe có liên quan, khi cần chuyển gửi mẫu, vv);"
+        },
+        {
+          "code": "4.10.j",
+          "title": "j) Tiêu chuẩn chấp nhận và từ chối nhận mẫu;"
+        },
+        {
+          "code": "4.10.k",
+          "title": "k) Danh sách các yếu tố có thể ảnh hưởng đến việc thực hiện hoặc diễn giải kết quả xét nghiệm;"
+        },
+        {
+          "code": "4.10.l",
+          "title": "l) Có sẵn tư vấn lâm sàng về chỉ định các xét nghiệm và diễn giải các kết quả xét nghiệm;"
+        },
+        {
+          "code": "4.10.m",
+          "title": "m) Chính sách bảo mật thông tin khách hàng;"
+        },
+        {
+          "code": "4.10.n",
+          "title": "n) Có hướng dẫn khiếu nại/ phản hồi."
+        }
+      ]
+    }
+  ]
+}

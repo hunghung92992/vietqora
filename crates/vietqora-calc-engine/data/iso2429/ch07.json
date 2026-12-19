@@ -1,0 +1,197 @@
+{
+  "chapter_no": 7,
+  "sheet_name": "Chương 7",
+  "title": "CHƯƠNG VII: QUẢN LÝ MUA SẮM, TRANG THIẾT BỊ, VẬT TƯ, HÓA CHẤT VÀ SINH PHẨM",
+  "criteria": [
+    {
+      "code": "7.1",
+      "title": "7.1. PXN có áp dụng quy trình lựa chọn mua sắm TTB, vật tư, hóa chất và sinh phẩm",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "7.2",
+      "title": "7.2. PXN có kế hoạch nhu cầu TTB, vật tư, hóa chất và sinh phẩm hằng năm",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "7.3",
+      "title": "7.3. PXN có tham gia vào quá trình xây dựng nhu cầu, lựa chọn nhà thầu, nghiệm thu TTB, vật tư, hóa chất và sinh phẩm (*)",
+      "max_score": 2,
+      "star_level": "STAR_1",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "7.4",
+      "title": "7.4. PXN có cập nhật danh sách các nhà cung ứng TTB, vật tư, hóa chất và sinh phẩm đã được duyệt",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "7.5",
+      "title": "7.5. PXN có đánh giá chất lượng của nhà cung ứng",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "7.6",
+      "title": "7.6. PXN có quy trình tiếp nhận, bảo quản, kiểm tra và lưu kho sinh phẩm và vật tư",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "7.7",
+      "title": "7.7. Khu vực lưu trữ, bảo quản hóa chất, sinh phẩm và vật tư tiêu hao có đủ không gian và đảm bảo các yêu cầu sau:",
+      "max_score": 3,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": [
+        {
+          "code": "7.7.a",
+          "title": "a) Sắp xếp ngăn nắp;"
+        },
+        {
+          "code": "7.7.b",
+          "title": "b) Không có bụi bẩn, chuột và côn trùng;"
+        },
+        {
+          "code": "7.7.c",
+          "title": "c) Phân chia vị trí và ghi nhãn cho từng loại vật tư đã được kiểm kê;"
+        },
+        {
+          "code": "7.7.d",
+          "title": "d) Khu vực bảo quản tránh được ánh nắng trực tiếp và bảo đảm thông gió;"
+        },
+        {
+          "code": "7.7.e",
+          "title": "e) Nhiệt độ và độ ẩm tại khu vực bảo quản được theo dõi hằng ngày;"
+        },
+        {
+          "code": "7.7.f",
+          "title": "f) Việc ra vào kho/nơi lưu trữ được kiểm soát."
+        }
+      ]
+    },
+    {
+      "code": "7.8",
+      "title": "7.8. Nếu PXN không thực hiện lưu trữ hóa chất, sinh phẩm và vật tư tại PXN, thì PXN có thực hiện kiểm tra không gian và điều kiện nơi bảo quản",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": true,
+      "sub_items": []
+    },
+    {
+      "code": "7.9",
+      "title": "7.9. Đối với mỗi loại kít xét nghiệm hoặc lô hóa chất sinh, phẩm mới nhận, PXN đánh giá chất lượng trước khi sử dụng",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "7.10",
+      "title": "7.10. Các hóa chất, sinh phẩm, vật tư hết hạn hoặc không đạt chất lượng được dán nhãn cảnh báo và lưu trữ riêng",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": true,
+      "sub_items": []
+    },
+    {
+      "code": "7.11",
+      "title": "7.11. Hóa chất, sinh phẩm độc hại được lưu trữ đúng quy định",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": true,
+      "sub_items": []
+    },
+    {
+      "code": "7.12",
+      "title": "7.12. PXN có các hướng dẫn sử dụng hóa chất, sinh phẩm và vật tư tiêu hao, bao gồm các hướng dẫn của nhà sản xuất, các nguyên tắc và xử lý an toàn",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "7.13",
+      "title": "7.13. PXN thực hiện Quy tắc FEFO (\"First Expire/First Out\", nghĩa là vật tư hóa chất và sinh phẩm hết hạn sử dụng trước phải được dùng trước)",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "7.14",
+      "title": "7.14. PXN có lưu các hồ sơ liên quan đến vật tư, hóa chất và sinh phẩm:",
+      "max_score": 2,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": [
+        {
+          "code": "7.14.a",
+          "title": "a) Nhận dạng hóa chất, sinh phẩm hoặc VTTH;"
+        },
+        {
+          "code": "7.14.b",
+          "title": "b) Tên của nhà sản xuất và mã số lô /đợt sản xuất;"
+        },
+        {
+          "code": "7.14.c",
+          "title": "c) Thông tin liên lạc của nhà phân phối/cung cấp hoặc nhà sản xuất;"
+        },
+        {
+          "code": "7.14.d",
+          "title": "d) Ngày nhận, ngày hết hạn, ngày đưa vào sử dụng, ngày ngừng sử dụng (nếu có);"
+        },
+        {
+          "code": "7.14.e",
+          "title": "e) Tình trạng khi nhận (ví dụ: có thể chấp nhận hoặc bị hư hại);"
+        },
+        {
+          "code": "7.14.f",
+          "title": "f) Chất lượng sinh phẩm, hóa chất và VTTH trước khi sử dụng;"
+        },
+        {
+          "code": "7.14.g",
+          "title": "g) Giám sát số lượng hóa chất, sinh phẩm và VTTH (Sổ ghi chép việc sử dụng sinh phẩm/thẻ kho)."
+        }
+      ]
+    },
+    {
+      "code": "7.15",
+      "title": "7.15. Với những hóa chất, sinh phẩm/ môi trường do PXN tự chuẩn bị, ngoài các thông tin trên, PXN lưu giữ thông tin người chuẩn bị và hạn sử dụng nồng độ (nếu có).",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": true,
+      "sub_items": []
+    },
+    {
+      "code": "7.16",
+      "title": "7.16. Xử lý đúng quy định các hóa chất, sinh phẩm, vật tư hết hạn hoặc không đạt tiêu chuẩn",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": true,
+      "sub_items": []
+    },
+    {
+      "code": "7.17",
+      "title": "7.17. Trong năm vừa qua hoặc từ lần đánh giá gần nhất, PXN không bị gián đoạn dịch vụ XN do nguyên nhân liên quan đến hóa chất, sinh phẩm vật tư (***)",
+      "max_score": 3,
+      "star_level": "STAR_3",
+      "allow_kad": false,
+      "sub_items": []
+    }
+  ]
+}

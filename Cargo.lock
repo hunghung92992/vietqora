@@ -2678,8 +2678,10 @@ dependencies = [
 name = "vietqora-calc-engine"
 version = "0.1.0"
 dependencies = [
+ "hex",
  "serde",
  "serde_json",
+ "sha2",
  "thiserror",
  "vietqora-domain",
 ]
@@ -2734,6 +2736,19 @@ name = "vietqora-lis-sim"
 version = "0.1.0"
 dependencies = [
  "clap",
+]
+
+[[package]]
+name = "vietqora-reports"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "vietqora-calc-engine",
 ]
 
 [[package]]

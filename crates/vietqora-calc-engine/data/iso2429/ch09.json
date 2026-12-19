@@ -1,0 +1,72 @@
+{
+  "chapter_no": 9,
+  "sheet_name": "Chương 9",
+  "title": "CHƯƠNG IX: QUẢN LÝ THÔNG TIN",
+  "criteria": [
+    {
+      "code": "9.1",
+      "title": "9.1. PXN có quy định, thực hiện bảo mật thông tin, kết quả xét nghiệm của khách hàng (***)",
+      "max_score": 2,
+      "star_level": "STAR_3",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "9.2",
+      "title": "9.2. PXN xác định thẩm quyền và trách nhiệm của nhân viên, cụ thể những người:",
+      "max_score": 3,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": [
+        {
+          "code": "9.2.a",
+          "title": "a) Truy cập dữ liệu và thông tin khách hàng;"
+        },
+        {
+          "code": "9.2.b",
+          "title": "b) Nhập dữ liệu và kết quả xét nghiệm;"
+        },
+        {
+          "code": "9.2.c",
+          "title": "c) Thay đổi dữ liệu hoặc kết quả xét nghiệm;"
+        },
+        {
+          "code": "9.2.d",
+          "title": "d) Thẩm quyền ban hành kết quả và báo cáo xét nghiệm."
+        }
+      ]
+    },
+    {
+      "code": "9.3",
+      "title": "9.3. Hệ thống thông tin điện tử được bảo vệ để ngăn ngừa việc truy cập trái phép",
+      "max_score": 2,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "9.4",
+      "title": "9.4. Hệ thống được duy trì đảm bảo tính toàn vẹn của dữ liệu và thông tin",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "9.5",
+      "title": "9.5. Lưu hồ sơ ghi nhận những lần hệ thống trục trặc, các hành động tức thì và khắc phục phù hợp",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "9.6",
+      "title": "9.6. PXN có kế hoạch dự phòng trong trường hợp hệ thống quản lý thông tin điện tử bị hỏng hoặc khi bảo trì",
+      "max_score": 2,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    }
+  ]
+}

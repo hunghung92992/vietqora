@@ -1,0 +1,20 @@
+[package]
+name = "vietqora-reports"
+description = "VIETQORA — báo cáo DOCX/XLSX/ZIP thuần Rust và manifest SHA-256"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+vietqora-calc-engine = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+chrono = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+
+[lints]
+workspace = true

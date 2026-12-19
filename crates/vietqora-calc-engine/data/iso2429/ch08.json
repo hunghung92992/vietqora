@@ -1,0 +1,462 @@
+{
+  "chapter_no": 8,
+  "sheet_name": "Chương 8",
+  "title": "CHƯƠNG VIII: QUẢN LÝ QUÁ TRÌNH XÉT NGHIỆM",
+  "criteria": [
+    {
+      "code": "8.1",
+      "title": "8.1. Các mẫu XN được gửi cùng phiếu yêu cầu XN",
+      "max_score": 2,
+      "star_level": "NONE",
+      "allow_kad": true,
+      "sub_items": []
+    },
+    {
+      "code": "8.2",
+      "title": "8.2. Phiếu yêu cầu xét nghiệm có đầy đủ các thông tin sau không",
+      "max_score": 3,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": [
+        {
+          "code": "8.2.a",
+          "title": "a) Thông tin xác định người bệnh, bao gồm: Họ tên, giới tính, ngày tháng năm sinh, địa chỉ/thông tin liên lạc của người bệnh, và mã số xác nhận duy nhất;"
+        },
+        {
+          "code": "8.2.b",
+          "title": "b) Loại mẫu ban đầu;"
+        },
+        {
+          "code": "8.2.c",
+          "title": "c) Các xét nghiệm yêu cầu;"
+        },
+        {
+          "code": "8.2.d",
+          "title": "d) Chẩn đoán lâm sàng của người bệnh;"
+        },
+        {
+          "code": "8.2.e",
+          "title": "e) Ngày và giờ lấy mẫu bệnh phẩm; tên nhân viên lấy mẫu;"
+        },
+        {
+          "code": "8.2.f",
+          "title": "f) Ngày và giờ PXN nhận mẫu, họ và tên nhân viên nhận mẫu;"
+        },
+        {
+          "code": "8.2.g",
+          "title": "g) Tên và chữ ký của bác sĩ chỉ định xét nghiệm."
+        }
+      ]
+    },
+    {
+      "code": "8.3",
+      "title": "8.3. PXN có quy trình nhận mẫu, bao gồm nội dung sau: (***)",
+      "max_score": 2,
+      "star_level": "STAR_3",
+      "allow_kad": false,
+      "sub_items": [
+        {
+          "code": "8.3.a",
+          "title": "a) Xác định thông tin của người bệnh trên mẫu bệnh phẩm;"
+        },
+        {
+          "code": "8.3.b",
+          "title": "b) Mẫu XN được đánh giá chất lượng theo tiêu chí chấp nhận hay loại bỏ mẫu;"
+        },
+        {
+          "code": "8.3.c",
+          "title": "c) Có hồ sơ tiếp nhận mẫu, ghi rõ thời gian và người nhận;"
+        },
+        {
+          "code": "8.3.d",
+          "title": "d) Khi mẫu XN ban đầu được chia nhỏ, PXN có phương pháp để xác định nhận diện mẫu của người bệnh từ mẫu XN ban đầu;"
+        },
+        {
+          "code": "8.3.e",
+          "title": "e) Nếu PXN không trực 24/24h, PXN có cách thức nhận và xử lý mẫu XN ngoài giờ làm việc"
+        },
+        {
+          "code": "8.3.f",
+          "title": "f) Mẫu XN được chuyển đến đúng bộ phận xét nghiệm trong khoảng thời gian đã quy định;"
+        },
+        {
+          "code": "8.3.g",
+          "title": "g) Mẫu bệnh phẩm được thu thập, vận chuyển và bảo quản theo quy định."
+        }
+      ]
+    },
+    {
+      "code": "8.4",
+      "title": "8.4. PXN xây dựng và thực hiện các quy trình xét nghiệm cho các XN đang thực hiện tại PXN, các quy trình XN bao gồm những nội dung sau: (***)",
+      "max_score": 3,
+      "star_level": "STAR_3",
+      "allow_kad": false,
+      "sub_items": [
+        {
+          "code": "8.4.a",
+          "title": "a) Mục đích;"
+        },
+        {
+          "code": "8.4.b",
+          "title": "b) Phạm vi áp dụng;"
+        },
+        {
+          "code": "8.4.c",
+          "title": "c) Trách nhiệm thực hiện;"
+        },
+        {
+          "code": "8.4.d",
+          "title": "d) Định nghĩa, thuật ngữ và chữ viết tắt;"
+        },
+        {
+          "code": "8.4.e",
+          "title": "e) Nguyên lý/nguyên tắc: Nêu nguyên tắc phương pháp xét nghiệm và các thông số kỹ thuật"
+        },
+        {
+          "code": "8.4.f",
+          "title": "f) Trang thiết bị, nguyên vật liệu và vật tư (bao gồm cả loại mẫu bệnh phẩm, loại hóa chất sử dụng)"
+        },
+        {
+          "code": "8.4.g",
+          "title": "g) Kiểm tra chất lượng"
+        },
+        {
+          "code": "8.4.h",
+          "title": "h) An toàn"
+        },
+        {
+          "code": "8.4.i",
+          "title": "i) Nội dung thực hiện (bao gồm cả phần chuẩn bị bệnh nhân, hóa chất...và các bước thực hiện)"
+        },
+        {
+          "code": "8.4.j",
+          "title": "j) Diễn giải và báo cáo kết quả (bao gồm cách tính toán kết quả XN định lượng, nếu liên quan; khoảng tham chiếu hoặc các giá trị quyết định lâm sàng; khoảng báo cáo của các kết quả xét nghiệm; Hướng dẫn xác định kết quả định lượng khi một kết quả nằm ngoài khoảng đo; Giá trị tới ngưỡng/báo động; Nguồn biến thiên tiềm tàng; Giải thích kết quả của PXN;"
+        },
+        {
+          "code": "8.4.k",
+          "title": "k) Lưu ý cảnh báo (bao gồm các yếu tố gây nhiễu (ví dụ: lipid máu, tán huyết, bilirubinemia, sử dụng thuốc) và các phản ứng chéo)"
+        },
+        {
+          "code": "8.4.l",
+          "title": "l) Lưu trữ hồ sơ"
+        },
+        {
+          "code": "8.4.m",
+          "title": "m) Tài liệu liên quan"
+        },
+        {
+          "code": "8.4.n",
+          "title": "n) Tài liệu tham khảo"
+        }
+      ]
+    },
+    {
+      "code": "8.5",
+      "title": "8.5. PXN xây dựng và thực hiện quy trình kiểm soát chất lượng",
+      "max_score": 2,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "8.6",
+      "title": "8.6. PXN xây dựng quy định tạm dừng trả kết quả cho khách hàng nếu kết quả nội kiểm không đạt",
+      "max_score": 2,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "8.7",
+      "title": "8.7. PXN thực hiện nội kiểm ở 2 mức giá trị khác nhau cho các XN định lượng; (*)",
+      "max_score": 3,
+      "star_level": "STAR_1",
+      "allow_kad": true,
+      "sub_items": []
+    },
+    {
+      "code": "8.8",
+      "title": "8.8. Thực hiện nội kiểm chứng âm, chứng dương đối với các xét nghiệm định tính (*)",
+      "max_score": 2,
+      "star_level": "STAR_1",
+      "allow_kad": true,
+      "sub_items": []
+    },
+    {
+      "code": "8.9",
+      "title": "8.9. Với xét nghiệm bán định lượng thực hiện mẫu nội kiểm trong bộ kít kèm theo hoặc vật liệu nội kiểm khác (*)",
+      "max_score": 3,
+      "star_level": "STAR_1",
+      "allow_kad": true,
+      "sub_items": []
+    },
+    {
+      "code": "8.10",
+      "title": "8.10. Với xét nghiệm sử dụng test nhanh cần thực hiện nội kiểm định kỳ trên mẫu nội kiểm khác bao gồm cả chứng âm và chứng dương (nếu có) (*)",
+      "max_score": 1,
+      "star_level": "STAR_1",
+      "allow_kad": true,
+      "sub_items": []
+    },
+    {
+      "code": "8.11",
+      "title": "8.11. Thực hiện nội kiểm đồng thời hoặc trước khi tiến hành xét nghiệm trên mẫu người bệnh (*)",
+      "max_score": 3,
+      "star_level": "STAR_1",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "8.12",
+      "title": "8.12. Khi kết quả nội kiểm không đạt, PXN tìm kiếm nguyên nhân và khắc phục, chỉ thực hiện tiếp XN sau khi đã hoàn thành việc khắc phục (***)",
+      "max_score": 3,
+      "star_level": "STAR_3",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "8.13",
+      "title": "8.13. Kết quả nội kiểm được xem xét định kỳ nhằm phát hiện và khắc phục những xu hướng ảnh hưởng tới kết quả XN",
+      "max_score": 2,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "8.14",
+      "title": "8.14. PXN xây dựng hướng dẫn thực hiện ngoại kiểm hoặc so sánh liên phòng",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "8.15",
+      "title": "8.15. PXN có tham gia vào chương trình ngoại kiểm (EQA) hoặc so sánh liên phòng (đặc biệt với các xét nghiệm chưa có mẫu EQA), nếu có thì: (*)",
+      "max_score": 3,
+      "star_level": "STAR_1",
+      "allow_kad": false,
+      "sub_items": [
+        {
+          "code": "8.15.a",
+          "title": "a) Mẫu EQA được cung cấp bởi các tổ chức đã được công nhận hoặc được phép cung cấp;"
+        },
+        {
+          "code": "8.15.b",
+          "title": "b) Mẫu EQA được nhân viên PXN thường làm loại XN đó thực hiện;"
+        },
+        {
+          "code": "8.15.c",
+          "title": "c) Toàn bộ kết quả EQA được xem xét và được khắc phục khi có SKPH;"
+        },
+        {
+          "code": "8.15.d",
+          "title": "d) Kết quả EQA được trao đổi với nhân viên có liên quan."
+        }
+      ]
+    },
+    {
+      "code": "8.16",
+      "title": "8.16. PXN có quy định bằng văn bản, thực hiện, và lưu hồ sơ về xác nhận giá trị sử dụng/thẩm định phương pháp xét nghiệm trước khi đưa TTB hoặc sinh phẩm mới vào sử dụng.(***)",
+      "max_score": 2,
+      "star_level": "STAR_3",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "8.17",
+      "title": "8.17. PXN tuân thủ đúng các quy trình xét nghiệm đã xây dựng.",
+      "max_score": 3,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "8.18",
+      "title": "8.18. PXN có quy trình rà soát kết quả XN trước khi trả cho khách hàng (nêu rõ người có thẩm quyền xem xét, các yếu tố cần xem xét bao gồm cả kết quả nội kiểm, ngoại kiểm, thông tin lâm sàng và các kết quả XN trước đó nếu có) (***)",
+      "max_score": 2,
+      "star_level": "STAR_3",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "8.19",
+      "title": "8.19. PXN có quy định để bảo đảm báo cáo kết quả và việc sao chép là chính xác, rõ ràng",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "8.20",
+      "title": "8.20. PXN thực hiện quy định về định dạng phiếu trả lời kết quả và hình thức trả kết quả",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "8.21",
+      "title": "8.21. Phiếu trả kết quả có bao gồm các nội dung sau:",
+      "max_score": 3,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": [
+        {
+          "code": "8.21.a",
+          "title": "a) Loại xét nghiệm bao gồm: phương pháp XN/kỹ thuật XN/trang thiết bị;"
+        },
+        {
+          "code": "8.21.b",
+          "title": "b) Thông tin nhận biết PXN trả kết quả xét nghiệm;"
+        },
+        {
+          "code": "8.21.c",
+          "title": "c) Có nhận dạng các xét nghiệm của PXN chuyển gửi thực hiện;"
+        },
+        {
+          "code": "8.21.d",
+          "title": "d) Thông tin nhận biết người bệnh và địa chỉ của người bệnh trên các trang báo cáo kết quả;"
+        },
+        {
+          "code": "8.21.e",
+          "title": "e) Tên của người yêu cầu xét nghiệm;"
+        },
+        {
+          "code": "8.21.f",
+          "title": "f) Ngày nhận mẫu ban đầu (và giờ nếu cần);"
+        },
+        {
+          "code": "8.21.g",
+          "title": "g) Loại mẫu ban đầu;"
+        },
+        {
+          "code": "8.21.h",
+          "title": "h) Quy trình đo, khi thích hợp;"
+        },
+        {
+          "code": "8.21.i",
+          "title": "i) Kết quả xét nghiệm được báo cáo theo Hệ đo lường quốc tế (SI), để các đơn vị có thể truy xuất đến đơn vị SI, hoặc có thể áp dụng;"
+        },
+        {
+          "code": "8.21.j",
+          "title": "j) Khoảng tham chiếu sinh học, các giá trị quyết định lâm sàng, hoặc các biểu đồ hỗ trợ các giá trị quyết định lâm sàng, nếu có áp dụng;"
+        },
+        {
+          "code": "8.21.k",
+          "title": "k) Diễn giải kết quả, khi cần thiết;"
+        },
+        {
+          "code": "8.21.l",
+          "title": "l) Các nhận xét khác như ghi chú cảnh báo hoặc giải thích;"
+        },
+        {
+          "code": "8.21.m",
+          "title": "m) Nhận biết người xem xét kết quả và có thẩm quyền ban hành kết quả;"
+        },
+        {
+          "code": "8.21.n",
+          "title": "n) Ngày ký duyệt và thời gian ban hành kết quả;"
+        },
+        {
+          "code": "8.21.o",
+          "title": "o) Số trang trên tổng số trang;"
+        },
+        {
+          "code": "8.21.p",
+          "title": "p) Phiếu trả lời kết quả có khoảng trống để phiên giải, ghi chú các vấn đề về kết quả khi cần."
+        }
+      ]
+    },
+    {
+      "code": "8.22",
+      "title": "8.22. PXN xây dựng quy trình trả kết quả XN trong đó nêu rõ người có thẩm quyền ban hành và người nhận kết quả, có bao gồm:",
+      "max_score": 3,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": [
+        {
+          "code": "8.22.a",
+          "title": "a) Chỉ rõ trên phiếu kết quả nếu chất lượng của mẫu ban đầu không phù hợp, hoặc có thể ảnh hưởng đến kết quả xét nghiệm;"
+        },
+        {
+          "code": "8.22.b",
+          "title": "b) Thông báo kết quả có giá trị “cảnh báo” hay “báo động”;"
+        },
+        {
+          "code": "8.22.c",
+          "title": "c) Kết quả rõ ràng, không có lỗi sao chép, và được gửi đến người có thẩm quyền nhận;"
+        },
+        {
+          "code": "8.22.d",
+          "title": "d) Khi kết quả được trả ra dưới hình thức báo cáo tạm thời, báo cáo sau cùng phải được gửi đến người yêu cầu XN;"
+        },
+        {
+          "code": "8.22.e",
+          "title": "e) Khi kết quả được trả bằng thông báo qua điện thoại hoặc bản điện tử, có được gửi đến đúng người có thẩm quyền nhận;"
+        },
+        {
+          "code": "8.22.f",
+          "title": "f) Kết quả báo cáo miệng phải được trả bằng văn bản sau đó;"
+        },
+        {
+          "code": "8.22.g",
+          "title": "g) Có hồ sơ ghi chép các kết quả báo miệng."
+        }
+      ]
+    },
+    {
+      "code": "8.23",
+      "title": "8.23. PXN có quy định thực hiện việc sửa đổi kết quả xét nghiệm",
+      "max_score": 2,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": [
+        {
+          "code": "8.23.a",
+          "title": "a) Kết quả xét nghiệm đã sửa được nhận biết rõ ràng và bao gồm dẫn chiếu đến ngày và nhận dạng của người bệnh trong bản báo cáo ban đầu;"
+        },
+        {
+          "code": "8.23.b",
+          "title": "b) Khách hàng biết kết quả xét nghiệm có sửa đổi, bổ sung;"
+        },
+        {
+          "code": "8.23.c",
+          "title": "c) Hồ sơ sửa đổi có thể hiện thời gian, ngày và tên của người chịu trách nhiệm sửa đổi."
+        }
+      ]
+    },
+    {
+      "code": "8.24",
+      "title": "8.24. Kết quả ban đầu được lưu giữ khi thực hiện các sửa đổi.",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "8.25",
+      "title": "8.25. PXN có quy trình nhận dạng, thu thập, lưu trữ, đánh số, tiếp cận, bảo quản, và tiêu hủy mẫu sau XN an toàn",
+      "max_score": 2,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "8.26",
+      "title": "8.26. PXN lưu mẫu XN sau khi đã xét nghiệm theo đúng quy định",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "8.27",
+      "title": "8.27. PXN thực hiện tiêu hủy bệnh phẩm theo đúng quy định",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    }
+  ]
+}

@@ -1,0 +1,200 @@
+{
+  "chapter_no": 5,
+  "sheet_name": "Chương 5",
+  "title": "CHƯƠNG V: QUẢN LÝ TRANG THIẾT BỊ",
+  "criteria": [
+    {
+      "code": "5.1",
+      "title": "5.1. PXN có quy trình quản lý TTB",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "5.2",
+      "title": "5.2. PXN được trang bị đủ thiết bị phù hợp với yêu cầu công việc, danh mục kỹ thuật (*)",
+      "max_score": 2,
+      "star_level": "STAR_1",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "5.3",
+      "title": "5.3. PXN có kiểm tra TTB mới nhận về và bảo đảm TTB hoạt động tốt trước khi đưa vào sử dụng",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": true,
+      "sub_items": []
+    },
+    {
+      "code": "5.4",
+      "title": "5.4. Có hướng dẫn sử dụng TTB bằng tiếng Việt",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "5.5",
+      "title": "5.5. Hướng dẫn sử dụng từng TTB được đặt tại nơi dễ tiếp cận, sử dụng",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "5.6",
+      "title": "5.6. Toàn bộ TTB PXN được dán nhãn nhận biết duy nhất",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "5.7",
+      "title": "5.7. Nhân viên được giao vận hành TTB được đào tạo phù hợp",
+      "max_score": 2,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "5.8",
+      "title": "5.8. PXN có danh sách và thông tin liên hệ của đơn vị cung cấp và bảo hành TTB",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "5.9",
+      "title": "5.9. PXN có sổ nhật ký sử dụng cho từng TTB",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "5.10",
+      "title": "5.10. Trong QTQL TTB đề cập đến nội dung xử lý tránh lây nhiễm chéo và hư hỏng khi vận chuyển, bảo quản và sử dụng TTB",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "5.11",
+      "title": "5.11. PXN có kế hoạch và thực hiện kiểm định/ hiệu chuẩn theo quy định của pháp luật/ của nhà sản xuất đối với các TTB có thể gây ảnh hưởng tới kết quả xét nghiệm (***)",
+      "max_score": 3,
+      "star_level": "STAR_3",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "5.12",
+      "title": "5.12. PXN có thực hiện bảo trì, bảo dưỡng TTB theo hướng dẫn của nhà sản xuất (*)",
+      "max_score": 3,
+      "star_level": "STAR_1",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "5.13",
+      "title": "5.13. PXN có thực hiện khử nhiễm TTB trước khi sửa chữa, thanh lý",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": true,
+      "sub_items": []
+    },
+    {
+      "code": "5.14",
+      "title": "5.14. Các TTB hỏng/hoặc chờ thanh lý được dán nhãn nhận biết/phân biệt với TTB khác",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": true,
+      "sub_items": []
+    },
+    {
+      "code": "5.15",
+      "title": "5.15. QTQLTTB đề cập tới các sự cố nghiêm trọng và tai nạn liên quan tới việc sử dụng TTB được thông báo tới nhà sản xuất hoặc phân phối, cơ quan quản lý có thẩm quyền và có lưu hồ sơ",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "5.16",
+      "title": "5.16. PXN kiểm tra và ghi lại tình trạng TTB mới đưa vào sử dụng hoặc sau sửa chữa",
+      "max_score": 1,
+      "star_level": "NONE",
+      "allow_kad": true,
+      "sub_items": []
+    },
+    {
+      "code": "5.17",
+      "title": "5.17. PXN có quy trình dự phòng trong trường hợp hư hỏng TTB",
+      "max_score": 2,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "5.18",
+      "title": "5.18. PXN cung cấp dịch vụ xét nghiệm liên tục, không bị gián đoạn do hư hỏng TTB trong suốt năm vừa qua (hoặc từ lần đánh giá gần nhất)",
+      "max_score": 3,
+      "star_level": "NONE",
+      "allow_kad": false,
+      "sub_items": []
+    },
+    {
+      "code": "5.19",
+      "title": "5.19. PXN có lưu giữ đầy đủ hồ sơ liên quan tới thiết bị, bao gồm:",
+      "max_score": 3,
+      "star_level": "NONE",
+      "allow_kad": true,
+      "sub_items": [
+        {
+          "code": "5.19.a",
+          "title": "a) Nhận dạng TTB;"
+        },
+        {
+          "code": "5.19.b",
+          "title": "b) Tên nhà sản xuất, kiểu/model và số sê ri hoặc các nhận dạng duy nhất;"
+        },
+        {
+          "code": "5.19.c",
+          "title": "c) Thông tin liên hệ của nhà phân phối /nhà sản xuất;"
+        },
+        {
+          "code": "5.19.d",
+          "title": "d) Ngày nhận và ngày bắt đầu đưa vào sử dụng TTB;"
+        },
+        {
+          "code": "5.19.e",
+          "title": "e) Vị trí đặt TTB;"
+        },
+        {
+          "code": "5.19.f",
+          "title": "f) Điều kiện khi nhận (ví dụ: mới, đã qua sử dụng hoặc sau tu sửa);"
+        },
+        {
+          "code": "5.19.g",
+          "title": "g) Hướng dẫn sử dụng của nhà sản xuất;"
+        },
+        {
+          "code": "5.19.h",
+          "title": "h) Các hồ sơ xác nhận khả năng chấp nhận ban đầu của TTB khi được nhập vào PXN;"
+        },
+        {
+          "code": "5.19.i",
+          "title": "i) Các hồ sơ kiểm định/ hiệu chuẩn, bảo trì, bảo dưỡng, hồ sơ lý lịch máy;"
+        },
+        {
+          "code": "5.19.j",
+          "title": "j) Hỏng hóc, sự cố, hoặc sửa chữa TTB"
+        }
+      ]
+    }
+  ]
+}

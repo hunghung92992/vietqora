@@ -92,6 +92,28 @@ pub enum CalcError {
     /// Payload JSON đầu vào không đúng lược đồ của phương pháp.
     #[error("payload đầu vào không hợp lệ theo lược đồ phương pháp")]
     InvalidPayload,
+    #[error("manifest ISO 2429 không hợp lệ")]
+    InvalidManifest,
+    #[error("mã tiêu chí ISO 2429 không tồn tại")]
+    UnknownCriterion,
+    #[error("mã tiêu chí ISO 2429 bị lặp")]
+    DuplicateCriterion,
+    #[error("mã tiểu mục không hợp lệ hoặc bị lặp")]
+    InvalidSubItem,
+    #[error("MP không hợp lệ: cần ít nhất 50% tiểu mục đạt")]
+    InvalidPartialScore,
+    #[error("KAD không được phép cho tiêu chí này")]
+    KadNotAllowed,
+    #[error("ô văn bản chứa công thức Excel nguy hiểm")]
+    ExcelFormulaInjection,
+    #[error("không thể tạo canonical JSON")]
+    CanonicalJsonFailed,
+    #[error("bằng chứng ISO 2429 còn thiếu hoặc không hợp lệ")]
+    InvalidEvidence,
+    #[error("snapshot ISO 2429 không hợp lệ")]
+    InvalidSnapshot,
+    #[error("ô Excel ISO 2429 không hợp lệ")]
+    InvalidExcelImport,
 }
 
 impl CalcError {
@@ -128,6 +150,17 @@ impl CalcError {
             Self::UnknownProtocol => "UNKNOWN_PROTOCOL",
             Self::DuplicateProtocol => "DUPLICATE_PROTOCOL",
             Self::InvalidPayload => "INVALID_PAYLOAD",
+            Self::InvalidManifest => "INVALID_MANIFEST",
+            Self::UnknownCriterion => "UNKNOWN_CRITERION",
+            Self::DuplicateCriterion => "DUPLICATE_CRITERION",
+            Self::InvalidSubItem => "INVALID_SUB_ITEM",
+            Self::InvalidPartialScore => "INVALID_PARTIAL_SCORE",
+            Self::KadNotAllowed => "KAD_NOT_ALLOWED",
+            Self::ExcelFormulaInjection => "EXCEL_FORMULA_INJECTION",
+            Self::CanonicalJsonFailed => "CANONICAL_JSON_FAILED",
+            Self::InvalidEvidence => "INVALID_EVIDENCE",
+            Self::InvalidSnapshot => "INVALID_SNAPSHOT",
+            Self::InvalidExcelImport => "INVALID_EXCEL_IMPORT",
         }
     }
 }
