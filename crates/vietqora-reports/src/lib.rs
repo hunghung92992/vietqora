@@ -7,6 +7,9 @@ mod iso2429_summary;
 pub mod iso2429_zip;
 pub mod mod002_report;
 mod ooxml;
+pub mod sop_docx_extract;
+pub mod sop_pdf_extract;
+pub mod sop_rag;
 mod xlsx_reader;
 pub mod zip_bundle;
 mod zip_inflate;
@@ -23,6 +26,9 @@ pub use mod002_report::{
     Mod002DossierReportInput, Mod002StudySummary, build_mod002_zip_bundle, render_mod002_docx,
     render_mod002_xlsx,
 };
+pub use sop_docx_extract::{ExtractedBlock, ExtractedPage, extract_docx_pages};
+pub use sop_pdf_extract::extract_pdf_pages;
+pub use sop_rag::{RrfScore, SopChunk, SopChunkOptions, chunk_sop_pages, redact_sop_pii, rrf_fuse};
 pub use zip_bundle::{ZipEntry, build_zip, build_zip_with_manifest, xml_escape};
 pub use zip_read::read_zip_map;
 pub fn read_xlsx_entries(
