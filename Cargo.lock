@@ -2671,6 +2671,7 @@ dependencies = [
  "vietqora-calc-engine",
  "vietqora-db",
  "vietqora-domain",
+ "vietqora-reports",
  "vietqora-storage",
 ]
 

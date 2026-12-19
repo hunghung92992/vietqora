@@ -16,6 +16,7 @@ vietqora-domain = { workspace = true, features = ["axum"] }
 vietqora-db = { workspace = true }
 vietqora-calc-engine = { workspace = true }
 vietqora-storage = { workspace = true }
+vietqora-reports = { workspace = true }
 axum = { workspace = true }
 tokio = { workspace = true }
 tokio-stream = "0.1.19"

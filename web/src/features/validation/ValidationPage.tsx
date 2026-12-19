@@ -13,6 +13,7 @@ import { StudyEvidenceSection } from "./components/StudyEvidenceSection";
 import { StudyGuidanceBlocks } from "./components/StudyGuidanceBlocks";
 import { ValidationGuideEditorDrawer } from "./components/ValidationGuideEditorDrawer";
 import { StudySummaryCard } from "./components/StudySummaryCard";
+import { useValidationExport } from "./useValidationExport";
 import { useValidationWorkspace } from "./useValidationWorkspace";
 import { formatValidationError } from "./utils";
 const ValidationChartPanel = React.lazy(() =>
@@ -22,6 +23,7 @@ const ValidationChartPanel = React.lazy(() =>
 );
 export function ValidationPage() {
   const ws = useValidationWorkspace();
+  const validationExport = useValidationExport(ws.selectedDossierId, ws.setNotice);
   const [guideEditorProtocol, setGuideEditorProtocol] = React.useState<string | null>(null);
   if (!ws.labReady) {
     return (
@@ -75,6 +77,7 @@ export function ValidationPage() {
         permissions={ws.permissions}
         verifyResult={ws.verifyResult}
         verifyBusy={ws.verifyMut.isPending}
+        exportBusy={validationExport.exportBusy}
         onStatusFilterChange={(val) => {
           ws.setStatusFilter(val);
           ws.setSelectedDossierId("");
@@ -95,11 +98,7 @@ export function ValidationPage() {
           ws.setLifecycleAction(act);
         }}
         onVerifyHash={() => ws.verifyMut.mutate()}
-        onExportNotice={() =>
-          ws.setNotice(
-            "Tính năng xuất báo cáo PDF/Excel/.zip sẽ kết nối động cơ in ấn ở gói nâng cấp tiếp theo.",
-          )
-        }
+        onExport={(format) => void validationExport.exportDossier(format)}
       />
       <StudyGuidanceBlocks
         protocolCode={ws.activeProtocol}

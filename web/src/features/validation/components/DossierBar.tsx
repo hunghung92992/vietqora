@@ -49,6 +49,7 @@ export interface DossierBarProps {
   permissions: ValidationPermissions;
   verifyResult: VerifyHashResponse | null;
   verifyBusy: boolean;
+  exportBusy: boolean;
   onStatusFilterChange: (value: string) => void;
   onTargetFilterChange: (value: string) => void;
   onSelectDossier: (id: string) => void;
@@ -57,7 +58,7 @@ export interface DossierBarProps {
   onOpenEdit: () => void;
   onOpenLifecycle: (action: LifecycleAction) => void;
   onVerifyHash: () => void;
-  onExportNotice: () => void;
+  onExport: (format: "docx" | "xlsx" | "zip") => void;
 }
 
 export function DossierBar({
@@ -73,6 +74,7 @@ export function DossierBar({
   permissions,
   verifyResult,
   verifyBusy,
+  exportBusy,
   onStatusFilterChange,
   onTargetFilterChange,
   onSelectDossier,
@@ -81,7 +83,7 @@ export function DossierBar({
   onOpenEdit,
   onOpenLifecycle,
   onVerifyHash,
-  onExportNotice,
+  onExport,
 }: DossierBarProps) {
   const editable = isDossierEditableStatus(dossier?.status);
   const hasPendingStudy = (dossier?.studies ?? []).some(
@@ -187,12 +189,18 @@ export function DossierBar({
                   <ShieldCheck className="size-3.5" aria-hidden="true" />
                   <span>{verifyBusy ? "Đang kiểm tra…" : "Kiểm tra mã (SHA-256)"}</span>
                 </Button>
-                {!permissions.isSimplified ? (
-                  <Button type="button" variant="ghost" size="sm" onClick={onExportNotice}>
+                <div className="flex flex-wrap items-center gap-1" aria-label="Xuất báo cáo">
+                  <Button type="button" variant="ghost" size="sm" disabled={exportBusy} onClick={() => onExport("docx")}>
                     <FileDown className="size-3.5" aria-hidden="true" />
-                    <span>Xuất báo cáo</span>
+                    <span>{exportBusy ? "Đang xuất…" : "Xuất DOCX"}</span>
                   </Button>
-                ) : null}
+                  <Button type="button" variant="ghost" size="sm" disabled={exportBusy} onClick={() => onExport("xlsx")}>
+                    <FileDown className="size-3.5" aria-hidden="true" /><span>Xuất Excel</span>
+                  </Button>
+                  <Button type="button" variant="ghost" size="sm" disabled={exportBusy} onClick={() => onExport("zip")}>
+                    <FileDown className="size-3.5" aria-hidden="true" /><span>Xuất ZIP</span>
+                  </Button>
+                </div>
               </>
             ) : null}
           </div>

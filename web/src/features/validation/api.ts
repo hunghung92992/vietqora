@@ -1,4 +1,4 @@
-import { apiClient, apiRequest } from "@/lib/api";
+import { ApiError, apiClient, apiRequest, buildApiUrl, getInMemoryAccessToken, getSuperSessionId } from "@/lib/api";
 import { uploadEvidenceFileTwoStep } from "@/lib/file-upload";
 import type {
   CommitUploadResponse,
@@ -37,7 +37,59 @@ function buildQuery(params: Record<string, string | number | undefined>): string
   return text ? `?${text}` : "";
 }
 
+function filenameFromDisposition(value: string | null, fallback: string): string {
+  const match = value?.match(/filename="([^"]+)"/i);
+  return match?.[1] || fallback;
+}
+
+export async function downloadDossierExport(
+  dossierId: string,
+  format: "docx" | "xlsx" | "zip",
+): Promise<{ blob: Blob; filename: string }> {
+  const headers = new Headers({ Accept: "application/octet-stream" });
+  const token = getInMemoryAccessToken();
+  const superSessionId = getSuperSessionId();
+  if (token) headers.set("Authorization", "Bearer " + token);
+  if (superSessionId) headers.set("X-Super-Session-Id", superSessionId);
+  const response = await fetch(
+    buildApiUrl("/validation/dossiers/" + encodeURIComponent(dossierId) + "/export/" + format),
+    { credentials: "include", headers },
+  );
+  if (!response.ok) {
+    type ExportProblem = Partial<{
+      status: number;
+      code: string;
+      title: string;
+      detail: string;
+      type: string;
+      trace_id: string;
+      errors: unknown;
+    }>;
+    let problem: ExportProblem | null;
+    try {
+      problem = (await response.json()) as ExportProblem;
+    } catch {
+      problem = null;
+    }
+    throw new ApiError({
+      status: problem?.status ?? response.status,
+      code: problem?.code ?? "INTERNAL",
+      title: problem?.title ?? response.statusText,
+      detail: problem?.detail ?? "Yêu cầu xuất báo cáo thất bại với mã HTTP " + response.status + ".",
+      type: problem?.type,
+      trace_id: problem?.trace_id,
+      errors: problem?.errors,
+    });
+  }
+  return {
+    blob: await response.blob(),
+    filename: filenameFromDisposition(response.headers.get("content-disposition"), "MOD002_dossier." + format),
+  };
+}
+
 export const validationApi = {
+  downloadDossierExport,
+
   listGuides: (): Promise<ValidationProtocolGuideDto[]> =>
     apiRequest<ValidationProtocolGuideDto[]>("/validation/guides"),
 

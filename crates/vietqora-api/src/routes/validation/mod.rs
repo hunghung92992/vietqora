@@ -11,6 +11,7 @@ mod catalog;
 mod dossiers;
 mod dossiers_write;
 mod dto;
+mod export;
 mod guard;
 mod guide_model;
 mod guide_url;
@@ -25,6 +26,7 @@ mod reopen;
 mod studies;
 mod studies_compute;
 mod studies_modify;
+mod support;
 
 use std::sync::LazyLock;
 
@@ -56,6 +58,7 @@ pub fn router() -> Router<AppState> {
         .merge(guides::router())
         .merge(dossiers::router())
         .merge(dossiers_write::router())
+        .merge(export::router())
         .merge(studies_compute::router())
         .merge(studies::router())
         .merge(studies_modify::router())
