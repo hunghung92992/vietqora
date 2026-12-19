@@ -611,9 +611,31 @@ async fn storage_security_guards_magic_bytes_mod007_glb_and_orphan_cleanup() {
     assert_eq!(body_c3["code"], "FILE_INTEGRITY_MISMATCH");
     assert!(!storage.object_exists(&staging_3).await.unwrap());
 
-    // 2g. `model/gltf-binary` hợp lệ end-to-end cho riêng `MOD-007`
+    // 2g. `model/gltf-binary` hợp lệ end-to-end cho riêng `MOD-007` (khóa chủ thể `knowledge_items` thật)
     let glb_payload = b"glTF\x02\x00\x00\x00\x14\x00\x00\x00\x00\x00\x00\x00JSON";
     let glb_sha = compute_sha256_hex(glb_payload);
+    let mod007_tag = &Uuid::new_v4().simple().to_string()[..8];
+    let (st_k07, body_k07) = send_req(
+        &app,
+        Method::POST,
+        "/api/v1/knowledge/items",
+        Some(&admin_a_tok),
+        None,
+        Some(json!({
+            "module_code": "MOD-007",
+            "scope": "LAB",
+            "title": format!("Mo hinh 3D may XN {mod007_tag}"),
+            "slug": format!("mo-hinh-3d-{mod007_tag}"),
+            "content_json": { "body": "Mo hinh kiem dinh GLB" }
+        })),
+    )
+    .await;
+    assert_eq!(
+        st_k07,
+        StatusCode::OK,
+        "tạo bài MOD-007 trước khi tải .glb: {body_k07}"
+    );
+    let mod007_owner_id = body_k07["data"]["id"].as_str().unwrap();
     let (st_pre_glb, body_pre_glb) = send_req(
         &app,
         Method::POST,
@@ -622,7 +644,7 @@ async fn storage_security_guards_magic_bytes_mod007_glb_and_orphan_cleanup() {
         None,
         Some(json!({
             "owner_module": "MOD-007",
-            "owner_id": owner_id,
+            "owner_id": mod007_owner_id,
             "file_name": "analyzer-3d.glb",
             "mime_type": "model/gltf-binary",
             "size_bytes": glb_payload.len(),
@@ -663,6 +685,15 @@ async fn storage_security_guards_magic_bytes_mod007_glb_and_orphan_cleanup() {
         "commit .glb MOD-007 lỗi: {body_commit_glb}"
     );
     let _ = storage.delete_object(glb_s3_key).await;
+    let _ = send_req(
+        &app,
+        Method::DELETE,
+        &format!("/api/v1/knowledge/items/{mod007_owner_id}"),
+        Some(&admin_a_tok),
+        None,
+        None,
+    )
+    .await;
 
     // 2h. F-01 regression: `video/mp4` end-to-end trên Supabase Storage S3 cho `MOD-002` guide
     let mp4_payload = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2mp41";

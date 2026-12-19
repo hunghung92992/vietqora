@@ -69,6 +69,24 @@ const ValidationPage = lazy(() =>
     default: m.ValidationPage,
   })),
 );
+const SlidesPage = lazy(() =>
+  import("@/features/knowledge/KnowledgePages").then((m) => ({ default: m.SlidesPage })),
+);
+const TestLibraryPage = lazy(() =>
+  import("@/features/knowledge/KnowledgePages").then((m) => ({ default: m.TestLibraryPage })),
+);
+const Simulation3dPage = lazy(() =>
+  import("@/features/knowledge/KnowledgePages").then((m) => ({ default: m.Simulation3dPage })),
+);
+const RegulationsPage = lazy(() =>
+  import("@/features/knowledge/KnowledgePages").then((m) => ({ default: m.RegulationsPage })),
+);
+const NewsPage = lazy(() =>
+  import("@/features/knowledge/KnowledgePages").then((m) => ({ default: m.NewsPage })),
+);
+const ArticlesPage = lazy(() =>
+  import("@/features/knowledge/KnowledgePages").then((m) => ({ default: m.ArticlesPage })),
+);
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -174,75 +192,27 @@ export function App() {
                 />
                 <Route
                   path="/slides"
-                  element={
-                    <ModulePlaceholderPage
-                      moduleCode="MOD-005"
-                      phase="Giai đoạn 4 · Bước 4.3"
-                      title="Thư viện Tiêu bản Vi thể & Tự luyện CME"
-                      description="Không gian xem & tự luyện chấm điểm tiêu bản toàn Lab kết hợp Xưởng biên tập Content Studio phân quyền theo phạm vi."
-                      plannedEndpoint="/api/v1/knowledge/MOD-005, /api/v1/studio/knowledge/MOD-005"
-                    />
-                  }
+                  element={<ErrorBoundary><SlidesPage /></ErrorBoundary>}
                 />
                 <Route
                   path="/test-library"
-                  element={
-                    <ModulePlaceholderPage
-                      moduleCode="MOD-006"
-                      phase="Giai đoạn 4 · Bước 4.3"
-                      title="Thư viện Xét nghiệm Lâm sàng"
-                      description="Tra cứu 7 mục thông tin lâm sàng liên kết trực tiếp Danh mục Xét nghiệm (/catalogs)."
-                      plannedEndpoint="/api/v1/knowledge/MOD-006"
-                    />
-                  }
+                  element={<ErrorBoundary><TestLibraryPage /></ErrorBoundary>}
                 />
                 <Route
                   path="/3d-simulation"
-                  element={
-                    <ModulePlaceholderPage
-                      moduleCode="MOD-007"
-                      phase="Giai đoạn 4 · Bước 4.3"
-                      title="Mô phỏng Thiết bị 3D WebGL"
-                      description="Trình xem mô hình 3D Three.js (.glb/.gltf) xoay 360 độ kèm điểm chú thích Hotspots."
-                      plannedEndpoint="/api/v1/knowledge/MOD-007"
-                    />
-                  }
+                  element={<ErrorBoundary><Simulation3dPage /></ErrorBoundary>}
                 />
                 <Route
                   path="/regulations"
-                  element={
-                    <ModulePlaceholderPage
-                      moduleCode="MOD-008"
-                      phase="Giai đoạn 4 · Bước 4.3"
-                      title="Văn bản Pháp quy & Tiêu chuẩn"
-                      description="Kho văn bản pháp quy 2 tầng (Global & Nội bộ Lab) kèm tính năng xác nhận đã đọc."
-                      plannedEndpoint="/api/v1/knowledge/MOD-008"
-                    />
-                  }
+                  element={<ErrorBoundary><RegulationsPage /></ErrorBoundary>}
                 />
                 <Route
                   path="/news"
-                  element={
-                    <ModulePlaceholderPage
-                      moduleCode="MOD-009"
-                      phase="Giai đoạn 4 · Bước 4.3"
-                      title="Tin tức Chuyên ngành"
-                      description="Bản tin chất lượng xét nghiệm và thông báo nội bộ phòng xét nghiệm."
-                      plannedEndpoint="/api/v1/knowledge/MOD-009"
-                    />
-                  }
+                  element={<ErrorBoundary><NewsPage /></ErrorBoundary>}
                 />
                 <Route
                   path="/articles"
-                  element={
-                    <ModulePlaceholderPage
-                      moduleCode="MOD-010"
-                      phase="Giai đoạn 4 · Bước 4.3"
-                      title="Bài viết Chuyên môn"
-                      description="Bài viết đào tạo chuyên môn liên tục (CME) kèm thống kê xác nhận đọc."
-                      plannedEndpoint="/api/v1/knowledge/MOD-010"
-                    />
-                  }
+                  element={<ErrorBoundary><ArticlesPage /></ErrorBoundary>}
                 />
 
                 {/* Giai đoạn 5 — Tủ Hồ sơ 2429-BYT & Quản lý SOP */}

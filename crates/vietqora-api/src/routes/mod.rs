@@ -10,6 +10,7 @@ pub mod eqa;
 pub mod files;
 pub mod health;
 pub mod iqc;
+pub mod knowledge;
 pub mod lis_bridge;
 pub mod mod003_catalogs;
 pub mod mod003_lis_maps;
