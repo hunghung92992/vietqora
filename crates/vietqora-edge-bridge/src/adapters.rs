@@ -4,12 +4,16 @@ use std::pin::Pin;
 use thiserror::Error;
 use tokio_serial::{DataBits, FlowControl, Parity, StopBits};
 
+pub const DEFAULT_MAX_FILE_BYTES: usize = 2 * 1024 * 1024;
+
 #[derive(Debug, Error)]
 pub enum AdapterError {
     #[error("adapter is not available on this platform")]
     Unsupported,
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
+    #[error("frame exceeds maximum size of {max} bytes")]
+    FrameTooLarge { max: usize },
 }
 
 pub trait ByteStream: Send {
@@ -80,8 +84,27 @@ impl FileAdapter {
         }
     }
 
+    pub fn from_path(path: impl Into<std::path::PathBuf>) -> Self {
+        Self { path: path.into() }
+    }
+
     pub async fn read_once(&self) -> Result<Vec<u8>, AdapterError> {
-        Ok(tokio::fs::read(&self.path).await?)
+        self.read_bounded(DEFAULT_MAX_FILE_BYTES).await
+    }
+
+    pub async fn read_bounded(&self, max_bytes: usize) -> Result<Vec<u8>, AdapterError> {
+        use tokio::io::{AsyncReadExt, BufReader};
+        let file = tokio::fs::File::open(&self.path).await?;
+        if file.metadata().await?.len() > max_bytes as u64 {
+            return Err(AdapterError::FrameTooLarge { max: max_bytes });
+        }
+        let mut reader = BufReader::new(file.take((max_bytes + 1) as u64));
+        let mut contents = Vec::with_capacity(max_bytes.min(64 * 1024));
+        reader.read_to_end(&mut contents).await?;
+        if contents.len() > max_bytes {
+            return Err(AdapterError::FrameTooLarge { max: max_bytes });
+        }
+        Ok(contents)
     }
 }
 

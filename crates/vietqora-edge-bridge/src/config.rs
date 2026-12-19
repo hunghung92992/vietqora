@@ -1,12 +1,52 @@
 use serde::{Deserialize, Serialize};
+use std::fmt;
 use std::path::PathBuf;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct EdgeConfig {
     pub server_url: String,
     pub agent_token: String,
     pub archive_path: PathBuf,
     pub channels: Vec<ChannelConfig>,
+    #[serde(default)]
+    pub allow_insecure_localhost: bool,
+}
+
+impl fmt::Debug for EdgeConfig {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("EdgeConfig")
+            .field("server_url", &self.server_url)
+            .field("agent_token", &"<redacted>")
+            .field("archive_path", &self.archive_path)
+            .field("channels", &self.channels)
+            .field("allow_insecure_localhost", &self.allow_insecure_localhost)
+            .finish()
+    }
+}
+
+impl EdgeConfig {
+    pub fn validate_server_url(&self) -> Result<reqwest::Url, String> {
+        let url = reqwest::Url::parse(&self.server_url).map_err(|error| error.to_string())?;
+        if !url.username().is_empty() || url.password().is_some() {
+            return Err("server URL must not contain userinfo".to_owned());
+        }
+        let host = url
+            .host_str()
+            .ok_or_else(|| "server URL has no host".to_owned())?;
+        match url.scheme() {
+            "https" => Ok(url),
+            "http" if self.allow_insecure_localhost && is_loopback_host(host) => Ok(url),
+            "http" => {
+                Err("plain HTTP is permitted only for loopback with explicit opt-in".to_owned())
+            }
+            _ => Err("server URL scheme must be https".to_owned()),
+        }
+    }
+}
+
+fn is_loopback_host(host: &str) -> bool {
+    matches!(host, "localhost" | "127.0.0.1" | "::1" | "[::1]")
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -1,7 +1,4 @@
 //! Kiểu **Zero-PII** tuyệt đối (`WEB_SPEC.md §1.1`, `BR-002`, `NFR-015`).
-//!
-//! Cấm tuyệt đối lưu định danh bệnh nhân: phân đoạn `P|` (ASTM), `PID|` (HL7),
-//! số CCCD 12 chữ số hoặc chuỗi gắn nhãn thông tin bệnh nhân.
 
 use std::fmt;
 
@@ -9,23 +6,48 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::error::ApiError;
 
-/// Kiểm tra chuỗi thô (ví dụ khung tin LIS hoặc ghi chú kỹ thuật) không chứa
-/// phân đoạn định danh bệnh nhân ASTM (`P|`) hay HL7 (`PID|`).
-///
-/// Khớp với `CHECK` constraint DB: `raw_payload !~ '(\rP\||^P\||PID\|)'`
-/// và chặn bổ sung dòng bắt đầu bằng `\nP|`.
+const PATIENT_SEGMENTS: [&str; 6] = ["P", "PID", "PD1", "NK1", "GT1", "IN1"];
+
+fn trim_frame_markers(value: &str) -> &str {
+    value.trim_matches(|ch: char| {
+        ch.is_whitespace() || matches!(ch, '\u{02}' | '\u{03}' | '\u{17}' | '\u{0b}' | '\u{1c}')
+    })
+}
+
+fn segment_kind(segment: &str) -> Option<&str> {
+    let clean = trim_frame_markers(segment);
+    let clean = clean
+        .strip_prefix(|ch: char| ch.is_ascii_digit())
+        .unwrap_or(clean);
+    clean
+        .split_once('|')
+        .map(|(kind, _)| kind)
+        .filter(|kind| !kind.is_empty())
+}
+
+fn normalized_input(raw: &str) -> String {
+    raw.replace("\\r", "\r").replace("\\n", "\n")
+}
+
+/// Reject all patient identity records, including case, framing, and escaped separators.
 pub fn assert_no_patient_segments(raw: &str) -> Result<(), ApiError> {
-    if raw.starts_with("P|") || raw.contains("\rP|") || raw.contains("\nP|") || raw.contains("PID|")
+    let normalized = normalized_input(raw);
+    if normalized
+        .split(['\r', '\n'])
+        .filter_map(segment_kind)
+        .any(|kind| {
+            PATIENT_SEGMENTS
+                .iter()
+                .any(|blocked| kind.eq_ignore_ascii_case(blocked))
+        })
     {
         return Err(ApiError::pii_rejected(
-            "Từ chối dữ liệu chứa phân đoạn định danh bệnh nhân (ASTM P| hoặc HL7 PID|).",
+            "Từ chối dữ liệu chứa phân đoạn định danh bệnh nhân (Zero-PII).",
         ));
     }
     Ok(())
 }
 
-/// Kiểm tra chuỗi có chứa dãy 12 chữ số liên tiếp (dạng số CCCD Việt Nam)
-/// hoặc từ khóa định danh bệnh nhân rõ ràng.
 fn contains_suspected_patient_pii(value: &str) -> bool {
     let lower = value.to_ascii_lowercase();
     const FORBIDDEN_MARKERS: [&str; 6] = [
@@ -36,11 +58,12 @@ fn contains_suspected_patient_pii(value: &str) -> bool {
         "cccd:",
         "cmnd:",
     ];
-    if FORBIDDEN_MARKERS.iter().any(|m| lower.contains(m)) {
+    if FORBIDDEN_MARKERS
+        .iter()
+        .any(|marker| lower.contains(marker))
+    {
         return true;
     }
-
-    // Dãy đúng 12 chữ số liên tiếp (không kẹp bởi chữ số khác) — mẫu CCCD VN.
     let mut consecutive_digits = 0usize;
     for ch in value.chars() {
         if ch.is_ascii_digit() {
@@ -75,14 +98,14 @@ impl From<ZeroPiiString> for String {
 
 impl ZeroPiiString {
     pub fn try_new(value: impl Into<String>) -> Result<Self, ApiError> {
-        let s = value.into();
-        assert_no_patient_segments(&s)?;
-        if contains_suspected_patient_pii(&s) {
+        let value = value.into();
+        assert_no_patient_segments(&value)?;
+        if contains_suspected_patient_pii(&value) {
             return Err(ApiError::pii_rejected(
                 "Từ chối dữ liệu nghi ngờ chứa thông tin định danh bệnh nhân (Zero-PII).",
             ));
         }
-        Ok(Self(s))
+        Ok(Self(value))
     }
 
     pub fn as_str(&self) -> &str {
@@ -119,15 +142,20 @@ mod tests {
     fn accepts_anonymous_qc_identifier() {
         let ok = ZeroPiiString::try_new("QC-L1-BIO-2026-001").unwrap();
         assert_eq!(ok.as_str(), "QC-L1-BIO-2026-001");
+        assert!(ZeroPiiString::try_new("P").is_ok());
     }
 
     #[test]
-    fn rejects_astm_and_hl7_patient_segments() {
+    fn rejects_patient_segment_variants() {
         for raw in [
             "P|1||BN001||NGUYEN^VAN^A",
-            "H|\\^&|\rP|1||BN001\rO|1|QC1",
-            "H|\\^&|\nP|1||BN001",
-            "MSH|^~\\&|AU480\rPID|1||001234567890||NGUYEN^A",
+            "  p|1||BN001",
+            "\u{02}1p|1||BN001",
+            "H|\\^&|\rPD1|1||BN001\rO|1|QC1",
+            "MSH|^~\\&|AU480\\rpid|1||001234567890||NGUYEN^A",
+            "MSH|^~\\&|AU480\nNK1|1||BN001",
+            "GT1|1||BN001",
+            "IN1|1||BN001",
         ] {
             let err = ZeroPiiString::try_new(raw).unwrap_err();
             assert_eq!(err.code, ErrorCode::PiiRejected);
