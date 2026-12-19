@@ -10,8 +10,8 @@ select plan(10);
 -- 1) Đúng 70 bảng nghiệp vụ trong schema public (M00-M26).
 select is(
   (select count(*)::integer from pg_tables where schemaname = 'public'),
-  70,
-  'Schema public bao gom 70 bang (M00-M26)'
+  71,
+  'Schema public bao gom 71 bang (M00-M29)'
 );
 
 -- 2) Danh sách 70 bảng khớp chính xác danh mục chuẩn v3.0-RS + M15-M26.
@@ -88,9 +88,10 @@ select is(
     'user_menu_settings',
     'users',
     'validation_dossiers',
+    'validation_protocol_guides',
     'validation_studies'
   ]::text[],
-  'Danh sach bang public khop danh phap v3.0-RS, M15-M19 va M21 MOD-013'
+  'Danh sach bang public khop danh phap v3.0-RS, M15-M19 va M21/M29'
 );
 
 -- 3) 62/62 bảng bật ROW LEVEL SECURITY.

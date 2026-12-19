@@ -210,6 +210,8 @@ pub fn validate_file_extension_for_mime(file_name: &str, mime_type: &str) -> Res
         "image/jpeg" => matches!(ext.as_str(), "jpg" | "jpeg"),
         "image/webp" => matches!(ext.as_str(), "webp"),
         "text/csv" => matches!(ext.as_str(), "csv"),
+        "video/mp4" => matches!(ext.as_str(), "mp4"),
+        "video/webm" => matches!(ext.as_str(), "webm"),
         "model/gltf-binary" => matches!(ext.as_str(), "glb"),
         _ => false,
     };
@@ -232,6 +234,8 @@ pub fn validate_magic_bytes(mime_type: &str, head_bytes: &[u8]) -> Result<(), Ap
         "image/webp" => {
             head_bytes.len() >= 12 && &head_bytes[0..4] == b"RIFF" && &head_bytes[8..12] == b"WEBP"
         }
+        "video/mp4" => head_bytes.len() >= 12 && &head_bytes[4..8] == b"ftyp",
+        "video/webm" => head_bytes.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]),
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         | "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" => {
             head_bytes.starts_with(&[b'P', b'K', 0x03, 0x04])
@@ -333,12 +337,23 @@ pub fn build_verifying_s3_key(
 }
 
 /// Kiểm định MIME theo whitelist; chỉ cho `model/gltf-binary` đối với `MOD-007`.
+pub fn is_allowed_validation_video_mime(mime_type: &str) -> bool {
+    matches!(
+        mime_type.trim().to_ascii_lowercase().as_str(),
+        "video/mp4" | "video/webm"
+    )
+}
+
 pub fn validate_mime_type(mime_type: &str, owner_module: &str) -> Result<(), ApiError> {
     let normalized = mime_type.trim().to_ascii_lowercase();
     if BASE_ALLOWED_MIMES.contains(&normalized.as_str()) {
         return Ok(());
     }
     if normalized == "model/gltf-binary" && owner_module.eq_ignore_ascii_case("MOD-007") {
+        return Ok(());
+    }
+    if is_allowed_validation_video_mime(&normalized) && owner_module.eq_ignore_ascii_case("MOD-002")
+    {
         return Ok(());
     }
     Err(ApiError::validation(format!(
@@ -421,6 +436,20 @@ mod tests {
         assert!(validate_magic_bytes("model/gltf-binary", b"glTF\x02\x00\x00\x00").is_ok());
         assert!(validate_magic_bytes("text/csv", b"col1,col2\n1,2\n").is_ok());
         assert!(validate_magic_bytes("text/csv", b"<html><script>x</script></html>").is_err());
+    }
+
+    #[test]
+    fn validation_videos_require_allowed_mime_extension_and_magic_bytes() {
+        assert!(is_allowed_validation_video_mime("video/mp4"));
+        assert!(is_allowed_validation_video_mime("VIDEO/WEBM"));
+        assert!(!is_allowed_validation_video_mime("video/quicktime"));
+        assert!(validate_mime_type("video/mp4", "MOD-002").is_ok());
+        assert!(validate_mime_type("video/mp4", "MOD-011").is_err());
+        assert!(validate_file_extension_for_mime("guide.mp4", "video/mp4").is_ok());
+        assert!(validate_file_extension_for_mime("guide.webm", "video/webm").is_ok());
+        assert!(validate_magic_bytes("video/mp4", b"\0\0\0\x18ftypisomisom").is_ok());
+        assert!(validate_magic_bytes("video/mp4", b"<html>bad</html>").is_err());
+        assert!(validate_magic_bytes("video/webm", &[0x1A, 0x45, 0xDF, 0xA3]).is_ok());
     }
 
     #[test]

@@ -24,8 +24,8 @@ pub use presign::{
 };
 pub use validation::{
     build_staging_s3_key, build_tenant_s3_key, build_verifying_s3_key, compute_sha256_hex,
-    infer_safe_logo_mime_from_key, is_allowed_logo_mime, sanitize_file_name,
-    validate_file_extension_for_mime, validate_file_size, validate_magic_bytes, validate_mime_type,
-    validate_owner_module, validate_sha256_hex, validate_tenant_logo_s3_key,
+    infer_safe_logo_mime_from_key, is_allowed_logo_mime, is_allowed_validation_video_mime,
+    sanitize_file_name, validate_file_extension_for_mime, validate_file_size, validate_magic_bytes,
+    validate_mime_type, validate_owner_module, validate_sha256_hex, validate_tenant_logo_s3_key,
     validate_tenant_s3_key, verify_sha256_bytes,
 };

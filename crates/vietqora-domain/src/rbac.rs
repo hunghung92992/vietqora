@@ -143,6 +143,9 @@ pub struct ScopedPermissions {
     /// Quyền quản lý/soạn thảo SOP & Biểu mẫu tại `/documents` (Cấp 1).
     #[serde(default)]
     pub documents_editor: bool,
+    /// Scoped right to edit protocol validation guides.
+    #[serde(default)]
+    pub validation_guide_editor: bool,
 }
 
 impl ScopedPermissions {
@@ -159,6 +162,10 @@ impl ScopedPermissions {
     /// Kiểm tra thành viên có được chỉ định quản lý tài liệu/SOP (`/documents`).
     pub const fn can_edit_documents(&self) -> bool {
         self.documents_editor
+    }
+
+    pub const fn can_edit_validation_guides(&self) -> bool {
+        self.validation_guide_editor
     }
 }
 
@@ -208,5 +215,14 @@ mod tests {
         assert!(perms.can_edit_knowledge_mod("MOD-005"));
         assert!(!perms.can_edit_knowledge_mod("MOD-007"));
         assert!(perms.can_edit_documents());
+    }
+
+    #[test]
+    fn scoped_validation_guide_editor_defaults_to_false() {
+        let perms: ScopedPermissions = serde_json::from_str(r#"{}"#).unwrap();
+        assert!(!perms.can_edit_validation_guides());
+        let perms: ScopedPermissions =
+            serde_json::from_str(r#"{"validation_guide_editor":true}"#).unwrap();
+        assert!(perms.can_edit_validation_guides());
     }
 }

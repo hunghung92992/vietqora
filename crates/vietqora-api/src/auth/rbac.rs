@@ -62,6 +62,15 @@ pub fn require_documents_edit(ctx: &TenantContext) -> Result<(), ApiError> {
     }
 }
 
+pub fn require_validation_guide_edit(ctx: &TenantContext) -> Result<(), ApiError> {
+    require_write(ctx)?;
+    if ctx.role.may_approve() || ctx.scoped_permissions.can_edit_validation_guides() {
+        Ok(())
+    } else {
+        Err(ApiError::forbidden())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -102,5 +111,22 @@ mod tests {
             .permission_flags
             .push(PermissionFlag::EmergencyUnlockHardlock);
         assert!(require_flag(&staff, PermissionFlag::EmergencyUnlockHardlock).is_ok());
+    }
+
+    #[test]
+    fn validation_guide_edit_all_six_roles_and_scoped_grant() {
+        for role in RoleCode::ALL {
+            let ctx = make_ctx(role);
+            assert_eq!(
+                require_validation_guide_edit(&ctx).is_ok(),
+                role.may_approve()
+            );
+        }
+        let mut staff = make_ctx(RoleCode::LabStaff);
+        staff.scoped_permissions.validation_guide_editor = true;
+        assert!(require_validation_guide_edit(&staff).is_ok());
+        let mut viewer = make_ctx(RoleCode::Viewer);
+        viewer.scoped_permissions.validation_guide_editor = true;
+        assert!(require_validation_guide_edit(&viewer).is_err());
     }
 }

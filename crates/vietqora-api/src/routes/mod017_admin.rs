@@ -293,7 +293,10 @@ async fn create_user(
         _ => None,
     };
 
-    let normalized_scoped = validate_and_normalize_scoped_permissions(req.scoped_permissions)?;
+    let mut normalized_scoped = validate_and_normalize_scoped_permissions(req.scoped_permissions)?;
+    if req.role == RoleCode::Viewer {
+        normalized_scoped.validation_guide_editor = false;
+    }
     validate_viewer_permission_constraints(req.role, &req.permission_flags, &normalized_scoped)?;
 
     // Kiểm tra trước hạn mức & trùng lặp (giảm gọi GoTrue thừa)
@@ -544,11 +547,14 @@ async fn update_user(
             .filter_map(|s| PermissionFlag::from_code(s))
             .collect(),
     };
-    let final_scoped: ScopedPermissions = match normalized_scoped_req {
+    let mut final_scoped: ScopedPermissions = match normalized_scoped_req {
         Some(sp) => sp,
         None if new_role == RoleCode::Viewer => ScopedPermissions::default(),
         None => serde_json::from_value(existing.7).unwrap_or_default(),
     };
+    if new_role == RoleCode::Viewer {
+        final_scoped.validation_guide_editor = false;
+    }
 
     validate_viewer_permission_constraints(new_role, &final_flags, &final_scoped)?;
 

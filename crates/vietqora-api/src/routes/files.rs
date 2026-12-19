@@ -29,13 +29,14 @@ use vietqora_storage::{
     CommitUploadRequest, CommitUploadResponse, DownloadUrlResponse, MAX_FILE_SIZE_BYTES,
     MAX_LOGO_FILE_SIZE_BYTES, ObjectHead, PresignUploadRequest, PresignUploadResponse,
     StorageClient, build_staging_s3_key, build_tenant_s3_key, build_verifying_s3_key,
-    is_allowed_logo_mime, validate_file_extension_for_mime, validate_file_size, validate_mime_type,
-    validate_owner_module, validate_sha256_hex, validate_tenant_s3_key,
+    is_allowed_logo_mime, is_allowed_validation_video_mime, validate_file_extension_for_mime,
+    validate_file_size, validate_mime_type, validate_owner_module, validate_sha256_hex,
+    validate_tenant_s3_key,
 };
 
 use crate::auth::{
     require_documents_edit, require_flag, require_iso2429_chapter_edit, require_knowledge_mod_edit,
-    require_lab_admin, require_write,
+    require_lab_admin, require_validation_guide_edit, require_write,
 };
 use crate::routes::auth::extract_client_ip;
 use crate::routes::mod011_capa::ensure_capa_zero_pii_text;
@@ -246,6 +247,7 @@ async fn ensure_owner_exists_for_upload(
     owner_module: &str,
     owner_id: Uuid,
     slot_code: Option<&str>,
+    mime_type: &str,
 ) -> Result<(), ApiError> {
     if owner_module == "MOD-014" {
         let exists: bool = sqlx::query_scalar(
@@ -277,7 +279,29 @@ async fn ensure_owner_exists_for_upload(
             ensure_capa_accepts_evidence(tx, tenant_id, ctx, owner_id, slot_code).await?;
         }
     } else if owner_module == "MOD-002" {
-        ensure_validation_dossier_accepts_evidence(tx, tenant_id, ctx, owner_id).await?;
+        if slot_code == Some("VALIDATION_GUIDE_VIDEO") {
+            require_validation_guide_edit(ctx)?;
+            if !is_allowed_validation_video_mime(mime_type) {
+                return Err(ApiError::validation("Chỉ chấp nhận video MP4 hoặc WebM."));
+            }
+            let exists: Option<Uuid> = sqlx::query_scalar("SELECT id FROM public.validation_protocol_guides WHERE tenant_id=$1 AND id=$2 FOR SHARE")
+                .bind(tenant_id).bind(owner_id).fetch_optional(tx.tx_mut().as_mut()).await.map_err(|e| {
+                    tracing::error!(error=%e,%tenant_id,%owner_id,"guide video owner check failed");
+                    ApiError::database_unavailable()
+                })?;
+            if exists.is_none() {
+                return Err(ApiError::not_found(
+                    "Không tìm thấy hướng dẫn protocol trong Lab.",
+                ));
+            }
+        } else {
+            if is_allowed_validation_video_mime(mime_type) {
+                return Err(ApiError::validation(
+                    "Hồ sơ XNGTSD thông thường không nhận video.",
+                ));
+            }
+            ensure_validation_dossier_accepts_evidence(tx, tenant_id, ctx, owner_id).await?;
+        }
     }
     Ok(())
 }
@@ -626,6 +650,18 @@ async fn presign_upload(
 
     let owner_module = validate_owner_module(&req.owner_module)?;
     let slot_code = validate_slot_code(req.slot_code.as_deref())?;
+    if owner_module == "MOD-002"
+        && slot_code
+            .as_deref()
+            .is_some_and(|s| s.eq_ignore_ascii_case("VALIDATION_GUIDE_VIDEO"))
+    {
+        require_validation_guide_edit(&ctx)?;
+        if !is_allowed_validation_video_mime(&req.mime_type) {
+            return Err(ApiError::validation(
+                "Slot video hướng dẫn chỉ chấp nhận video/mp4 hoặc video/webm.",
+            ));
+        }
+    }
     require_module_upload_permission(&ctx, &owner_module, slot_code.as_deref())?;
 
     validate_file_size(req.file_size_bytes)?;
@@ -684,6 +720,7 @@ async fn presign_upload(
         &owner_module,
         req.owner_id,
         slot_code.as_deref(),
+        &normalized_mime,
     )
     .await?;
 
@@ -776,9 +813,16 @@ async fn load_pending_file(
 
     // Pre-check nhanh trạng thái thực thể cha cho PENDING_UPLOAD trước khi tiến hành tải/hash S3 (lên tới 50 MiB)
     if row.9 == "PENDING_UPLOAD"
-        && let Err(owner_err) =
-            ensure_owner_exists_for_upload(&mut tx, tenant_id, ctx, &row.1, row.2, row.3.as_deref())
-                .await
+        && let Err(owner_err) = ensure_owner_exists_for_upload(
+            &mut tx,
+            tenant_id,
+            ctx,
+            &row.1,
+            row.2,
+            row.3.as_deref(),
+            &row.5,
+        )
+        .await
     {
         if matches!(
             owner_err.code,
@@ -931,6 +975,7 @@ async fn finalize_commit_tx(
         &pending.owner_module,
         pending.owner_id,
         pending.slot_code.as_deref(),
+        &pending.mime_type,
     )
     .await
     {

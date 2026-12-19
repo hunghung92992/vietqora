@@ -12,6 +12,9 @@ mod dossiers;
 mod dossiers_write;
 mod dto;
 mod guard;
+mod guide_model;
+mod guide_url;
+pub(crate) mod guides;
 mod integrity;
 mod lifecycle;
 mod lock;
@@ -50,6 +53,7 @@ pub(crate) use pii::{ensure_validation_zero_pii_json, ensure_validation_zero_pii
 pub fn router() -> Router<AppState> {
     Router::new()
         .merge(catalog::router())
+        .merge(guides::router())
         .merge(dossiers::router())
         .merge(dossiers_write::router())
         .merge(studies_compute::router())
