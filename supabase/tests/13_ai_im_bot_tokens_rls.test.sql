@@ -66,8 +66,8 @@ select is(
         'touch_ai_im_bot_token_last_used'
       )
       and prosecdef
-      and proconfig @> array['search_path=pg_catalog, public']),
-  2, '2 hàm SECURITY DEFINER của M26 cố định search_path = pg_catalog, public'
+      and proconfig @> array['search_path=pg_catalog, public, app']),
+  2, '2 hàm SECURITY DEFINER của M26 cố định search_path = pg_catalog, public, app'
 );
 select ok(
   (select count(*) = 0 from pg_policies

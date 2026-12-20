@@ -2,7 +2,7 @@
 //!
 //! Chỉ đọc theo tên biến chuẩn trong `.env.example`, tuyệt đối không hardcode bí mật.
 
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 
 use vietqora_storage::StorageConfig;
 
@@ -29,6 +29,8 @@ pub struct Config {
     pub storage: Option<StorageConfig>,
     pub ai: Option<AiConfig>,
     pub cors_allowed_origins: Vec<String>,
+    pub trusted_proxy_ips: Vec<IpAddr>,
+    pub rate_limit_max_per_min: Option<usize>,
     pub database_max_connections: u32,
     pub rust_log: String,
 }
@@ -57,6 +59,8 @@ impl std::fmt::Debug for Config {
             .field("storage", &self.storage)
             .field("ai", &self.ai)
             .field("cors_allowed_origins", &self.cors_allowed_origins)
+            .field("trusted_proxy_ips", &self.trusted_proxy_ips)
+            .field("rate_limit_max_per_min", &self.rate_limit_max_per_min)
             .field("database_max_connections", &self.database_max_connections)
             .field("rust_log", &self.rust_log)
             .finish()
@@ -153,6 +157,34 @@ impl Config {
             .filter(|s| !s.is_empty())
             .collect();
 
+        let trusted_proxy_ips = match var("TRUSTED_PROXY_IPS") {
+            None => Vec::new(),
+            Some(raw) => raw
+                .split(',')
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(|value| {
+                    value
+                        .parse::<IpAddr>()
+                        .map_err(|error| ConfigError::Invalid {
+                            name: "TRUSTED_PROXY_IPS",
+                            reason: error.to_string(),
+                        })
+                })
+                .collect::<Result<Vec<_>, _>>()?,
+        };
+        let rate_limit_max_per_min = match var("RATE_LIMIT_MAX_PER_MIN") {
+            None => None,
+            Some(value) => Some(
+                value
+                    .parse::<usize>()
+                    .map_err(|error| ConfigError::Invalid {
+                        name: "RATE_LIMIT_MAX_PER_MIN",
+                        reason: error.to_string(),
+                    })?,
+            ),
+        };
+
         let database_max_connections = match var("DATABASE_MAX_CONNECTIONS") {
             Some(v) => v
                 .parse()
@@ -177,6 +209,8 @@ impl Config {
             storage,
             ai,
             cors_allowed_origins,
+            trusted_proxy_ips,
+            rate_limit_max_per_min,
             database_max_connections,
             rust_log,
         })

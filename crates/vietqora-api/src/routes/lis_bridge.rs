@@ -4,7 +4,7 @@
 //! Edge request gets its tenant only from the verified device token; admin
 //! requests get their tenant only from the JWT middleware extension.
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::routing::{delete, get, patch, post};
 use axum::{Extension, Json, Router};
@@ -63,7 +63,7 @@ pub fn edge_router() -> Router<AppState> {
         .route("/api/v1/lis-bridge/edge/ingest", post(edge_ingest))
         .route(
             "/api/v1/lis-bridge/edge/archive/report",
-            post(edge_archive_report),
+            post(edge_archive_report).layer(DefaultBodyLimit::max(12 * 1024 * 1024)),
         )
         .route(
             "/api/v1/lis-bridge/edge/commands/{id}/ack",
@@ -210,6 +210,8 @@ async fn edge_archive_report(
     if req.scrubbed_payload.len() > 10 * 1024 * 1024 {
         return Err(ApiError::validation("Khung tin vượt quá 10 MB."));
     }
+    let text = String::from_utf8_lossy(&req.scrubbed_payload).into_owned();
+    vietqora_domain::ZeroPiiString::try_new(text)?;
     let mut tx = TenantTx::begin(&state.db, &ctx).await?;
     let entry = LisEdgeArchiveEntry {
         id: Uuid::new_v4(),

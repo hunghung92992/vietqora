@@ -7,6 +7,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::error::ApiError;
 
 const PATIENT_SEGMENTS: [&str; 6] = ["P", "PID", "PD1", "NK1", "GT1", "IN1"];
+const EMBEDDED_HL7_SEGMENTS: [&str; 5] = ["PID|", "PD1|", "NK1|", "GT1|", "IN1|"];
 
 fn trim_frame_markers(value: &str) -> &str {
     value.trim_matches(|ch: char| {
@@ -29,18 +30,20 @@ fn normalized_input(raw: &str) -> String {
     raw.replace("\\r", "\r").replace("\\n", "\n")
 }
 
-/// Reject all patient identity records, including case, framing, and escaped separators.
+/// Reject all patient identity records, including case, framing, embedded HL7 segments, and escaped separators.
 pub fn assert_no_patient_segments(raw: &str) -> Result<(), ApiError> {
     let normalized = normalized_input(raw);
-    if normalized
+    let upper = normalized.to_ascii_uppercase();
+    let has_embedded_hl7 = EMBEDDED_HL7_SEGMENTS.iter().any(|seg| upper.contains(seg));
+    let has_line_segment = normalized
         .split(['\r', '\n'])
         .filter_map(segment_kind)
         .any(|kind| {
             PATIENT_SEGMENTS
                 .iter()
                 .any(|blocked| kind.eq_ignore_ascii_case(blocked))
-        })
-    {
+        });
+    if has_embedded_hl7 || has_line_segment {
         return Err(ApiError::pii_rejected(
             "Từ chối dữ liệu chứa phân đoạn định danh bệnh nhân (Zero-PII).",
         ));
@@ -156,6 +159,8 @@ mod tests {
             "MSH|^~\\&|AU480\nNK1|1||BN001",
             "GT1|1||BN001",
             "IN1|1||BN001",
+            "Khung tin lỗi PID|1||BN001^NGUYEN^VAN^A",
+            "Khung tin lỗi pid|1||BN001",
         ] {
             let err = ZeroPiiString::try_new(raw).unwrap_err();
             assert_eq!(err.code, ErrorCode::PiiRejected);

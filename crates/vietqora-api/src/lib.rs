@@ -6,10 +6,13 @@ pub mod auth;
 pub mod config;
 pub mod config_ai;
 pub mod routes;
+pub mod security_mw;
 pub mod state;
 
+use crate::security_mw::{normalize_payload_limit, request_timeout, security_rate_limit};
 use axum::Router;
 use axum::body::Body;
+use axum::extract::DefaultBodyLimit;
 use axum::http::{HeaderName, HeaderValue, Method, Request, header};
 use axum::middleware;
 use axum::response::Response;
@@ -43,7 +46,11 @@ pub fn build_router(state: AppState, cors_allowed_origins: &[String]) -> Router 
         .merge(edge)
         .merge(im_bridge)
         .merge(protected)
-        .with_state(state)
+        .with_state(state.clone())
+        .layer(DefaultBodyLimit::max(2 * 1024 * 1024))
+        .layer(middleware::from_fn(normalize_payload_limit))
+        .layer(middleware::from_fn(request_timeout))
+        .layer(middleware::from_fn_with_state(state, security_rate_limit))
         .layer(cors_layer(cors_allowed_origins))
         .layer(middleware::from_fn(security_headers))
         .layer(TraceLayer::new_for_http())

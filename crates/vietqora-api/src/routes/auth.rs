@@ -12,6 +12,7 @@
 //!   * `POST /api/v1/auth/logout`
 //!   * `GET  /api/v1/me`
 
+use std::net::IpAddr;
 use std::time::{Duration, Instant};
 
 use axum::extract::{Query, State};
@@ -1583,19 +1584,39 @@ async fn record_auth_audit(
     Ok(())
 }
 
-pub(crate) fn extract_client_ip(headers: &HeaderMap) -> Option<String> {
-    if let Some(xff) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok())
-        && let Some(first) = xff.split(',').next().map(str::trim)
-        && !first.is_empty()
-    {
-        return Some(first.to_owned());
+/// Resolves the client address only when the direct peer is a configured trusted proxy.
+/// Without a trusted peer, forwarded headers are untrusted and ignored.
+pub fn extract_client_ip_with_trust(
+    headers: &HeaderMap,
+    peer_ip: Option<IpAddr>,
+    trusted_proxies: &[IpAddr],
+) -> Option<String> {
+    let peer = peer_ip?;
+    if trusted_proxies.contains(&peer) {
+        if let Some(xff) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
+            if let Some(client) = xff
+                .split(',')
+                .map(str::trim)
+                .find_map(|value| value.parse::<IpAddr>().ok())
+            {
+                return Some(client.to_string());
+            }
+        }
+        if let Some(real_ip) = headers
+            .get("x-real-ip")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|value| value.trim().parse::<IpAddr>().ok())
+        {
+            return Some(real_ip.to_string());
+        }
     }
-    headers
-        .get("x-real-ip")
-        .and_then(|v| v.to_str().ok())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
+    Some(peer.to_string())
+}
+
+/// Backwards-compatible helper for handlers without a connection-info extractor.
+/// It deliberately returns `None` instead of trusting spoofable forwarded headers.
+pub(crate) fn extract_client_ip(_headers: &HeaderMap) -> Option<String> {
+    None
 }
 
 fn extract_user_agent(headers: &HeaderMap) -> Option<String> {
