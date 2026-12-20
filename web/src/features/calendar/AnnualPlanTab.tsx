@@ -1,5 +1,5 @@
 import * as React from "react";
-import { LockKeyhole, Plus, Save } from "lucide-react";
+import { Download, LockKeyhole, Plus, Save } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -50,10 +50,11 @@ export function AnnualPlanTab({ permissions }: { permissions: CalendarPermission
     mutationFn: () => calendarApi.approvePlan(year),
     onSuccess: () => void client.invalidateQueries({ queryKey: ["mod015", "plans"] }),
   });
+  const exportPlan = useMutation({ mutationFn: ({ format }: { format: "docx" | "xlsx" }) => calendarApi.downloadAnnualPlan(year, format) });
 
   const plan = (plans.data ?? []).find((item) => item.plan_year === year);
   const items = planItems(plan?.items_json);
-  const error = plans.error ?? save.error ?? approve.error;
+  const error = plans.error ?? save.error ?? approve.error ?? exportPlan.error;
 
   const openEditor = () => {
     setTitle(plan?.title ?? `Kế hoạch chất lượng năm ${year}`);
@@ -97,6 +98,7 @@ export function AnnualPlanTab({ permissions }: { permissions: CalendarPermission
                 <LockKeyhole className="size-3.5" aria-hidden="true" /> Phê duyệt & khóa
               </Button>
             ) : null}
+            {plan ? <><Button size="sm" variant="outline" onClick={() => exportPlan.mutate({ format: "docx" })} disabled={exportPlan.isPending}><Download className="size-3.5" aria-hidden="true" /> Xuất DOCX</Button><Button size="sm" variant="outline" onClick={() => exportPlan.mutate({ format: "xlsx" })} disabled={exportPlan.isPending}><Download className="size-3.5" aria-hidden="true" /> Xuất Excel</Button></> : null}
           </div>
         </CardHeader>
         <CardContent>

@@ -72,9 +72,12 @@ export function ScheduleHandoverTab({ permissions }: { permissions: CalendarPerm
     onSuccess: () => void client.invalidateQueries({ queryKey: ["mod015", "events"] }),
   });
   const downloadIcs = useMutation({ mutationFn: calendarApi.downloadIcs });
+  const [exportMonth, setExportMonth] = React.useState(new Date().getMonth() + 1);
+  const [exportYear, setExportYear] = React.useState(new Date().getFullYear());
+  const downloadMonth = useMutation({ mutationFn: () => calendarApi.downloadMonthlyCalendar(exportYear, exportMonth) });
 
   const list = events.data ?? [];
-  const err = events.error ?? saveEvent.error ?? removeEvent.error ?? downloadIcs.error;
+  const err = events.error ?? saveEvent.error ?? removeEvent.error ?? downloadIcs.error ?? downloadMonth.error;
 
   return (
     <div className="space-y-4">
@@ -102,6 +105,9 @@ export function ScheduleHandoverTab({ permissions }: { permissions: CalendarPerm
             <Button size="sm" variant="outline" onClick={() => downloadIcs.mutate()} disabled={downloadIcs.isPending}>
               <Download className="size-3.5" aria-hidden="true" /> {downloadIcs.isPending ? "Đang tải…" : "Tải lịch .ics"}
             </Button>
+            <label className="flex items-center gap-1.5 text-xs font-medium">Tháng <Input className="h-9 w-16 tabular-nums" type="number" min={1} max={12} value={exportMonth} onChange={(event) => setExportMonth(Number(event.target.value))} /></label>
+            <label className="flex items-center gap-1.5 text-xs font-medium">Năm <Input className="h-9 w-20 tabular-nums" type="number" min={2000} max={2200} value={exportYear} onChange={(event) => setExportYear(Number(event.target.value))} /></label>
+            <Button size="sm" variant="outline" onClick={() => downloadMonth.mutate()} disabled={downloadMonth.isPending}><Download className="size-3.5" aria-hidden="true" /> {downloadMonth.isPending ? "Đang tải…" : "Xuất lịch tháng (DOCX)"}</Button>
           </div>
         </CardHeader>
         <CardContent className="p-0">

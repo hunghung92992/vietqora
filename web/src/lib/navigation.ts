@@ -180,7 +180,6 @@ export const NAV_GROUPS: NavGroupDef[] = [
         label: "Báo cáo & Phân Tích",
         moduleCode: "MOD-016",
         icon: BarChart3,
-        phase: "GĐ 4",
       },
       {
         to: "/system-admin",

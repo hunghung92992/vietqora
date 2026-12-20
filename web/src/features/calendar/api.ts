@@ -33,6 +33,8 @@ export const calendarApi = {
   listPlans: () => apiRequest<AnnualPlan[]>("/calendar/annual-plans"),
   savePlan: (year: number, body: PlanInput) => apiRequest<{ id: string; plan_year: number }>(`/calendar/annual-plans/${year}`, { method: "PUT", body }),
   approvePlan: (year: number) => apiRequest<{ id: string; status: "LOCKED"; sha256: string }>(`/calendar/annual-plans/${year}/approve`, { method: "POST" }),
+  downloadAnnualPlan: (year: number, format: "docx" | "xlsx") => downloadBinaryFile(`/calendar/annual-plans/${year}/export?format=${format}`, `annual-plan-${year}.${format}`),
+  downloadMonthlyCalendar: (year: number, month: number) => downloadBinaryFile(`/calendar/monthly/export?year=${year}&month=${month}`, `calendar-${year}-${String(month).padStart(2, "0")}.docx`),
 };
 
 export type AlertAction = (item: AlertItem) => Promise<unknown>;

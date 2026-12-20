@@ -54,6 +54,9 @@ const ModulePlaceholderPage = lazy(() =>
     default: m.ModulePlaceholderPage,
   })),
 );
+const ReportsPage = lazy(() =>
+  import("@/features/reports/ReportsPage").then((m) => ({ default: m.ReportsPage })),
+);
 const CalendarPage = lazy(() =>
   import("@/features/calendar/CalendarPage").then((m) => ({ default: m.CalendarPage })),
 );
@@ -177,18 +180,7 @@ export function App() {
                     </ErrorBoundary>
                   }
                 />
-                <Route
-                  path="/reports"
-                  element={
-                    <ModulePlaceholderPage
-                      moduleCode="MOD-016"
-                      phase="Giai đoạn 4 · Bước 4.2"
-                      title="Báo cáo BI & Phân tích Tổng hợp (18 Phân hệ)"
-                      description="6 trụ cột chỉ số chất lượng Executive QIs, Gói Xem xét của Lãnh đạo (Management Review Pack) và đối sánh Đa Lab cho Super Admin."
-                      plannedEndpoint="/api/v1/reports/qis, /api/v1/reports/management-review/export"
-                    />
-                  }
-                />
+                <Route path="/reports" element={<ErrorBoundary><ReportsPage /></ErrorBoundary>} />
                 <Route
                   path="/slides"
                   element={<ErrorBoundary><SlidesPage /></ErrorBoundary>}
