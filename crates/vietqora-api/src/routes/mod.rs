@@ -6,6 +6,7 @@
 pub mod api_v1;
 pub mod assistant;
 pub mod auth;
+pub mod dashboard;
 pub mod eqa;
 pub mod files;
 pub mod health;
@@ -20,5 +21,6 @@ pub mod mod014_inventory;
 pub mod mod015;
 pub mod mod017_admin;
 pub mod mod018_audit;
+pub mod reports;
 pub mod super_labs;
 pub mod validation;

@@ -14,8 +14,9 @@ use crate::routes::lis_bridge;
 use vietqora_domain::{ApiError, ApiResponse};
 
 use crate::routes::{
-    assistant, auth, eqa, files, iqc, knowledge, mod003_catalogs, mod003_lis_maps, mod011_capa,
-    mod014_equipment, mod014_inventory, mod015, mod017_admin, mod018_audit, super_labs, validation,
+    assistant, auth, dashboard, eqa, files, iqc, knowledge, mod003_catalogs, mod003_lis_maps,
+    mod011_capa, mod014_equipment, mod014_inventory, mod015, mod017_admin, mod018_audit, reports,
+    super_labs, validation,
 };
 use crate::state::AppState;
 
@@ -23,6 +24,8 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/api/v1/ping", get(ping))
         .merge(auth::protected_router())
+        .merge(dashboard::router())
+        .merge(reports::router())
         .merge(super_labs::router())
         .merge(mod003_catalogs::router())
         .merge(iqc::router())
