@@ -49,11 +49,6 @@ const CapaPage = lazy(() =>
     default: m.CapaPage,
   })),
 );
-const ModulePlaceholderPage = lazy(() =>
-  import("@/pages/ModulePlaceholderPage").then((m) => ({
-    default: m.ModulePlaceholderPage,
-  })),
-);
 const ReportsPage = lazy(() =>
   import("@/features/reports/ReportsPage").then((m) => ({ default: m.ReportsPage })),
 );
@@ -95,6 +90,9 @@ const ArticlesPage = lazy(() =>
 );
 const Iso2429Page = lazy(() =>
   import("@/features/iso2429/Iso2429Page").then((m) => ({ default: m.Iso2429Page })),
+);
+const DocumentsPage = lazy(() =>
+  import("@/features/documents/DocumentsPage").then((m) => ({ default: m.DocumentsPage })),
 );
 
 const queryClient = new QueryClient({
@@ -221,13 +219,9 @@ export function App() {
                 <Route
                   path="/documents"
                   element={
-                    <ModulePlaceholderPage
-                      moduleCode="DOC"
-                      phase="Giai đoạn 5 · Bước 5.2"
-                      title="Quản lý Tài liệu, SOP & Biểu mẫu"
-                      description="Phân quyền 2 cấp bậc, đồng bộ 2 chiều với 12 ngăn 2429-BYT, Obsolete Lock và xác nhận đã đọc."
-                      plannedEndpoint="/api/v1/documents, /api/v1/documents/{id}/publish, /api/v1/documents/{id}/ack"
-                    />
+                    <ErrorBoundary>
+                      <DocumentsPage />
+                    </ErrorBoundary>
                   }
                 />
               </Route>

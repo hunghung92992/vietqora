@@ -135,7 +135,6 @@ export const NAV_GROUPS: NavGroupDef[] = [
         label: "Tài liệu & SOP",
         moduleCode: "DOC",
         icon: FileCheck2,
-        phase: "GĐ 5",
       },
     ],
   },
