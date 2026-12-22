@@ -260,6 +260,32 @@ async fn ensure_owner_exists_for_upload(
                 "Không tìm thấy phòng xét nghiệm tương ứng với tệp bằng chứng.",
             ));
         }
+        "MOD-004" if owner_id != tenant_id => {
+            let status: Option<String> = sqlx::query_scalar(
+                "SELECT status FROM public.iso2429_cabinets WHERE tenant_id = $1 AND id = $2 FOR SHARE",
+            )
+            .bind(tenant_id)
+            .bind(owner_id)
+            .fetch_optional(tx.tx_mut().as_mut())
+            .await
+            .map_err(|e| {
+                tracing::error!(error = %e, %tenant_id, %owner_id, "ensure_owner_exists_for_upload: lỗi kiểm MOD-004 owner");
+                ApiError::database_unavailable()
+            })?;
+            match status.as_deref() {
+                None => {
+                    return Err(ApiError::not_found(
+                        "Không tìm thấy tủ hồ sơ 2429-BYT tương ứng trong phòng xét nghiệm.",
+                    ));
+                }
+                Some("LOCKED") => {
+                    return Err(ApiError::record_locked(
+                        "Tủ hồ sơ 2429-BYT đã khóa bất biến (LOCKED), không thể tải thêm bằng chứng.",
+                    ));
+                }
+                _ => {}
+            }
+        }
         _ => {}
     }
 

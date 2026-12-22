@@ -11,6 +11,7 @@ pub mod eqa;
 pub mod files;
 pub mod health;
 pub mod iqc;
+pub mod iso2429;
 pub mod knowledge;
 pub mod lis_bridge;
 pub mod mod003_catalogs;

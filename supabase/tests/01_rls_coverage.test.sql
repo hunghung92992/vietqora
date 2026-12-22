@@ -10,8 +10,8 @@ select plan(10);
 -- 1) Đúng 70 bảng nghiệp vụ trong schema public (M00-M26).
 select is(
   (select count(*)::integer from pg_tables where schemaname = 'public'),
-  73,
-  'Schema public bao gom 73 bang (M00-M31)'
+  88,
+  'Schema public bao gom 88 bang (M00-M33)'
 );
 
 -- 2) Danh sách 70 bảng khớp chính xác danh mục chuẩn v3.0-RS + M15-M26.
@@ -34,15 +34,22 @@ select is(
     'calendar_events',
     'capa_actions',
     'capa_tickets',
+    'critical_value_logs',
+    'custom_quality_indicators',
+    'data_transmission_audit_logs',
     'document_acknowledgements',
     'edge_sync_states',
+    'env_monitoring_logs',
     'eqa_programs',
     'eqa_results',
     'eqa_rounds',
     'equipment',
     'equipment_maintenance_logs',
     'evidence_files',
+    'external_referral_labs',
+    'improvement_projects',
     'inv_stock_transactions',
+    'inventory_item_regulatory_docs',
     'inventory_items',
     'inventory_lots',
     'inventory_procurement_prices',
@@ -67,6 +74,7 @@ select is(
     'iqc_westgard_configs',
     'iso2429_cabinets',
     'iso2429_evaluations',
+    'iso2429_evidence_items',
     'knowledge_items',
     'knowledge_practice_logs',
     'lis_channel_mappings',
@@ -79,8 +87,15 @@ select is(
     'lis_edge_commands',
     'lis_ingest_batches',
     'lis_quarantine_items',
+    'personnel_dossier_records',
+    'personnel_profiles',
     'qc_lots',
     'quality_annual_plans',
+    'risk_register_items',
+    'safety_equipment_checks',
+    'sample_rejection_logs',
+    'satisfaction_responses',
+    'satisfaction_surveys',
     'saved_reports',
     'shift_handovers',
     'sop_documents',
