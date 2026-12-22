@@ -1,6 +1,9 @@
 use super::evidence_links::{
-    EvidenceDto, EvidenceInsertParams, build_related_map, insert_evidence_row,
-    resolve_related_codes, row_to_dto, sort_criterion_codes, validate_evidence_url,
+    EvidenceDto, EvidenceInsertParams, build_related_map, insert_evidence_row, row_to_dto,
+};
+use super::evidence_validate::{
+    ensure_cabinet_unlocked, resolve_related_codes, sort_criterion_codes, validate_evidence_url,
+    validate_sub_item_codes,
 };
 use super::support::{
     audit, clean_text, db_error, edit_gate, is_level1_manager, module_gate, read_gate, write_gate,
@@ -42,6 +45,8 @@ struct EvidenceCreate {
     sop_document_id: Option<Uuid>,
     live_link_json: Option<Value>,
     file_name_snapshot: Option<String>,
+    description: Option<String>,
+    sub_item_codes: Option<Vec<String>>,
     sha256: String,
     related_criteria: Option<Vec<String>>,
 }
@@ -66,7 +71,7 @@ async fn list_evidence(
     module_gate(&mut tx, &ctx).await?;
     let tenant = tx.tenant_id();
     let mut sql = String::from(
-        "SELECT e.id,e.criterion_code,e.chapter_no,e.evidence_scope,e.fiscal_year,e.valid_from_year,e.valid_until_year,e.status,e.source_kind,e.evidence_file_id,e.sop_document_id,e.live_link_json,e.file_name_snapshot,f.mime_type,e.sha256 FROM public.iso2429_evidence_items e LEFT JOIN public.evidence_files f ON f.tenant_id=e.tenant_id AND f.id=e.evidence_file_id WHERE e.tenant_id=$1 AND e.status<>'ARCHIVED' AND (e.fiscal_year=$2 OR e.evidence_scope='MULTI_YEAR')",
+        "SELECT e.id,e.criterion_code,e.chapter_no,e.evidence_scope,e.fiscal_year,e.valid_from_year,e.valid_until_year,e.status,e.source_kind,e.evidence_file_id,e.sop_document_id,e.live_link_json,e.file_name_snapshot,e.description,e.sub_item_codes,f.mime_type,e.sha256 FROM public.iso2429_evidence_items e LEFT JOIN public.evidence_files f ON f.tenant_id=e.tenant_id AND f.id=e.evidence_file_id WHERE e.tenant_id=$1 AND e.status<>'ARCHIVED' AND (e.fiscal_year=$2 OR e.evidence_scope='MULTI_YEAR')",
     );
     if query.chapter.is_some() {
         sql.push_str(" AND e.chapter_no=$3");
@@ -145,6 +150,12 @@ async fn create_evidence(
     for (rch, _) in &resolved_rel {
         edit_gate(&ctx, *rch)?;
     }
+    let sub_item_codes =
+        validate_sub_item_codes(manifest, &req.criterion_code, req.sub_item_codes.as_deref())?;
+    let description = match req.description {
+        Some(ref d) if !d.trim().is_empty() => clean_text(d, "Nội dung diễn giải", 1, 4000)?,
+        _ => String::new(),
+    };
     let status = req.status.unwrap_or_else(|| "ACTIVE".to_owned());
     if !matches!(req.evidence_scope.as_str(), "MULTI_YEAR" | "ANNUAL")
         || !matches!(req.source_kind.as_str(), "S3" | "SOP" | "LIVE_LINK")
@@ -174,25 +185,7 @@ async fn create_evidence(
     let mut tx = TenantTx::begin(&state.db, &ctx).await?;
     module_gate(&mut tx, &ctx).await?;
     let tenant = tx.tenant_id();
-    if let Some(cab_id) = req.cabinet_id {
-        let cab_st: Option<String> = sqlx::query_scalar(
-            "SELECT status FROM public.iso2429_cabinets WHERE tenant_id=$1 AND id=$2 FOR SHARE",
-        )
-        .bind(tenant)
-        .bind(cab_id)
-        .fetch_optional(tx.tx_mut().as_mut())
-        .await
-        .map_err(|e| db_error(e, "check cabinet"))?;
-        match cab_st.as_deref() {
-            None => return Err(ApiError::not_found("Không tìm thấy tủ hồ sơ 2429-BYT.")),
-            Some("LOCKED") => {
-                return Err(ApiError::record_locked(
-                    "Tủ hồ sơ 2429-BYT đã LOCKED, không thể thêm bằng chứng.",
-                ));
-            }
-            _ => {}
-        }
-    }
+    ensure_cabinet_unlocked(&mut tx, tenant, req.cabinet_id, true).await?;
     let mut sha256 = req.sha256;
     let mut mime_type: Option<String> = None;
     let mut file_name = match req.file_name_snapshot {
@@ -235,7 +228,13 @@ async fn create_evidence(
     for (rch, rcode) in &resolved_rel {
         targets.push((Uuid::new_v4(), *rch, rcode.clone()));
     }
+    let empty_subs: [String; 0] = [];
     for (row_id, target_ch, target_code) in &targets {
+        let row_subs: &[String] = if *row_id == id {
+            &sub_item_codes
+        } else {
+            &empty_subs
+        };
         insert_evidence_row(
             &mut tx,
             &EvidenceInsertParams {
@@ -254,6 +253,8 @@ async fn create_evidence(
                 sop_document_id: req.sop_document_id,
                 live_link_json: &live_link_json,
                 file_name: &file_name,
+                description: &description,
+                sub_item_codes: row_subs,
                 sha256: &sha256,
                 created_by: ctx.user_id,
             },
@@ -287,6 +288,8 @@ async fn create_evidence(
         sop_document_id: req.sop_document_id,
         live_link_json,
         file_name_snapshot: file_name,
+        description,
+        sub_item_codes,
         mime_type,
         sha256,
         related_criteria,

@@ -10,6 +10,7 @@ import {
   formatCriterionText,
   formatPct,
   formatQualityLevel,
+  formatSubItemLabel,
 } from "./constants";
 import type { CabinetScoreResult, ChapterScoreSummary, EvaluationSummaryDto } from "./types";
 
@@ -187,8 +188,28 @@ export function CriteriaTable({
                   <div className="font-medium leading-snug text-foreground">
                     {formatCriterionText(ev.criterion_code, ev.title)}
                   </div>
+                  {ev.sub_item_defs.length > 0 && (
+                    <ul className="mt-1.5 space-y-0.5 border-l-2 border-primary/25 pl-2.5 text-[11px] text-muted-foreground">
+                      {ev.sub_item_defs.map((sub) => {
+                        const passed = ev.sub_items_json.some((s) => s.code === sub.code && s.passed);
+                        return (
+                          <li key={sub.code} className="flex items-start gap-1.5 leading-snug">
+                            <span
+                              aria-hidden="true"
+                              className={`mt-1 inline-block size-1.5 shrink-0 rounded-full ${
+                                passed ? "bg-green-600" : "bg-muted-foreground/40"
+                              }`}
+                            />
+                            <span className={passed ? "text-foreground" : undefined}>
+                              {formatSubItemLabel(sub.code, sub.title)}
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
                   {ev.comment && (
-                    <div className="mt-0.5 line-clamp-1 text-[11px] text-muted-foreground">
+                    <div className="mt-1 line-clamp-1 text-[11px] text-muted-foreground">
                       {ev.comment}
                     </div>
                   )}

@@ -82,6 +82,8 @@ export interface EvidenceDto {
   sop_document_id: string | null;
   live_link_json: Record<string, unknown> | null;
   file_name_snapshot: string;
+  description: string;
+  sub_item_codes: string[];
   mime_type: string | null;
   sha256: string;
   related_criteria?: string[];
@@ -89,6 +91,8 @@ export interface EvidenceDto {
 
 export interface EvidencePatchPayload {
   file_name_snapshot?: string;
+  description?: string;
+  sub_item_codes?: string[];
   live_link_json?: Record<string, unknown>;
   status?: "ACTIVE" | "SUPERSEDED" | "ARCHIVED";
   valid_from_year?: number;

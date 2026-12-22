@@ -16,6 +16,8 @@ import {
   formatCriterionText,
   formatPct,
   formatQualityLevel,
+  formatSubItemLabel,
+  formatValidityRange,
   getEmbeddableLinkUrl,
   getSafeExternalUrl,
   isAudioEvidence,
@@ -91,6 +93,11 @@ test("ISO2429_CHAPTERS has 12 sequential chapters, clean hints, and numeric code
     getEmbeddableLinkUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ"),
     "https://www.youtube.com/embed/dQw4w9WgXcQ",
   );
+  assert.equal(formatValidityRange(2026, null), "2026+");
+  assert.equal(formatValidityRange(2026, 2026), "Năm 2026");
+  assert.equal(formatValidityRange(2026, 2028), "2026–2028");
+  assert.equal(formatSubItemLabel("1.8.a", "a) Tuyên bố chính sách"), "a) Tuyên bố chính sách");
+  assert.equal(formatSubItemLabel("1.8.b", "Cấu trúc hệ thống"), "b) Cấu trúc hệ thống");
 });
 
 test("RBAC enforces Inspector View, VIEWER read-only, scoped chapter edit, and lock/reopen", () => {

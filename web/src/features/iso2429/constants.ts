@@ -137,6 +137,20 @@ export function isEvidenceExpired(
   return item.status === "ACTIVE" && item.valid_until_year !== null && item.valid_until_year < fiscalYear;
 }
 
+export function formatValidityRange(validFrom: number, validUntil: number | null): string {
+  if (validUntil === null) return `${validFrom}+`;
+  if (validUntil === validFrom) return `Năm ${validFrom}`;
+  return `${validFrom}–${validUntil}`;
+}
+
+export function formatSubItemLabel(code: string, title: string | undefined): string {
+  const letter = code.split(".").pop() ?? code;
+  const cleaned = (title ?? "").trim();
+  if (!cleaned) return `${letter})`;
+  if (/^[a-z]\)\s*/i.test(cleaned)) return cleaned;
+  return `${letter}) ${cleaned}`;
+}
+
 export function getSafeExternalUrl(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim();

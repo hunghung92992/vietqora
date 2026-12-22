@@ -5,14 +5,8 @@ import { Button } from "@/components/ui/button";
 import { RightDrawer } from "@/components/ui/right-drawer";
 import { apiClient, ApiError } from "@/lib/api";
 import {
-  EVIDENCE_STATUS_LABELS,
-  getEmbeddableLinkUrl,
-  getSafeExternalUrl,
-  isAudioEvidence,
-  isEvidenceExpired,
-  isImageEvidence,
-  isPdfEvidence,
-  isVideoEvidence,
+  EVIDENCE_STATUS_LABELS, formatValidityRange, getEmbeddableLinkUrl, getSafeExternalUrl,
+  isAudioEvidence, isEvidenceExpired, isImageEvidence, isPdfEvidence, isVideoEvidence,
 } from "./constants";
 import type { EvidenceDto } from "./types";
 
@@ -238,12 +232,30 @@ export function EvidencePreviewModal({
             </div>
           )}
 
-          {!item.evidence_file_id && (noteText || !externalUrl) && (
+          {item.description.trim() && (
+            <div className="space-y-1.5 rounded-md border border-border bg-muted/20 p-3.5 text-xs">
+              <div className="font-medium text-foreground">Nội dung diễn giải hồ sơ</div>
+              <p className="whitespace-pre-wrap text-foreground">{item.description}</p>
+            </div>
+          )}
+
+          {!item.evidence_file_id && (noteText || (!externalUrl && !item.description.trim())) && (
             <div className="space-y-2 rounded-md border border-border bg-muted/20 p-4 text-xs">
               <div className="font-medium text-foreground">Nội dung văn bản / ghi chú minh chứng</div>
               <p className="whitespace-pre-wrap text-foreground">
                 {noteText || item.file_name_snapshot || "Không có nội dung chi tiết."}
               </p>
+            </div>
+          )}
+
+          {(item.sub_item_codes?.length ?? 0) > 0 && (
+            <div className="rounded-md border border-border bg-card p-3 text-xs">
+              <div className="mb-1.5 font-medium text-foreground">Tiểu mục áp dụng</div>
+              <div className="flex flex-wrap gap-1.5">
+                {item.sub_item_codes.map((code) => (
+                  <Badge key={code} variant="secondary">{code}</Badge>
+                ))}
+              </div>
             </div>
           )}
 
@@ -270,7 +282,7 @@ export function EvidencePreviewModal({
 
           <div className="space-y-1 rounded-md border border-border/70 bg-card p-3 text-[11px] text-muted-foreground">
             <div>Nguồn: <span className="font-medium text-foreground">{item.source_kind}</span></div>
-            <div>Hiệu lực: <span className="font-medium text-foreground">{item.valid_from_year}{item.valid_until_year ? `–${item.valid_until_year}` : "+"}</span></div>
+            <div>Hiệu lực: <span className="font-medium text-foreground">{formatValidityRange(item.valid_from_year, item.valid_until_year)}</span></div>
             {item.sha256 && !item.sha256.startsWith("00000000") && (
               <div className="break-all">SHA-256: <span className="font-mono">{item.sha256}</span></div>
             )}

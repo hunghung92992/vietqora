@@ -1,31 +1,16 @@
 import * as React from "react";
 import {
-  ArrowLeft,
-  FileText,
-  Globe,
-  Image as ImageIcon,
-  Music,
-  Pencil,
-  Plus,
-  RefreshCw,
-  RotateCcw,
-  Trash2,
-  Video,
+  ArrowLeft, FileText, Globe, Image as ImageIcon, Music, Pencil, Plus, RefreshCw, RotateCcw, Trash2, Video,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
-  CRITERION_STATUS_LABELS,
-  EVIDENCE_STATUS_LABELS,
-  formatCriterionText,
-  getSafeExternalUrl,
-  isAudioEvidence,
-  isEvidenceExpired,
-  isImageEvidence,
-  isVideoEvidence,
+  CRITERION_STATUS_LABELS, EVIDENCE_STATUS_LABELS, formatCriterionText, formatValidityRange,
+  getSafeExternalUrl, isAudioEvidence, isEvidenceExpired, isImageEvidence, isVideoEvidence,
 } from "./constants";
 import { CriterionScoreSection } from "./CriterionScoreSection";
+import { CriterionSubItemsCard } from "./CriterionSubItemsCard";
 import type { CriterionStatusCode, EvaluationSummaryDto, EvidenceDto, SubItemEval } from "./types";
 
 interface CriterionDetailViewProps {
@@ -37,7 +22,7 @@ interface CriterionDetailViewProps {
   busyEvidence: boolean;
   scoreError: string | null;
   onBack: () => void;
-  onAddEvidence: () => void;
+  onAddEvidence: (defaultSubCodes?: string[]) => void;
   onEditEvidence: (item: EvidenceDto) => void;
   onToggleStatus: (item: EvidenceDto, nextStatus: "ACTIVE" | "SUPERSEDED") => Promise<unknown>;
   onDeleteEvidence: (item: EvidenceDto) => Promise<unknown>;
@@ -54,45 +39,30 @@ type PendingAction =
   | { kind: "delete"; item: EvidenceDto };
 
 function MediaIcon({ item }: { item: EvidenceDto }) {
-  if (isImageEvidence(item.mime_type, item.file_name_snapshot)) {
-    return <ImageIcon className="size-4 shrink-0 text-primary" aria-hidden="true" />;
-  }
-  if (isAudioEvidence(item.mime_type, item.file_name_snapshot)) {
-    return <Music className="size-4 shrink-0 text-primary" aria-hidden="true" />;
-  }
-  if (isVideoEvidence(item.mime_type, item.file_name_snapshot)) {
-    return <Video className="size-4 shrink-0 text-primary" aria-hidden="true" />;
-  }
-  if (item.live_link_json && getSafeExternalUrl(item.live_link_json.url)) {
-    return <Globe className="size-4 shrink-0 text-primary" aria-hidden="true" />;
-  }
+  if (isImageEvidence(item.mime_type, item.file_name_snapshot)) return <ImageIcon className="size-4 shrink-0 text-primary" aria-hidden="true" />;
+  if (isAudioEvidence(item.mime_type, item.file_name_snapshot)) return <Music className="size-4 shrink-0 text-primary" aria-hidden="true" />;
+  if (isVideoEvidence(item.mime_type, item.file_name_snapshot)) return <Video className="size-4 shrink-0 text-primary" aria-hidden="true" />;
+  if (item.live_link_json && getSafeExternalUrl(item.live_link_json.url)) return <Globe className="size-4 shrink-0 text-primary" aria-hidden="true" />;
   return <FileText className="size-4 shrink-0 text-primary" aria-hidden="true" />;
 }
 
 export function CriterionDetailView({
-  evaluation,
-  items,
-  fiscalYear,
-  canEdit,
-  savingScore,
-  busyEvidence,
-  scoreError,
-  onBack,
-  onAddEvidence,
-  onEditEvidence,
-  onToggleStatus,
-  onDeleteEvidence,
-  onPreviewEvidence,
-  onJumpToCriterion,
-  onSaveScore,
+  evaluation, items, fiscalYear, canEdit, savingScore, busyEvidence, scoreError, onBack,
+  onAddEvidence, onEditEvidence, onToggleStatus, onDeleteEvidence, onPreviewEvidence, onJumpToCriterion, onSaveScore,
 }: CriterionDetailViewProps) {
   const [innerTab, setInnerTab] = React.useState<"evidence" | "score">("evidence");
   const [statusFilter, setStatusFilter] = React.useState<"ALL" | "ACTIVE" | "HISTORY">("ALL");
+  const [selectedSubCode, setSelectedSubCode] = React.useState<string | null>(null);
   const [pending, setPending] = React.useState<PendingAction | null>(null);
+
+  React.useEffect(() => {
+    setSelectedSubCode(null);
+  }, [evaluation.criterion_code]);
 
   const activeCount = items.filter((it) => it.status === "ACTIVE" && !isEvidenceExpired(it, fiscalYear)).length;
   const historyCount = items.length - activeCount;
   const visibleItems = items.filter((it) => {
+    if (selectedSubCode && !(it.sub_item_codes ?? []).includes(selectedSubCode)) return false;
     const expired = isEvidenceExpired(it, fiscalYear);
     if (statusFilter === "ACTIVE") return it.status === "ACTIVE" && !expired;
     if (statusFilter === "HISTORY") return it.status !== "ACTIVE" || expired;
@@ -101,11 +71,8 @@ export function CriterionDetailView({
 
   const handleConfirm = async () => {
     if (!pending) return;
-    if (pending.kind === "toggle") {
-      await onToggleStatus(pending.item, pending.nextStatus);
-    } else {
-      await onDeleteEvidence(pending.item);
-    }
+    if (pending.kind === "toggle") await onToggleStatus(pending.item, pending.nextStatus);
+    else await onDeleteEvidence(pending.item);
     setPending(null);
   };
 
@@ -140,7 +107,7 @@ export function CriterionDetailView({
             </Button>
           </div>
           {canEdit && innerTab === "evidence" && (
-            <Button type="button" size="sm" onClick={onAddEvidence}>
+            <Button type="button" size="sm" onClick={() => onAddEvidence(selectedSubCode ? [selectedSubCode] : [])}>
               <Plus className="mr-1 size-3.5" aria-hidden="true" />
               Thêm minh chứng
             </Button>
@@ -150,6 +117,15 @@ export function CriterionDetailView({
 
       {innerTab === "evidence" ? (
         <div className="space-y-3">
+          <CriterionSubItemsCard
+            evaluation={evaluation}
+            items={items}
+            selectedSubCode={selectedSubCode}
+            canEdit={canEdit}
+            onSelectSubCode={setSelectedSubCode}
+            onAddEvidenceForSub={(code) => onAddEvidence([code])}
+          />
+
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap gap-1.5">
               {([
@@ -162,34 +138,32 @@ export function CriterionDetailView({
                 </Button>
               ))}
             </div>
-            {!canEdit && (
-              <span className="text-[11px] text-muted-foreground">Chế độ chỉ xem — nhấp vào từng mục để mở hồ sơ</span>
-            )}
+            {!canEdit && <span className="text-[11px] text-muted-foreground">Chế độ chỉ xem — nhấp vào từng mục để mở hồ sơ</span>}
           </div>
 
           {visibleItems.length === 0 ? (
             <div className="rounded-md border border-dashed border-border p-6 text-center text-xs text-muted-foreground">
-              Chưa có hồ sơ minh chứng nào trong mục này cho tiêu chí {evaluation.criterion_code}.
+              Chưa có hồ sơ minh chứng nào {selectedSubCode ? `gắn với tiểu mục ${selectedSubCode}` : `cho tiêu chí ${evaluation.criterion_code}`}.
             </div>
           ) : (
             <ul className="space-y-2">
               {visibleItems.map((item) => {
                 const expired = isEvidenceExpired(item, fiscalYear);
                 const related = item.related_criteria ?? [];
+                const subCodes = item.sub_item_codes ?? [];
                 const canToggleBack = item.status === "SUPERSEDED";
                 return (
                   <li key={item.id} className="rounded-md border border-border bg-card p-3 text-xs">
                     <div className="flex flex-wrap items-start justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() => onPreviewEvidence(item)}
-                        className="flex min-w-0 flex-1 items-start gap-2 text-left hover:text-primary"
-                      >
+                      <button type="button" onClick={() => onPreviewEvidence(item)} className="flex min-w-0 flex-1 items-start gap-2 text-left hover:text-primary">
                         <MediaIcon item={item} />
                         <div className="min-w-0 space-y-1">
                           <div className="font-medium leading-snug text-foreground underline-offset-2 hover:underline">
                             {item.file_name_snapshot || "Hồ sơ minh chứng chưa đặt tên"}
                           </div>
+                          {item.description.trim() && (
+                            <p className="line-clamp-2 text-[11px] text-muted-foreground">{item.description}</p>
+                          )}
                           <div className="flex flex-wrap items-center gap-1.5">
                             <Badge variant={expired ? "warning" : item.status === "ACTIVE" ? "success" : "secondary"}>
                               {expired ? `Hết hạn (${item.valid_until_year})` : (EVIDENCE_STATUS_LABELS[item.status] ?? item.status)}
@@ -197,9 +171,12 @@ export function CriterionDetailView({
                             <Badge variant="outline">
                               {item.evidence_scope === "MULTI_YEAR" ? "Đa năm" : `Hằng năm ${item.fiscal_year ?? fiscalYear}`}
                             </Badge>
-                            {item.valid_until_year && !expired && (
-                              <span className="text-[11px] text-muted-foreground">Hiệu lực đến {item.valid_until_year}</span>
-                            )}
+                            <span className="text-[11px] text-muted-foreground">
+                              Hiệu lực: {formatValidityRange(item.valid_from_year, item.valid_until_year)}
+                            </span>
+                            {subCodes.map((sc) => (
+                              <Badge key={sc} variant="secondary" className="text-[10px]">{sc}</Badge>
+                            ))}
                           </div>
                         </div>
                       </button>
@@ -211,35 +188,16 @@ export function CriterionDetailView({
                           </Button>
                           {(item.status === "ACTIVE" || canToggleBack) && (
                             <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
+                              type="button" variant="ghost" size="sm"
                               aria-label={canToggleBack ? "Khôi phục Đang hiệu lực" : "Chuyển sang Đã thay thế"}
                               title={canToggleBack ? "Khôi phục Đang hiệu lực" : "Chuyển sang Đã thay thế"}
                               disabled={busyEvidence}
-                              onClick={() =>
-                                setPending({
-                                  kind: "toggle",
-                                  item,
-                                  nextStatus: canToggleBack ? "ACTIVE" : "SUPERSEDED",
-                                })
-                              }
+                              onClick={() => setPending({ kind: "toggle", item, nextStatus: canToggleBack ? "ACTIVE" : "SUPERSEDED" })}
                             >
-                              {canToggleBack ? (
-                                <RotateCcw className="size-3.5 text-primary" aria-hidden="true" />
-                              ) : (
-                                <RefreshCw className="size-3.5" aria-hidden="true" />
-                              )}
+                              {canToggleBack ? <RotateCcw className="size-3.5 text-primary" aria-hidden="true" /> : <RefreshCw className="size-3.5" aria-hidden="true" />}
                             </Button>
                           )}
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            aria-label="Xóa minh chứng"
-                            disabled={busyEvidence}
-                            onClick={() => setPending({ kind: "delete", item })}
-                          >
+                          <Button type="button" variant="ghost" size="sm" aria-label="Xóa minh chứng" disabled={busyEvidence} onClick={() => setPending({ kind: "delete", item })}>
                             <Trash2 className="size-3.5 text-destructive" aria-hidden="true" />
                           </Button>
                         </div>
@@ -250,12 +208,7 @@ export function CriterionDetailView({
                       <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-2 text-[11px]">
                         <span className="font-medium text-muted-foreground">Tiêu chí liên quan:</span>
                         {related.map((code) => (
-                          <button
-                            key={code}
-                            type="button"
-                            onClick={() => onJumpToCriterion(code)}
-                            className="rounded-full border border-primary/30 bg-primary/5 px-2 py-0.5 font-medium text-primary hover:bg-primary/10"
-                          >
+                          <button key={code} type="button" onClick={() => onJumpToCriterion(code)} className="rounded-full border border-primary/30 bg-primary/5 px-2 py-0.5 font-medium text-primary hover:bg-primary/10">
                             {code}
                           </button>
                         ))}
@@ -268,13 +221,7 @@ export function CriterionDetailView({
           )}
         </div>
       ) : (
-        <CriterionScoreSection
-          evaluation={evaluation}
-          canEdit={canEdit}
-          saving={savingScore}
-          error={scoreError}
-          onSave={onSaveScore}
-        />
+        <CriterionScoreSection evaluation={evaluation} canEdit={canEdit} saving={savingScore} error={scoreError} onSave={onSaveScore} />
       )}
 
       <ConfirmDialog

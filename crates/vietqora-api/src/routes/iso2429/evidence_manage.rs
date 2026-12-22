@@ -1,6 +1,9 @@
 use super::evidence_links::{
     EvidenceDto, EvidenceInsertParams, build_related_map, extract_related_codes,
-    insert_evidence_row, resolve_link_key, resolve_related_codes, validate_evidence_url,
+    insert_evidence_row, resolve_link_key,
+};
+use super::evidence_validate::{
+    ensure_cabinet_unlocked, resolve_related_codes, validate_evidence_url, validate_sub_item_codes,
 };
 use super::support::{
     audit, clean_text, constraint_error, db_error, edit_gate, module_gate, write_gate,
@@ -25,6 +28,8 @@ use vietqora_domain::{ApiError, ApiResponse, TenantContext};
 #[derive(Debug, Deserialize)]
 struct EvidencePatch {
     file_name_snapshot: Option<String>,
+    description: Option<String>,
+    sub_item_codes: Option<Vec<String>>,
     live_link_json: Option<Value>,
     status: Option<String>,
     valid_from_year: Option<i32>,
@@ -49,7 +54,7 @@ async fn patch_evidence(
     module_gate(&mut tx, &ctx).await?;
     let tenant = tx.tenant_id();
     let row = sqlx::query(
-        "SELECT e.id,e.cabinet_id,e.criterion_code,e.chapter_no,e.evidence_scope,e.fiscal_year,e.valid_from_year,e.valid_until_year,e.status,e.source_kind,e.evidence_file_id,e.sop_document_id,e.live_link_json,e.file_name_snapshot,f.mime_type,e.sha256 FROM public.iso2429_evidence_items e LEFT JOIN public.evidence_files f ON f.tenant_id=e.tenant_id AND f.id=e.evidence_file_id WHERE e.tenant_id=$1 AND e.id=$2 FOR UPDATE OF e",
+        "SELECT e.id,e.cabinet_id,e.criterion_code,e.chapter_no,e.evidence_scope,e.fiscal_year,e.valid_from_year,e.valid_until_year,e.status,e.source_kind,e.evidence_file_id,e.sop_document_id,e.live_link_json,e.file_name_snapshot,e.description,e.sub_item_codes,f.mime_type,e.sha256 FROM public.iso2429_evidence_items e LEFT JOIN public.evidence_files f ON f.tenant_id=e.tenant_id AND f.id=e.evidence_file_id WHERE e.tenant_id=$1 AND e.id=$2 FOR UPDATE OF e",
     )
     .bind(tenant)
     .bind(id)
@@ -63,21 +68,7 @@ async fn patch_evidence(
     edit_gate(&ctx, ch_u8)?;
 
     let cabinet_id: Option<Uuid> = row.try_get("cabinet_id").ok();
-    if let Some(cab_id) = cabinet_id {
-        let cab_st: Option<String> = sqlx::query_scalar(
-            "SELECT status FROM public.iso2429_cabinets WHERE tenant_id=$1 AND id=$2 FOR SHARE",
-        )
-        .bind(tenant)
-        .bind(cab_id)
-        .fetch_optional(tx.tx_mut().as_mut())
-        .await
-        .map_err(|e| db_error(e, "cab status"))?;
-        if cab_st.as_deref() == Some("LOCKED") {
-            return Err(ApiError::record_locked(
-                "Tủ hồ sơ 2429-BYT đã LOCKED, không thể chỉnh sửa bằng chứng.",
-            ));
-        }
-    }
+    ensure_cabinet_unlocked(&mut tx, tenant, cabinet_id, false).await?;
 
     let criterion_code: String = row
         .try_get("criterion_code")
@@ -101,6 +92,18 @@ async fn patch_evidence(
         .map_err(|e| db_error(e, "name"))?;
     if let Some(ref name) = req.file_name_snapshot {
         file_name = clean_text(name, "Tên hồ sơ minh chứng", 1, 512)?;
+    }
+    let mut description: String = row.try_get("description").unwrap_or_default();
+    if let Some(ref desc) = req.description {
+        description = if desc.trim().is_empty() {
+            String::new()
+        } else {
+            clean_text(desc, "Nội dung diễn giải", 1, 4000)?
+        };
+    }
+    let mut sub_item_codes: Vec<String> = row.try_get("sub_item_codes").unwrap_or_default();
+    if let Some(ref subs) = req.sub_item_codes {
+        sub_item_codes = validate_sub_item_codes(manifest, &criterion_code, Some(subs))?;
     }
     let valid_from = req.valid_from_year.unwrap_or(
         row.try_get("valid_from_year")
@@ -160,18 +163,10 @@ async fn patch_evidence(
     }
 
     sqlx::query(
-        "UPDATE public.iso2429_evidence_items SET file_name_snapshot=$3,live_link_json=$4,status=$5,valid_from_year=$6,valid_until_year=$7,updated_at=now() WHERE tenant_id=$1 AND id=$2",
+        "UPDATE public.iso2429_evidence_items SET file_name_snapshot=$3,description=$4,sub_item_codes=$5,live_link_json=$6,status=$7,valid_from_year=$8,valid_until_year=$9,updated_at=now() WHERE tenant_id=$1 AND id=$2",
     )
-    .bind(tenant)
-    .bind(id)
-    .bind(&file_name)
-    .bind(&live_link)
-    .bind(&new_status)
-    .bind(valid_from)
-    .bind(valid_until)
-    .execute(tx.tx_mut().as_mut())
-    .await
-    .map_err(constraint_error)?;
+    .bind(tenant).bind(id).bind(&file_name).bind(&description).bind(&sub_item_codes).bind(&live_link).bind(&new_status).bind(valid_from).bind(valid_until)
+    .execute(tx.tx_mut().as_mut()).await.map_err(constraint_error)?;
 
     if req.related_criteria.is_some() && new_status != "ARCHIVED" {
         let link_key = resolve_link_key(
@@ -233,6 +228,8 @@ async fn patch_evidence(
                         sop_document_id,
                         live_link_json: &live_link,
                         file_name: &file_name,
+                        description: &description,
+                        sub_item_codes: &[],
                         sha256: &sha256,
                         created_by: ctx.user_id,
                     },
@@ -286,6 +283,8 @@ async fn patch_evidence(
         sop_document_id,
         live_link_json: live_link,
         file_name_snapshot: file_name,
+        description,
+        sub_item_codes,
         mime_type,
         sha256,
         related_criteria,

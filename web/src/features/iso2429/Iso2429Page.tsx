@@ -35,6 +35,7 @@ export function Iso2429Page() {
   const [manualInspector, setManualInspector] = React.useState<boolean>(false);
   const [selectedCriterionCode, setSelectedCriterionCode] = React.useState<string | null>(null);
   const [formOpen, setFormOpen] = React.useState<boolean>(false);
+  const [defaultSubCodes, setDefaultSubCodes] = React.useState<string[]>([]);
   const [editingItem, setEditingItem] = React.useState<EvidenceDto | null>(null);
   const [previewItem, setPreviewItem] = React.useState<EvidenceDto | null>(null);
   const [notice, setNotice] = React.useState<Iso2429Notice | null>(null);
@@ -184,8 +185,8 @@ export function Iso2429Page() {
                     busyEvidence={createEvMut.isPending || patchEvMut.isPending}
                     scoreError={patchEvalMut.error instanceof ApiError ? patchEvalMut.error.detail : null}
                     onBack={() => setSelectedCriterionCode(null)}
-                    onAddEvidence={() => { setEditingItem(null); setFormOpen(true); }}
-                    onEditEvidence={(item) => { setEditingItem(item); setFormOpen(true); }}
+                    onAddEvidence={(subs = []) => { setEditingItem(null); setDefaultSubCodes(subs); setFormOpen(true); }}
+                    onEditEvidence={(item) => { setEditingItem(item); setDefaultSubCodes([]); setFormOpen(true); }}
                     onToggleStatus={(item, nextStatus) =>
                       patchEvMut.mutateAsync({ id: item.id, payload: { status: nextStatus } })
                     }
@@ -234,7 +235,7 @@ export function Iso2429Page() {
                         evaluations={chapterEvals}
                         canEdit={chapterCanEdit}
                         onSelectCriterion={setSelectedCriterionCode}
-                        onAddEvidence={() => { setEditingItem(null); setFormOpen(true); }}
+                        onAddEvidence={() => { setEditingItem(null); setDefaultSubCodes([]); setFormOpen(true); }}
                       />
                     )}
 
@@ -274,6 +275,7 @@ export function Iso2429Page() {
           year={year}
           defaultChapterNo={chapterNo}
           defaultCriterionCode={selectedEval?.criterion_code ?? chapterEvals[0]?.criterion_code ?? `${chapterNo}.1`}
+          defaultSubItemCodes={defaultSubCodes}
           lockPrimaryCriterion={Boolean(selectedEval)}
           allEvaluations={allEvals}
           editingItem={editingItem}

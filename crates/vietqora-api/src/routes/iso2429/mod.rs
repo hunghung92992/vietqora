@@ -6,6 +6,7 @@ mod evaluations;
 mod evidence;
 mod evidence_links;
 mod evidence_manage;
+mod evidence_validate;
 mod export_import;
 mod inherit;
 mod lifecycle;

@@ -1,6 +1,7 @@
 import * as React from "react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { CRITERION_STATUS_LABELS } from "./constants";
+import { CRITERION_STATUS_LABELS, formatSubItemLabel } from "./constants";
 import type { CriterionStatusCode, EvaluationSummaryDto, SubItemEval } from "./types";
 
 interface CriterionScoreSectionProps {
@@ -88,8 +89,9 @@ export function CriterionScoreSection({
                     )
                   }
                 />
-                <span>
-                  <span className="font-medium">{s.code}.</span> {titleMap.get(s.code) ?? ""}
+                <span className="flex flex-wrap items-baseline gap-1.5 leading-snug">
+                  <Badge variant="outline" className="px-1.5 py-0 text-[10px]">{s.code}</Badge>
+                  <span>{formatSubItemLabel(s.code, titleMap.get(s.code))}</span>
                 </span>
               </label>
             ))}
