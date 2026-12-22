@@ -85,7 +85,13 @@ async fn mod004_lifecycle_inherit_lock_verify_tamper_reopen_and_rbac() {
             .await
             .expect("admin id");
 
-    let y1 = 2040 + (Uuid::new_v4().as_u128() % 50) as i32;
+    let max_y: Option<i32> = sqlx::query_scalar(
+        "SELECT MAX(fiscal_year) FROM public.iso2429_cabinets WHERE fiscal_year >= 2040",
+    )
+    .fetch_one(&state.db)
+    .await
+    .expect("max year");
+    let y1 = max_y.map_or(2040, |y| y + 1);
     let y2 = y1 + 1;
     let u_c1 = format!("/api/v1/iso2429/cabinets/{y1}");
     let u_c2 = format!("/api/v1/iso2429/cabinets/{y2}");
