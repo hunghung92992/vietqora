@@ -127,7 +127,15 @@ async fn list_committed_files(
     let tenant_id = tx.tenant_id();
 
     ensure_module_enabled_for_read(&mut tx, tenant_id, &owner_module).await?;
-    ensure_document_read_access(&mut tx, &ctx, tenant_id, &owner_module, query.owner_id).await?;
+    ensure_document_read_access(
+        &mut tx,
+        &ctx,
+        tenant_id,
+        &owner_module,
+        query.owner_id,
+        None,
+    )
+    .await?;
 
     type FileRow = (
         Uuid,
@@ -215,18 +223,38 @@ async fn ensure_document_read_access(
     tenant_id: Uuid,
     owner_module: &str,
     owner_id: Uuid,
+    s3_key: Option<&str>,
 ) -> Result<(), ApiError> {
     if owner_module == "DOCUMENTS" && !ctx.can_edit_documents() {
         let is_active_doc: bool = sqlx::query_scalar(
             r#"
             SELECT EXISTS (
-                SELECT 1 FROM public.sop_documents
-                WHERE tenant_id = $1 AND id = $2 AND status = 'ACTIVE'
+                SELECT 1
+                FROM public.sop_documents d
+                WHERE d.tenant_id = $1
+                  AND d.status = 'ACTIVE'
+                  AND (
+                      d.id = $2
+                      OR d.s3_key = COALESCE(
+                          $3,
+                          (
+                              SELECT ef.s3_key
+                              FROM public.evidence_files ef
+                              WHERE ef.tenant_id = $1
+                                AND ef.owner_module = 'DOCUMENTS'
+                                AND ef.owner_id = $2
+                                AND ef.status = 'COMMITTED'
+                              ORDER BY ef.uploaded_at DESC
+                              LIMIT 1
+                          )
+                      )
+                  )
             )
             "#,
         )
         .bind(tenant_id)
         .bind(owner_id)
+        .bind(s3_key)
         .fetch_one(tx.tx_mut().as_mut())
         .await
         .map_err(|e| {
@@ -240,12 +268,14 @@ async fn ensure_document_read_access(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn ensure_owner_exists_for_upload(
     tx: &mut TenantTx<'_>,
     tenant_id: Uuid,
     ctx: &TenantContext,
     owner_module: &str,
     owner_id: Uuid,
+    evidence_s3_key: Option<&str>,
     slot_code: Option<&str>,
     mime_type: &str,
 ) -> Result<(), ApiError> {
@@ -259,6 +289,33 @@ async fn ensure_owner_exists_for_upload(
             return Err(ApiError::not_found(
                 "Không tìm thấy phòng xét nghiệm tương ứng với tệp bằng chứng.",
             ));
+        }
+        "DOCUMENTS" => {
+            let status: Option<String> = sqlx::query_scalar(
+                "SELECT status FROM public.sop_documents WHERE tenant_id = $1 AND (id = $2 OR s3_key = $3) FOR SHARE",
+            )
+            .bind(tenant_id)
+            .bind(owner_id)
+            .bind(evidence_s3_key)
+            .fetch_optional(tx.tx_mut().as_mut())
+            .await
+            .map_err(|e| {
+                tracing::error!(error = %e, %tenant_id, %owner_id, "ensure_owner_exists_for_upload: lỗi kiểm DOCUMENTS owner");
+                ApiError::database_unavailable()
+            })?;
+            match status.as_deref() {
+                None if owner_id != tenant_id => {
+                    return Err(ApiError::not_found(
+                        "Không tìm thấy tài liệu SOP tương ứng trong phòng xét nghiệm.",
+                    ));
+                }
+                Some("ACTIVE" | "OBSOLETE") => {
+                    return Err(ApiError::record_locked(
+                        "Tài liệu SOP đã ban hành, không thể tải thêm tệp.",
+                    ));
+                }
+                _ => {}
+            }
         }
         "MOD-004" if owner_id != tenant_id => {
             let status: Option<String> = sqlx::query_scalar(
@@ -791,6 +848,7 @@ async fn presign_upload(
         &ctx,
         &owner_module,
         req.owner_id,
+        Some(&final_s3_key),
         slot_code.as_deref(),
         &normalized_mime,
     )
@@ -891,6 +949,7 @@ async fn load_pending_file(
             ctx,
             &row.1,
             row.2,
+            Some(&row.7),
             row.3.as_deref(),
             &row.5,
         )
@@ -1046,6 +1105,7 @@ async fn finalize_commit_tx(
         ctx,
         &pending.owner_module,
         pending.owner_id,
+        Some(&pending.s3_key),
         pending.slot_code.as_deref(),
         &pending.mime_type,
     )
@@ -1383,7 +1443,7 @@ async fn get_download_url(
         })?;
 
         ensure_module_enabled_for_read(&mut tx, tenant_id, &row.3).await?;
-        ensure_document_read_access(&mut tx, &ctx, tenant_id, &row.3, row.4).await?;
+        ensure_document_read_access(&mut tx, &ctx, tenant_id, &row.3, row.4, Some(&row.0)).await?;
         validate_tenant_s3_key(tenant_id, &row.0)?;
         tx.commit().await?;
         (row.0, row.1, row.2)

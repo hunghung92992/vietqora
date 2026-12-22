@@ -38,6 +38,7 @@ const VIEWER_ALLOWED_MUTATION_PATHS: &[&str] = &[
     "/api/v1/auth/logout",
     "/api/v1/auth/2fa/setup",
 ];
+const DOCUMENT_ACK_PREFIX: &str = "/api/v1/documents/";
 const KNOWLEDGE_PRACTICE_PREFIX: &str = "/api/v1/knowledge/items/";
 
 const SESSION_LOCK_EXEMPT_PATHS: &[&str] = &[
@@ -195,6 +196,14 @@ fn is_viewer_allowed_mutation(method: &Method, path: &str) -> bool {
         return true;
     }
     if *method == Method::POST
+        && let Some(id) = path.strip_prefix(DOCUMENT_ACK_PREFIX)
+        && let Some(id) = id.strip_suffix("/ack")
+        && !id.contains('/')
+        && Uuid::parse_str(id).is_ok()
+    {
+        return true;
+    }
+    if *method == Method::POST
         && let Some(item_id) = path
             .strip_prefix(KNOWLEDGE_PRACTICE_PREFIX)
             .and_then(|tail| tail.strip_suffix("/practice"))
@@ -247,6 +256,14 @@ mod viewer_mutation_tests {
         assert!(is_viewer_allowed_mutation(
             &Method::POST,
             &format!("/api/v1/knowledge/items/{valid_id}/practice")
+        ));
+        assert!(is_viewer_allowed_mutation(
+            &Method::POST,
+            &format!("/api/v1/documents/{valid_id}/ack")
+        ));
+        assert!(!is_viewer_allowed_mutation(
+            &Method::POST,
+            &format!("/api/v1/documents/{valid_id}/publish")
         ));
         assert!(!is_viewer_allowed_mutation(
             &Method::POST,

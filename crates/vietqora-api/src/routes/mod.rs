@@ -7,6 +7,7 @@ pub mod api_v1;
 pub mod assistant;
 pub mod auth;
 pub mod dashboard;
+pub mod documents;
 pub mod eqa;
 pub mod files;
 pub mod health;
