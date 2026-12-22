@@ -93,6 +93,9 @@ const NewsPage = lazy(() =>
 const ArticlesPage = lazy(() =>
   import("@/features/knowledge/KnowledgePages").then((m) => ({ default: m.ArticlesPage })),
 );
+const Iso2429Page = lazy(() =>
+  import("@/features/iso2429/Iso2429Page").then((m) => ({ default: m.Iso2429Page })),
+);
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -210,13 +213,9 @@ export function App() {
                 <Route
                   path="/iso-2429"
                   element={
-                    <ModulePlaceholderPage
-                      moduleCode="MOD-004"
-                      phase="Giai đoạn 5 · Bước 5.1–5.2"
-                      title="Tủ Hồ sơ 2429-BYT theo Năm (12 Ngăn Chuyên biệt)"
-                      description="169 tiêu chí / 226 tiểu mục / 268 điểm / 6 mức chất lượng, chế độ Đoàn Kiểm tra (Inspector View) và xuất/nhập Excel 16 sheet."
-                      plannedEndpoint="/api/v1/iso2429/cabinets/{year}, /api/v1/iso2429/evaluations/{id}"
-                    />
+                    <ErrorBoundary>
+                      <Iso2429Page />
+                    </ErrorBoundary>
                   }
                 />
                 <Route

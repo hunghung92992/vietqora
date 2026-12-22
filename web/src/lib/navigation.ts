@@ -129,7 +129,6 @@ export const NAV_GROUPS: NavGroupDef[] = [
         label: "Tủ Hồ sơ 2429-BYT",
         moduleCode: "MOD-004",
         icon: FolderArchive,
-        phase: "GĐ 5",
       },
       {
         to: "/documents",
