@@ -4,6 +4,7 @@ import { Plus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { iso2429Api } from "./api";
+import { LiveLinkSourceGrid } from "./LiveLinksPanel";
 import { PersonnelMatrixPanel } from "./PersonnelMatrixPanel";
 import type { ChapterLiveLinks } from "./types";
 
@@ -15,6 +16,7 @@ interface ChapterSpecialPanelProps {
   canManagePersonnel: boolean;
   canEditChapter: boolean;
   chapterLinks: ChapterLiveLinks | undefined;
+  onOpenSource: (chapterNo: number, sourceKey: string) => void;
 }
 
 export function ChapterSpecialPanel({
@@ -25,6 +27,7 @@ export function ChapterSpecialPanel({
   canManagePersonnel,
   canEditChapter,
   chapterLinks,
+  onOpenSource,
 }: ChapterSpecialPanelProps) {
   const qc = useQueryClient();
   const [riskCode, setRiskCode] = React.useState("");
@@ -275,19 +278,11 @@ export function ChapterSpecialPanel({
     );
   }
 
-  const entries = Object.entries(chapterLinks?.sources ?? {});
   return (
-    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-      {entries.length === 0 ? (
-        <p className="text-xs text-muted-foreground">Chưa có liên kết dữ liệu tự động cho chương này.</p>
-      ) : (
-        entries.map(([key, count]) => (
-          <div key={key} className="flex items-center justify-between rounded-md border border-border bg-card px-3 py-2 text-xs">
-            <span className="text-muted-foreground">{key}</span>
-            <span className="font-semibold tabular-nums text-foreground">{count}</span>
-          </div>
-        ))
-      )}
-    </div>
+    <LiveLinkSourceGrid
+      chapterNo={chapterNo}
+      sources={chapterLinks?.sources ?? {}}
+      onOpenSource={onOpenSource}
+    />
   );
 }

@@ -4,6 +4,8 @@
 mod cabinets;
 mod evaluations;
 mod evidence;
+mod evidence_links;
+mod evidence_manage;
 mod export_import;
 mod inherit;
 mod lifecycle;
@@ -28,6 +30,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .merge(cabinets::router())
         .merge(evidence::router())
+        .merge(evidence_manage::router())
         .merge(evaluations::router())
         .merge(inherit::router())
         .merge(lifecycle::router())

@@ -243,13 +243,13 @@ async fn mod004_lifecycle_inherit_lock_verify_tamper_reopen_and_rbac() {
         (StatusCode::OK, Some("VALID"))
     );
 
-    // 8. VIEWER list evidence sees ACTIVE only and no s3_key / evidence_file_id
+    // 8. VIEWER list evidence sees ACTIVE only and no s3_key (keeps evidence_file_id for download-url viewer)
     let u_ev1 = format!("/api/v1/iso2429/cabinets/{y1}/evidence");
     let (st_vl, vl) = req(&app, Method::GET, &u_ev1, Some(&viewer_a), None).await;
     assert_eq!(st_vl, StatusCode::OK);
     for item in vl["data"].as_array().expect("viewer list") {
         assert_eq!(item["status"], "ACTIVE");
-        assert!(item.get("s3_key").is_none() && item["evidence_file_id"].is_null());
+        assert!(item.get("s3_key").is_none());
     }
 
     // 9. Reopen short reason -> 422; DB tamper -> TAMPERED; Reopen valid -> OPEN

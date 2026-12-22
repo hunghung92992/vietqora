@@ -1,6 +1,9 @@
+use super::evidence_links::{
+    EvidenceDto, EvidenceInsertParams, build_related_map, insert_evidence_row,
+    resolve_related_codes, row_to_dto, sort_criterion_codes, validate_evidence_url,
+};
 use super::support::{
-    audit, clean_text, constraint_error, db_error, edit_gate, is_level1_manager, module_gate,
-    read_gate, write_gate,
+    audit, clean_text, db_error, edit_gate, is_level1_manager, module_gate, read_gate, write_gate,
 };
 use crate::routes::validation::ensure_validation_zero_pii_json;
 use crate::state::AppState;
@@ -10,7 +13,8 @@ use axum::{
     http::HeaderMap,
     routing::{get, post},
 };
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
+use serde_json::Value;
 use sqlx::{AssertSqlSafe, Row};
 use uuid::Uuid;
 use vietqora_calc_engine::iso2429::{is_valid_sha256_hex, load_manifest};
@@ -21,6 +25,7 @@ use vietqora_domain::{ApiError, ApiResponse, TenantContext};
 struct EvidenceQuery {
     chapter: Option<i16>,
     criterion: Option<String>,
+    include_history: Option<bool>,
 }
 #[derive(Debug, Deserialize)]
 struct EvidenceCreate {
@@ -35,25 +40,10 @@ struct EvidenceCreate {
     source_kind: String,
     evidence_file_id: Option<Uuid>,
     sop_document_id: Option<Uuid>,
-    live_link_json: Option<serde_json::Value>,
+    live_link_json: Option<Value>,
     file_name_snapshot: Option<String>,
     sha256: String,
-}
-#[derive(Debug, Serialize)]
-struct EvidenceDto {
-    id: Uuid,
-    criterion_code: String,
-    chapter_no: i16,
-    evidence_scope: String,
-    fiscal_year: Option<i32>,
-    valid_from_year: i32,
-    valid_until_year: Option<i32>,
-    status: String,
-    source_kind: String,
-    evidence_file_id: Option<Uuid>,
-    sop_document_id: Option<Uuid>,
-    file_name_snapshot: String,
-    sha256: String,
+    related_criteria: Option<Vec<String>>,
 }
 
 pub(crate) fn router() -> Router<AppState> {
@@ -74,23 +64,22 @@ async fn list_evidence(
     read_gate(&ctx)?;
     let mut tx = TenantTx::begin(&state.db, &ctx).await?;
     module_gate(&mut tx, &ctx).await?;
+    let tenant = tx.tenant_id();
     let mut sql = String::from(
-        "SELECT id,criterion_code,chapter_no,evidence_scope,fiscal_year,valid_from_year,valid_until_year,status,source_kind,evidence_file_id,sop_document_id,file_name_snapshot,sha256 FROM public.iso2429_evidence_items WHERE tenant_id=$1 AND (fiscal_year=$2 OR evidence_scope='MULTI_YEAR')",
+        "SELECT e.id,e.criterion_code,e.chapter_no,e.evidence_scope,e.fiscal_year,e.valid_from_year,e.valid_until_year,e.status,e.source_kind,e.evidence_file_id,e.sop_document_id,e.live_link_json,e.file_name_snapshot,f.mime_type,e.sha256 FROM public.iso2429_evidence_items e LEFT JOIN public.evidence_files f ON f.tenant_id=e.tenant_id AND f.id=e.evidence_file_id WHERE e.tenant_id=$1 AND e.status<>'ARCHIVED' AND (e.fiscal_year=$2 OR e.evidence_scope='MULTI_YEAR')",
     );
     if query.chapter.is_some() {
-        sql.push_str(" AND chapter_no=$3");
+        sql.push_str(" AND e.chapter_no=$3");
     }
     if query.criterion.is_some() {
         sql.push_str(if query.chapter.is_some() {
-            " AND criterion_code=$4"
+            " AND e.criterion_code=$4"
         } else {
-            " AND criterion_code=$3"
+            " AND e.criterion_code=$3"
         });
     }
-    sql.push_str(" ORDER BY chapter_no, criterion_code, created_at DESC");
-    let mut q = sqlx::query(AssertSqlSafe(sql))
-        .bind(tx.tenant_id())
-        .bind(year);
+    sql.push_str(" ORDER BY e.chapter_no, e.criterion_code, e.created_at DESC");
+    let mut q = sqlx::query(AssertSqlSafe(sql)).bind(tenant).bind(year);
     if let Some(ch) = query.chapter {
         q = q.bind(ch);
     }
@@ -101,7 +90,9 @@ async fn list_evidence(
         .fetch_all(tx.tx_mut().as_mut())
         .await
         .map_err(|e| db_error(e, "list evidence"))?;
+    let rel_map = build_related_map(&mut tx, tenant, year).await?;
     let non_mgr = !is_level1_manager(&ctx);
+    let include_history = query.include_history.unwrap_or(false);
     let mut items = Vec::new();
     for row in rows {
         let status: String = row.try_get("status").map_err(|e| db_error(e, "status"))?;
@@ -113,50 +104,16 @@ async fn list_evidence(
             .try_get("chapter_no")
             .map_err(|e| db_error(e, "chapter"))?;
         let can_edit_ch = u8::try_from(ch).is_ok_and(|c| ctx.can_edit_iso2429_chapter(c));
-        if (ctx.is_viewer() || (non_mgr && !can_edit_ch))
+        if !include_history
+            && (ctx.is_viewer() || (non_mgr && !can_edit_ch))
             && (status != "ACTIVE" || from > year || until.is_some_and(|v| v < year))
         {
             continue;
         }
-        items.push(row_to_dto(&row, ctx.is_viewer(), ch, from, until, status)?);
+        items.push(row_to_dto(&row, ch, from, until, status, &rel_map)?);
     }
     tx.commit().await?;
     Ok(ApiResponse::ok(items))
-}
-
-fn row_to_dto(
-    row: &sqlx::postgres::PgRow,
-    viewer: bool,
-    chapter_no: i16,
-    valid_from_year: i32,
-    valid_until_year: Option<i32>,
-    status: String,
-) -> Result<EvidenceDto, ApiError> {
-    Ok(EvidenceDto {
-        id: row.try_get("id").map_err(|e| db_error(e, "id"))?,
-        criterion_code: row
-            .try_get("criterion_code")
-            .map_err(|e| db_error(e, "code"))?,
-        chapter_no,
-        evidence_scope: row
-            .try_get("evidence_scope")
-            .map_err(|e| db_error(e, "scope"))?,
-        fiscal_year: row.try_get("fiscal_year").ok(),
-        valid_from_year,
-        valid_until_year,
-        status,
-        source_kind: row
-            .try_get("source_kind")
-            .map_err(|e| db_error(e, "source"))?,
-        evidence_file_id: (!viewer)
-            .then(|| row.try_get("evidence_file_id").ok())
-            .flatten(),
-        sop_document_id: row.try_get("sop_document_id").ok(),
-        file_name_snapshot: row
-            .try_get("file_name_snapshot")
-            .map_err(|e| db_error(e, "name"))?,
-        sha256: row.try_get("sha256").map_err(|e| db_error(e, "sha256"))?,
-    })
 }
 
 async fn create_evidence(
@@ -180,6 +137,14 @@ async fn create_evidence(
             "Mã tiêu chí không khớp với chương trong danh mục 169 tiêu chí 2429-BYT.",
         ));
     }
+    let resolved_rel = resolve_related_codes(
+        manifest,
+        &req.criterion_code,
+        req.related_criteria.as_deref(),
+    )?;
+    for (rch, _) in &resolved_rel {
+        edit_gate(&ctx, *rch)?;
+    }
     let status = req.status.unwrap_or_else(|| "ACTIVE".to_owned());
     if !matches!(req.evidence_scope.as_str(), "MULTI_YEAR" | "ANNUAL")
         || !matches!(req.source_kind.as_str(), "S3" | "SOP" | "LIVE_LINK")
@@ -191,8 +156,20 @@ async fn create_evidence(
     {
         return Err(ApiError::validation("Thông tin bằng chứng không hợp lệ."));
     }
-    if let Some(ref link) = req.live_link_json {
+    let mut live_link_json = req.live_link_json;
+    if let Some(ref mut link) = live_link_json {
         ensure_validation_zero_pii_json(link)?;
+        validate_evidence_url(link)?;
+        if req.source_kind == "LIVE_LINK"
+            && !resolved_rel.is_empty()
+            && link.get("group_id").and_then(Value::as_str).is_none()
+            && let Some(obj) = link.as_object_mut()
+        {
+            obj.insert(
+                "group_id".to_owned(),
+                Value::String(Uuid::new_v4().to_string()),
+            );
+        }
     }
     let mut tx = TenantTx::begin(&state.db, &ctx).await?;
     module_gate(&mut tx, &ctx).await?;
@@ -217,6 +194,7 @@ async fn create_evidence(
         }
     }
     let mut sha256 = req.sha256;
+    let mut mime_type: Option<String> = None;
     let mut file_name = match req.file_name_snapshot {
         Some(v) if !v.trim().is_empty() => clean_text(&v, "Tên tệp bằng chứng", 1, 512)?,
         _ => String::new(),
@@ -225,9 +203,15 @@ async fn create_evidence(
         let fid = req
             .evidence_file_id
             .ok_or_else(|| ApiError::validation("Bằng chứng S3 phải chỉ định evidence_file_id."))?;
-        let frow: Option<(String, String)> = sqlx::query_as("SELECT file_name, sha256 FROM public.evidence_files WHERE tenant_id=$1 AND id=$2 AND status='COMMITTED'")
-            .bind(tenant).bind(fid).fetch_optional(tx.tx_mut().as_mut()).await.map_err(|e| db_error(e, "verify file"))?;
-        let Some((cname, csha)) = frow else {
+        let frow: Option<(String, String, String)> = sqlx::query_as(
+            "SELECT file_name, sha256, mime_type FROM public.evidence_files WHERE tenant_id=$1 AND id=$2 AND status='COMMITTED'",
+        )
+        .bind(tenant)
+        .bind(fid)
+        .fetch_optional(tx.tx_mut().as_mut())
+        .await
+        .map_err(|e| db_error(e, "verify file"))?;
+        let Some((cname, csha, cmime)) = frow else {
             return Err(ApiError::not_found(
                 "Tệp bằng chứng S3 chưa COMMITTED hoặc không thuộc Lab.",
             ));
@@ -238,6 +222,7 @@ async fn create_evidence(
             ));
         }
         sha256 = csha;
+        mime_type = Some(cmime);
         if file_name.is_empty() {
             file_name = clean_text(&cname, "Tên tệp bằng chứng", 1, 512)?;
         }
@@ -246,9 +231,47 @@ async fn create_evidence(
         return Err(ApiError::validation("Bằng chứng ANNUAL phải có tên tệp."));
     }
     let id = Uuid::new_v4();
-    sqlx::query("INSERT INTO public.iso2429_evidence_items(id,tenant_id,cabinet_id,criterion_code,chapter_no,evidence_scope,fiscal_year,valid_from_year,valid_until_year,status,source_kind,evidence_file_id,sop_document_id,live_link_json,file_name_snapshot,sha256,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)")
-        .bind(id).bind(tenant).bind(req.cabinet_id).bind(&req.criterion_code).bind(req.chapter_no).bind(&req.evidence_scope).bind(req.fiscal_year).bind(req.valid_from_year).bind(req.valid_until_year).bind(&status).bind(&req.source_kind).bind(req.evidence_file_id).bind(req.sop_document_id).bind(req.live_link_json).bind(&file_name).bind(&sha256).bind(ctx.user_id).execute(tx.tx_mut().as_mut()).await.map_err(constraint_error)?;
-    audit(&mut tx, &headers, "CREATE_ISO2429_EVIDENCE", id, None, serde_json::json!({"criterion_code": &req.criterion_code, "scope": &req.evidence_scope, "status": &status}), false).await?;
+    let mut targets = vec![(id, ch_u8, req.criterion_code.clone())];
+    for (rch, rcode) in &resolved_rel {
+        targets.push((Uuid::new_v4(), *rch, rcode.clone()));
+    }
+    for (row_id, target_ch, target_code) in &targets {
+        insert_evidence_row(
+            &mut tx,
+            &EvidenceInsertParams {
+                id: *row_id,
+                tenant,
+                cabinet_id: req.cabinet_id,
+                criterion_code: target_code,
+                chapter_no: i16::from(*target_ch),
+                scope: &req.evidence_scope,
+                fiscal_year: req.fiscal_year,
+                valid_from: req.valid_from_year,
+                valid_until: req.valid_until_year,
+                status: &status,
+                source_kind: &req.source_kind,
+                evidence_file_id: req.evidence_file_id,
+                sop_document_id: req.sop_document_id,
+                live_link_json: &live_link_json,
+                file_name: &file_name,
+                sha256: &sha256,
+                created_by: ctx.user_id,
+            },
+        )
+        .await?;
+    }
+    let mut related_criteria: Vec<String> = resolved_rel.into_iter().map(|(_, c)| c).collect();
+    sort_criterion_codes(&mut related_criteria);
+    audit(
+        &mut tx,
+        &headers,
+        "CREATE_ISO2429_EVIDENCE",
+        id,
+        None,
+        serde_json::json!({"criterion_code": &req.criterion_code, "related_criteria": &related_criteria, "scope": &req.evidence_scope, "status": &status}),
+        false,
+    )
+    .await?;
     tx.commit().await?;
     Ok(ApiResponse::ok(EvidenceDto {
         id,
@@ -262,7 +285,10 @@ async fn create_evidence(
         source_kind: req.source_kind,
         evidence_file_id: req.evidence_file_id,
         sop_document_id: req.sop_document_id,
+        live_link_json,
         file_name_snapshot: file_name,
+        mime_type,
         sha256,
+        related_criteria,
     }))
 }

@@ -1,9 +1,16 @@
 import * as React from "react";
-import { AlertTriangle, ChevronDown, ChevronUp } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronUp, Paperclip } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { ISO2429_CHAPTERS, CRITERION_STATUS_LABELS, formatPct, formatQualityLevel } from "./constants";
+import {
+  CRITERION_STATUS_LABELS,
+  ISO2429_CHAPTERS,
+  compareCriterionCode,
+  formatCriterionText,
+  formatPct,
+  formatQualityLevel,
+} from "./constants";
 import type { CabinetScoreResult, ChapterScoreSummary, EvaluationSummaryDto } from "./types";
 
 const Radar12Chart = React.lazy(() =>
@@ -143,57 +150,83 @@ export function ChapterRail({
 
 export function CriteriaTable({
   evaluations,
+  evidenceCounts,
   onSelect,
 }: {
   evaluations: EvaluationSummaryDto[];
+  evidenceCounts: Map<string, number>;
   onSelect: (ev: EvaluationSummaryDto) => void;
 }) {
+  const sorted = React.useMemo(
+    () => [...evaluations].sort((a, b) => compareCriterionCode(a.criterion_code, b.criterion_code)),
+    [evaluations],
+  );
+
   return (
     <div className="overflow-x-auto rounded-md border border-border">
       <table className="w-full text-left text-xs">
         <thead className="border-b border-border bg-muted/30 text-muted-foreground">
           <tr>
-            <th scope="col" className="px-3 py-2 font-medium">Mã</th>
-            <th scope="col" className="px-3 py-2 font-medium">Mức sao</th>
-            <th scope="col" className="px-3 py-2 font-medium">Trạng thái</th>
-            <th scope="col" className="px-3 py-2 text-right font-medium">Điểm</th>
-            <th scope="col" className="px-3 py-2 font-medium">Nhận xét</th>
+            <th scope="col" className="px-3 py-2 font-medium">Tiêu chí</th>
+            <th scope="col" className="whitespace-nowrap px-3 py-2 font-medium">Mức sao</th>
+            <th scope="col" className="whitespace-nowrap px-3 py-2 font-medium">Hồ sơ</th>
+            <th scope="col" className="whitespace-nowrap px-3 py-2 font-medium">Trạng thái</th>
+            <th scope="col" className="whitespace-nowrap px-3 py-2 text-right font-medium">Điểm</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-border/60">
-          {evaluations.map((ev) => (
-            <tr
-              key={ev.id}
-              onClick={() => onSelect(ev)}
-              className="cursor-pointer hover:bg-muted/30"
-            >
-              <td className="px-3 py-2 font-mono font-medium text-foreground">{ev.criterion_code}</td>
-              <td className="px-3 py-2">
-                {ev.star_level > 0 ? <Badge variant="warning">{ev.star_level}*</Badge> : "—"}
-              </td>
-              <td className="px-3 py-2">
-                <Badge
-                  variant={
-                    ev.status === "D"
-                      ? "success"
-                      : ev.status === "MP"
-                        ? "warning"
-                        : ev.status === "KAD"
-                          ? "secondary"
-                          : "outline"
-                  }
-                >
-                  {ev.status ? CRITERION_STATUS_LABELS[ev.status] : "Chưa chấm"}
-                </Badge>
-              </td>
-              <td className="px-3 py-2 text-right tabular-nums">
-                {ev.score !== null ? ev.score.toFixed(1) : "0.0"}
-              </td>
-              <td className="max-w-[240px] truncate px-3 py-2 text-muted-foreground">
-                {ev.comment || "Nhấp để chấm / xem chi tiết"}
-              </td>
-            </tr>
-          ))}
+          {sorted.map((ev) => {
+            const count = evidenceCounts.get(ev.criterion_code) ?? 0;
+            return (
+              <tr
+                key={ev.id}
+                onClick={() => onSelect(ev)}
+                className="cursor-pointer hover:bg-muted/30"
+              >
+                <td className="px-3 py-2.5 align-top">
+                  <div className="font-medium leading-snug text-foreground">
+                    {formatCriterionText(ev.criterion_code, ev.title)}
+                  </div>
+                  {ev.comment && (
+                    <div className="mt-0.5 line-clamp-1 text-[11px] text-muted-foreground">
+                      {ev.comment}
+                    </div>
+                  )}
+                </td>
+                <td className="whitespace-nowrap px-3 py-2.5 align-top">
+                  {ev.star_level > 0 ? <Badge variant="warning">{ev.star_level}*</Badge> : "—"}
+                </td>
+                <td className="whitespace-nowrap px-3 py-2.5 align-top">
+                  {count > 0 ? (
+                    <Badge variant="secondary" className="gap-1">
+                      <Paperclip className="size-3" aria-hidden="true" />
+                      {count}
+                    </Badge>
+                  ) : (
+                    <span className="text-muted-foreground">0</span>
+                  )}
+                </td>
+                <td className="whitespace-nowrap px-3 py-2.5 align-top">
+                  <Badge
+                    variant={
+                      ev.status === "D"
+                        ? "success"
+                        : ev.status === "MP"
+                          ? "warning"
+                          : ev.status === "KAD"
+                            ? "secondary"
+                            : "outline"
+                    }
+                  >
+                    {ev.status ? CRITERION_STATUS_LABELS[ev.status] : "Chưa chấm"}
+                  </Badge>
+                </td>
+                <td className="whitespace-nowrap px-3 py-2.5 text-right align-top tabular-nums">
+                  {ev.score !== null ? ev.score.toFixed(1) : "0.0"} / {ev.max_score || 0}
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>

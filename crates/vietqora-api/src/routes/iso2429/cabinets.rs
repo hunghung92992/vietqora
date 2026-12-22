@@ -8,21 +8,31 @@ use axum::{
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 use sqlx::Row;
+use std::collections::HashMap;
 use uuid::Uuid;
 use vietqora_calc_engine::iso2429::{StarLevel, load_manifest};
 use vietqora_db::TenantTx;
 use vietqora_domain::{ApiError, ApiResponse, TenantContext};
 
 #[derive(Debug, Serialize)]
+struct SubItemDefDto {
+    code: String,
+    title: String,
+}
+
+#[derive(Debug, Serialize)]
 struct EvaluationSummaryDto {
     id: Uuid,
     chapter_no: i16,
     criterion_code: String,
+    title: String,
+    max_score: u16,
     star_level: i16,
     status: Option<String>,
     score: Option<f64>,
     comment: Option<String>,
     sub_items_json: serde_json::Value,
+    sub_item_defs: Vec<SubItemDefDto>,
 }
 
 #[derive(Debug, Serialize)]
@@ -145,32 +155,63 @@ async fn load_evaluations(
     tx: &mut TenantTx<'_>,
     cabinet_id: Uuid,
 ) -> Result<Vec<EvaluationSummaryDto>, ApiError> {
-    let rows = sqlx::query("SELECT id,chapter_no,criterion_code,star_level,status,score::double precision AS score,comment,sub_items_json FROM public.iso2429_evaluations WHERE tenant_id=$1 AND cabinet_id=$2 ORDER BY chapter_no,criterion_code")
+    let manifest = load_manifest().map_err(|_| ApiError::internal())?;
+    let mut order_meta = HashMap::with_capacity(manifest.criteria_count());
+    let mut ord = 0usize;
+    for ch in &manifest.chapters {
+        for crit in &ch.criteria {
+            order_meta.insert(crit.code.as_str(), (ord, crit));
+            ord += 1;
+        }
+    }
+    let rows = sqlx::query("SELECT id,chapter_no,criterion_code,star_level,status,score::double precision AS score,comment,sub_items_json FROM public.iso2429_evaluations WHERE tenant_id=$1 AND cabinet_id=$2")
         .bind(tx.tenant_id())
         .bind(cabinet_id)
         .fetch_all(tx.tx_mut().as_mut())
         .await
         .map_err(|e| db_error(e, "load evaluations"))?;
-    let mut out = Vec::with_capacity(rows.len());
+    let mut keyed = Vec::with_capacity(rows.len());
     for row in rows {
-        out.push(EvaluationSummaryDto {
-            id: row.try_get("id").map_err(|e| db_error(e, "eval id"))?,
-            chapter_no: row
-                .try_get("chapter_no")
-                .map_err(|e| db_error(e, "eval chapter"))?,
-            criterion_code: row
-                .try_get("criterion_code")
-                .map_err(|e| db_error(e, "eval code"))?,
-            star_level: row
-                .try_get("star_level")
-                .map_err(|e| db_error(e, "eval star"))?,
-            status: row.try_get("status").ok(),
-            score: row.try_get("score").ok(),
-            comment: row.try_get("comment").ok(),
-            sub_items_json: row
-                .try_get("sub_items_json")
-                .map_err(|e| db_error(e, "eval subitems"))?,
-        });
+        let code: String = row
+            .try_get("criterion_code")
+            .map_err(|e| db_error(e, "eval code"))?;
+        let (rank, title, max_score, sub_item_defs) =
+            if let Some((idx, def)) = order_meta.get(code.as_str()) {
+                let subs = def
+                    .sub_items
+                    .iter()
+                    .map(|s| SubItemDefDto {
+                        code: s.code.clone(),
+                        title: s.title.clone(),
+                    })
+                    .collect();
+                (*idx, def.title.clone(), def.max_score, subs)
+            } else {
+                (usize::MAX, code.clone(), 0, Vec::new())
+            };
+        keyed.push((
+            rank,
+            EvaluationSummaryDto {
+                id: row.try_get("id").map_err(|e| db_error(e, "eval id"))?,
+                chapter_no: row
+                    .try_get("chapter_no")
+                    .map_err(|e| db_error(e, "eval chapter"))?,
+                criterion_code: code,
+                title,
+                max_score,
+                star_level: row
+                    .try_get("star_level")
+                    .map_err(|e| db_error(e, "eval star"))?,
+                status: row.try_get("status").ok(),
+                score: row.try_get("score").ok(),
+                comment: row.try_get("comment").ok(),
+                sub_items_json: row
+                    .try_get("sub_items_json")
+                    .map_err(|e| db_error(e, "eval subitems"))?,
+                sub_item_defs,
+            },
+        ));
     }
-    Ok(out)
+    keyed.sort_by_key(|(rank, _)| *rank);
+    Ok(keyed.into_iter().map(|(_, dto)| dto).collect())
 }

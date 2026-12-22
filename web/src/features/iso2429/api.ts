@@ -10,6 +10,7 @@ import type {
   CriterionStatusCode,
   EnvLogItem,
   EvidenceDto,
+  EvidencePatchPayload,
   ImportXlsxResult,
   InheritResult,
   LiveLinksResponse,
@@ -107,7 +108,9 @@ export const iso2429Api = {
   getCabinet: (year: number) => apiRequest<CabinetResponse>(`/iso2429/cabinets/${year}`),
   getEvidence: (year: number, chapter?: number) =>
     apiRequest<EvidenceDto[]>(
-      chapter ? `/iso2429/cabinets/${year}/evidence?chapter=${chapter}` : `/iso2429/cabinets/${year}/evidence`,
+      chapter
+        ? `/iso2429/cabinets/${year}/evidence?chapter=${chapter}&include_history=true`
+        : `/iso2429/cabinets/${year}/evidence?include_history=true`,
     ),
   getLiveLinks: (year: number) => apiRequest<LiveLinksResponse>(`/iso2429/cabinets/${year}/live-links`),
   patchEvaluation: (
@@ -116,6 +119,8 @@ export const iso2429Api = {
   ) => apiRequest<Record<string, unknown>>(`/iso2429/evaluations/${id}`, { method: "PATCH", body }),
   createEvidence: (body: Record<string, unknown>) =>
     apiRequest<EvidenceDto>("/iso2429/evidence", { method: "POST", body }),
+  patchEvidence: (id: string, body: EvidencePatchPayload) =>
+    apiRequest<EvidenceDto>(`/iso2429/evidence/${id}`, { method: "PATCH", body }),
   supersedeEvidence: (id: string) =>
     apiRequest<{ id: string; status: string }>(`/iso2429/evidence/${id}/supersede`, { method: "POST" }),
   inheritMultiYear: (year: number) =>

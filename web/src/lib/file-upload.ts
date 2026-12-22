@@ -134,17 +134,53 @@ const EVIDENCE_MIME_TO_EXTENSIONS: Record<string, readonly string[]> = {
   "image/webp": ["webp"],
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ["docx"],
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ["xlsx"],
+  "text/csv": ["csv"],
 };
 
-export function validateEvidenceFile(file: File): string | null {
-  const mime = file.type.trim().toLowerCase();
+const MOD004_MEDIA_MIME_TO_EXTENSIONS: Record<string, readonly string[]> = {
+  ...EVIDENCE_MIME_TO_EXTENSIONS,
+  "video/mp4": ["mp4"],
+  "video/webm": ["webm"],
+  "audio/mpeg": ["mp3"],
+  "audio/wav": ["wav"],
+  "audio/ogg": ["ogg"],
+  "audio/mp4": ["m4a"],
+  "audio/webm": ["weba"],
+};
+
+function normalizeEvidenceMime(rawMime: string, ext: string): string {
+  const mime = rawMime.trim().toLowerCase();
+  if (mime === "audio/mp3") return "audio/mpeg";
+  if (mime === "audio/x-wav" || mime === "audio/wave") return "audio/wav";
+  if (mime === "audio/x-m4a") return "audio/mp4";
+  if (!mime) {
+    const byExt: Record<string, string> = {
+      mp3: "audio/mpeg",
+      wav: "audio/wav",
+      ogg: "audio/ogg",
+      m4a: "audio/mp4",
+      weba: "audio/webm",
+      mp4: "video/mp4",
+      webm: "video/webm",
+      csv: "text/csv",
+    };
+    return byExt[ext] ?? "";
+  }
+  return mime;
+}
+
+export function validateEvidenceFile(file: File, allowMedia = false): string | null {
   const trimmedName = file.name.trim();
   const lastDot = trimmedName.lastIndexOf(".");
   const ext = lastDot > 0 ? trimmedName.slice(lastDot + 1).toLowerCase() : "";
-  const allowedExts = EVIDENCE_MIME_TO_EXTENSIONS[mime];
+  const mime = normalizeEvidenceMime(file.type, ext);
+  const table = allowMedia ? MOD004_MEDIA_MIME_TO_EXTENSIONS : EVIDENCE_MIME_TO_EXTENSIONS;
+  const allowedExts = table[mime];
 
   if (!allowedExts || !allowedExts.includes(ext)) {
-    return "Chỉ chấp nhận tệp PDF, PNG, JPEG, WebP, DOCX hoặc XLSX có phần mở rộng khớp định dạng.";
+    return allowMedia
+      ? "Chỉ chấp nhận tệp PDF, DOCX, XLSX, CSV, ảnh (PNG/JPG/WebP), âm thanh (MP3/WAV/OGG/M4A/WEBA) hoặc video (MP4/WebM)."
+      : "Chỉ chấp nhận tệp PDF, PNG, JPEG, WebP, DOCX hoặc XLSX có phần mở rộng khớp định dạng.";
   }
   if (file.size <= 0) {
     return "Tệp rỗng, vui lòng chọn tệp hợp lệ.";
@@ -156,7 +192,7 @@ export function validateEvidenceFile(file: File): string | null {
 }
 
 /**
- * Tải tệp bằng chứng (chứng chỉ hiệu chuẩn, biên bản bảo trì, COA lô hóa chất...) theo luồng 2 bước SHA-256.
+ * Tải tệp bằng chứng (chứng chỉ hiệu chuẩn, biên bản bảo trì, COA lô hóa chất, hồ sơ 2429-BYT...) theo luồng 2 bước SHA-256.
  */
 export async function uploadEvidenceFileTwoStep(params: {
   ownerModule: string;
@@ -164,13 +200,16 @@ export async function uploadEvidenceFileTwoStep(params: {
   slotCode?: string;
   file: File;
 }): Promise<CommitUploadResponse> {
-  const validationError = validateEvidenceFile(params.file);
+  const allowMedia = params.ownerModule.toUpperCase() === "MOD-004";
+  const validationError = validateEvidenceFile(params.file, allowMedia);
   if (validationError) {
     throw new Error(validationError);
   }
 
   const sha256 = await computeFileSha256Hex(params.file);
-  const mimeType = params.file.type.trim().toLowerCase();
+  const lastDot = params.file.name.trim().lastIndexOf(".");
+  const ext = lastDot > 0 ? params.file.name.trim().slice(lastDot + 1).toLowerCase() : "";
+  const mimeType = normalizeEvidenceMime(params.file.type, ext);
 
   const presign = await apiClient.presignFileUpload({
     owner_module: params.ownerModule,

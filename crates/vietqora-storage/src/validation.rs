@@ -212,6 +212,11 @@ pub fn validate_file_extension_for_mime(file_name: &str, mime_type: &str) -> Res
         "text/csv" => matches!(ext.as_str(), "csv"),
         "video/mp4" => matches!(ext.as_str(), "mp4"),
         "video/webm" => matches!(ext.as_str(), "webm"),
+        "audio/mpeg" => matches!(ext.as_str(), "mp3"),
+        "audio/wav" => matches!(ext.as_str(), "wav"),
+        "audio/ogg" => matches!(ext.as_str(), "ogg"),
+        "audio/mp4" => matches!(ext.as_str(), "m4a"),
+        "audio/webm" => matches!(ext.as_str(), "weba"),
         "model/gltf-binary" => matches!(ext.as_str(), "glb"),
         _ => false,
     };
@@ -234,8 +239,18 @@ pub fn validate_magic_bytes(mime_type: &str, head_bytes: &[u8]) -> Result<(), Ap
         "image/webp" => {
             head_bytes.len() >= 12 && &head_bytes[0..4] == b"RIFF" && &head_bytes[8..12] == b"WEBP"
         }
-        "video/mp4" => head_bytes.len() >= 12 && &head_bytes[4..8] == b"ftyp",
-        "video/webm" => head_bytes.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]),
+        "video/mp4" | "audio/mp4" => head_bytes.len() >= 12 && &head_bytes[4..8] == b"ftyp",
+        "video/webm" | "audio/webm" => head_bytes.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]),
+        "audio/mpeg" => {
+            head_bytes.starts_with(b"ID3")
+                || (head_bytes.len() >= 2
+                    && head_bytes[0] == 0xFF
+                    && (head_bytes[1] & 0xE0) == 0xE0)
+        }
+        "audio/wav" => {
+            head_bytes.len() >= 12 && &head_bytes[0..4] == b"RIFF" && &head_bytes[8..12] == b"WAVE"
+        }
+        "audio/ogg" => head_bytes.starts_with(b"OggS"),
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         | "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" => {
             head_bytes.starts_with(&[b'P', b'K', 0x03, 0x04])
@@ -344,6 +359,20 @@ pub fn is_allowed_validation_video_mime(mime_type: &str) -> bool {
     )
 }
 
+/// Kiểm định MIME media (video/âm thanh) an toàn cho hồ sơ minh chứng 2429-BYT (`MOD-004`).
+pub fn is_allowed_iso2429_media_mime(mime_type: &str) -> bool {
+    matches!(
+        mime_type.trim().to_ascii_lowercase().as_str(),
+        "video/mp4"
+            | "video/webm"
+            | "audio/mpeg"
+            | "audio/wav"
+            | "audio/ogg"
+            | "audio/mp4"
+            | "audio/webm"
+    )
+}
+
 pub fn validate_mime_type(mime_type: &str, owner_module: &str) -> Result<(), ApiError> {
     let normalized = mime_type.trim().to_ascii_lowercase();
     if BASE_ALLOWED_MIMES.contains(&normalized.as_str()) {
@@ -354,6 +383,9 @@ pub fn validate_mime_type(mime_type: &str, owner_module: &str) -> Result<(), Api
     }
     if is_allowed_validation_video_mime(&normalized) && owner_module.eq_ignore_ascii_case("MOD-002")
     {
+        return Ok(());
+    }
+    if is_allowed_iso2429_media_mime(&normalized) && owner_module.eq_ignore_ascii_case("MOD-004") {
         return Ok(());
     }
     Err(ApiError::validation(format!(

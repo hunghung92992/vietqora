@@ -216,7 +216,12 @@ begin
       'text/csv',
       'model/gltf-binary',
       'video/mp4',
-      'video/webm'
+      'video/webm',
+      'audio/mpeg',
+      'audio/wav',
+      'audio/ogg',
+      'audio/mp4',
+      'audio/webm'
     ]::text[]
   )
   on conflict (id) do update

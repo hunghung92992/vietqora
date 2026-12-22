@@ -1,195 +1,154 @@
 import * as React from "react";
-import { Plus, RefreshCw } from "lucide-react";
+import { ChevronRight, FolderOpen, Plus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { EVIDENCE_STATUS_LABELS } from "./constants";
-import type { EvidenceDto, EvidenceScope } from "./types";
+import { compareCriterionCode, formatCriterionText, isEvidenceExpired } from "./constants";
+import type { EvaluationSummaryDto, EvidenceDto, EvidenceScope } from "./types";
 
 interface EvidencePanelProps {
   year: number;
-  chapterNo: number;
-  cabinetId: string;
   items: EvidenceDto[];
-  criteriaCodes: string[];
+  evaluations: EvaluationSummaryDto[];
   canEdit: boolean;
-  busy: boolean;
-  onCreate: (payload: Record<string, unknown>) => void;
-  onSupersede: (id: string) => void;
+  onSelectCriterion: (criterionCode: string) => void;
+  onAddEvidence: () => void;
 }
 
-const ZERO_SHA = "0000000000000000000000000000000000000000000000000000000000000000";
+interface CriterionGroup {
+  code: string;
+  title: string;
+  items: EvidenceDto[];
+  activeCount: number;
+  historyCount: number;
+  hasMultiYear: boolean;
+  hasAnnual: boolean;
+}
 
 export function EvidencePanel({
   year,
-  chapterNo,
-  cabinetId,
   items,
-  criteriaCodes,
+  evaluations,
   canEdit,
-  busy,
-  onCreate,
-  onSupersede,
+  onSelectCriterion,
+  onAddEvidence,
 }: EvidencePanelProps) {
   const [scopeFilter, setScopeFilter] = React.useState<"ALL" | EvidenceScope>("ALL");
-  const [showForm, setShowForm] = React.useState(false);
-  const [criterionCode, setCriterionCode] = React.useState(criteriaCodes[0] ?? "");
-  const [scope, setScope] = React.useState<EvidenceScope>("MULTI_YEAR");
-  const [label, setLabel] = React.useState("");
 
-  React.useEffect(() => {
-    setCriterionCode(criteriaCodes[0] ?? "");
-  }, [criteriaCodes]);
-
-  const filtered = React.useMemo(
-    () => items.filter((it) => scopeFilter === "ALL" || it.evidence_scope === scopeFilter),
-    [items, scopeFilter],
+  const titleByCode = React.useMemo(
+    () => new Map(evaluations.map((ev) => [ev.criterion_code, ev.title])),
+    [evaluations],
   );
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!criterionCode || !label.trim()) return;
-    onCreate({
-      cabinet_id: scope === "ANNUAL" ? cabinetId : null,
-      criterion_code: criterionCode,
-      chapter_no: chapterNo,
-      evidence_scope: scope,
-      fiscal_year: scope === "ANNUAL" ? year : null,
-      valid_from_year: year,
-      valid_until_year: scope === "ANNUAL" ? year : null,
-      source_kind: "LIVE_LINK",
-      live_link_json: { note: label.trim(), fiscal_year: year },
-      file_name_snapshot: label.trim(),
-      sha256: ZERO_SHA,
-    });
-    setLabel("");
-    setShowForm(false);
-  };
+  const grouped = React.useMemo<CriterionGroup[]>(() => {
+    const filtered = items.filter((it) => scopeFilter === "ALL" || it.evidence_scope === scopeFilter);
+    const byCode = new Map<string, EvidenceDto[]>();
+    for (const item of filtered) {
+      const list = byCode.get(item.criterion_code) ?? [];
+      list.push(item);
+      byCode.set(item.criterion_code, list);
+    }
+    const groups: CriterionGroup[] = [];
+    for (const [code, list] of byCode.entries()) {
+      const activeCount = list.filter((it) => it.status === "ACTIVE" && !isEvidenceExpired(it, year)).length;
+      groups.push({
+        code,
+        title: titleByCode.get(code) ?? "",
+        items: list,
+        activeCount,
+        historyCount: list.length - activeCount,
+        hasMultiYear: list.some((it) => it.evidence_scope === "MULTI_YEAR"),
+        hasAnnual: list.some((it) => it.evidence_scope === "ANNUAL"),
+      });
+    }
+    groups.sort((a, b) => compareCriterionCode(a.code, b.code));
+    return groups;
+  }, [items, scopeFilter, titleByCode, year]);
 
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
-          {(["ALL", "MULTI_YEAR", "ANNUAL"] as const).map((key) => (
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Lọc phạm vi minh chứng">
+          {([
+            ["ALL", "Tất cả"],
+            ["MULTI_YEAR", "Đa năm"],
+            ["ANNUAL", `Hằng năm ${year}`],
+          ] as const).map(([val, label]) => (
             <Button
-              key={key}
+              key={val}
               type="button"
               size="sm"
-              variant={scopeFilter === key ? "default" : "outline"}
-              onClick={() => setScopeFilter(key)}
+              variant={scopeFilter === val ? "default" : "outline"}
+              onClick={() => setScopeFilter(val)}
             >
-              {key === "ALL" ? "Tất cả" : key === "MULTI_YEAR" ? "Đa năm" : `Hằng năm ${year}`}
+              {label}
             </Button>
           ))}
         </div>
         {canEdit && (
-          <Button type="button" size="sm" onClick={() => setShowForm((v) => !v)}>
+          <Button type="button" size="sm" onClick={onAddEvidence}>
             <Plus className="mr-1 size-3.5" aria-hidden="true" />
             Thêm minh chứng
           </Button>
         )}
       </div>
 
-      {showForm && canEdit && (
-        <form
-          onSubmit={handleSubmit}
-          className="grid grid-cols-1 gap-2 rounded-md border border-border bg-muted/20 p-3 sm:grid-cols-4"
-        >
-          <select
-            aria-label="Chọn tiêu chí"
-            value={criterionCode}
-            onChange={(e) => setCriterionCode(e.target.value)}
-            className="h-8 rounded-md border border-input bg-background px-2 text-xs"
-          >
-            {criteriaCodes.map((c) => (
-              <option key={c} value={c}>Tiêu chí {c}</option>
-            ))}
-          </select>
-          <select
-            aria-label="Phạm vi vòng đời"
-            value={scope}
-            onChange={(e) => setScope(e.target.value as EvidenceScope)}
-            className="h-8 rounded-md border border-input bg-background px-2 text-xs"
-          >
-            <option value="MULTI_YEAR">Đa năm (MULTI_YEAR)</option>
-            <option value="ANNUAL">Hằng năm ({year})</option>
-          </select>
-          <input
-            type="text"
-            required
-            value={label}
-            onChange={(e) => setLabel(e.target.value)}
-            placeholder="Tên hồ sơ minh chứng..."
-            className="h-8 rounded-md border border-input bg-background px-2.5 text-xs"
-          />
-          <Button type="submit" size="sm" disabled={busy}>
-            Lưu minh chứng
-          </Button>
-        </form>
-      )}
-
-      {filtered.length === 0 ? (
-        <p className="rounded-md border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
-          Chưa có minh chứng nào trong ngăn Chương {chapterNo}.
-        </p>
+      {grouped.length === 0 ? (
+        <div className="rounded-md border border-dashed border-border p-6 text-center text-xs text-muted-foreground">
+          Chưa có hồ sơ minh chứng nào trong chương này cho năm {year}.
+        </div>
       ) : (
         <div className="overflow-x-auto rounded-md border border-border">
           <table className="w-full text-left text-xs">
             <thead className="border-b border-border bg-muted/30 text-muted-foreground">
               <tr>
-                <th scope="col" className="px-3 py-2 font-medium">Tiêu chí</th>
-                <th scope="col" className="px-3 py-2 font-medium">Tên minh chứng</th>
-                <th scope="col" className="px-3 py-2 font-medium">Phạm vi</th>
-                <th scope="col" className="px-3 py-2 font-medium">Hiệu lực</th>
-                <th scope="col" className="px-3 py-2 font-medium">Trạng thái</th>
-                {canEdit && <th scope="col" className="px-3 py-2 text-right font-medium">Thao tác</th>}
+                <th scope="col" className="px-3 py-2 font-medium">Tiêu chí (nhấp để xem toàn bộ minh chứng)</th>
+                <th scope="col" className="whitespace-nowrap px-3 py-2 font-medium">Phạm vi</th>
+                <th scope="col" className="whitespace-nowrap px-3 py-2 font-medium">Tình trạng hồ sơ</th>
+                <th scope="col" className="whitespace-nowrap px-3 py-2 text-right font-medium">Chi tiết</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border/60">
-              {filtered.map((item) => (
-                <tr key={item.id}>
-                  <td className="px-3 py-2 font-mono font-medium">{item.criterion_code}</td>
-                  <td className="px-3 py-2 text-foreground">
-                    {item.file_name_snapshot || "Chưa đính kèm tệp"}
-                    <span className="ml-1.5 text-[11px] text-muted-foreground">({item.source_kind})</span>
+              {grouped.map((g) => (
+                <tr
+                  key={g.code}
+                  onClick={() => onSelectCriterion(g.code)}
+                  className="cursor-pointer transition-colors hover:bg-muted/30"
+                >
+                  <td className="px-3 py-2.5 align-top">
+                    <div className="flex items-start gap-2">
+                      <FolderOpen className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
+                      <div>
+                        <div className="font-medium leading-snug text-foreground">
+                          {formatCriterionText(g.code, g.title)}
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-muted-foreground">
+                          Tổng {g.items.length} minh chứng (bao gồm hiệu lực &amp; hết hạn / đã thay thế)
+                        </div>
+                      </div>
+                    </div>
                   </td>
-                  <td className="px-3 py-2">
-                    <Badge variant="secondary">
-                      {item.evidence_scope === "MULTI_YEAR" ? "Đa năm" : "Hằng năm"}
-                    </Badge>
+                  <td className="whitespace-nowrap px-3 py-2.5 align-top">
+                    <div className="flex flex-wrap gap-1">
+                      {g.hasMultiYear && <Badge variant="outline">Đa năm</Badge>}
+                      {g.hasAnnual && <Badge variant="outline">Hằng năm {year}</Badge>}
+                    </div>
                   </td>
-                  <td className="px-3 py-2 tabular-nums text-muted-foreground">
-                    {item.valid_from_year}
-                    {item.valid_until_year ? `–${item.valid_until_year}` : "+"}
-                  </td>
-                  <td className="px-3 py-2">
-                    <Badge
-                      variant={
-                        item.status === "ACTIVE"
-                          ? "success"
-                          : item.status === "MISSING"
-                            ? "destructive"
-                            : "secondary"
-                      }
-                    >
-                      {EVIDENCE_STATUS_LABELS[item.status] ?? item.status}
-                    </Badge>
-                  </td>
-                  {canEdit && (
-                    <td className="px-3 py-2 text-right">
-                      {item.status === "ACTIVE" && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          disabled={busy}
-                          onClick={() => onSupersede(item.id)}
-                        >
-                          <RefreshCw className="mr-1 size-3" aria-hidden="true" />
-                          Thay thế
-                        </Button>
+                  <td className="whitespace-nowrap px-3 py-2.5 align-top">
+                    <div className="flex flex-wrap gap-1">
+                      {g.activeCount > 0 && (
+                        <Badge variant="success">{g.activeCount} đang hiệu lực</Badge>
                       )}
-                    </td>
-                  )}
+                      {g.historyCount > 0 && (
+                        <Badge variant="secondary">{g.historyCount} thay thế / hết hạn</Badge>
+                      )}
+                    </div>
+                  </td>
+                  <td className="whitespace-nowrap px-3 py-2.5 text-right align-top">
+                    <span className="inline-flex items-center gap-0.5 font-medium text-primary">
+                      Mở ({g.items.length})
+                      <ChevronRight className="size-3.5" aria-hidden="true" />
+                    </span>
+                  </td>
                 </tr>
               ))}
             </tbody>

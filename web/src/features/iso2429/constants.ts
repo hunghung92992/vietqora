@@ -8,18 +8,18 @@ export interface ChapterMeta {
 }
 
 export const ISO2429_CHAPTERS: readonly ChapterMeta[] = [
-  { no: 1, code: "CH01", roman: "I", title: "Tổ chức và Quản lý Phòng Xét nghiệm", shortTitle: "Tổ chức & Quản lý", hint: "Sơ đồ tổ chức, JD đa năm và mục tiêu chất lượng hằng năm." },
+  { no: 1, code: "CH01", roman: "I", title: "Tổ chức và Quản lý Phòng Xét nghiệm", shortTitle: "Tổ chức & Quản lý", hint: "Sơ đồ tổ chức và mục tiêu chất lượng hằng năm." },
   { no: 2, code: "CH02", roman: "II", title: "Quản lý Tài liệu và Hồ sơ", shortTitle: "Tài liệu & Hồ sơ", hint: "Danh mục SOP đang hiệu lực, rà soát năm và lưu giữ hồ sơ." },
-  { no: 3, code: "CH03", roman: "III", title: "Quản lý Nhân sự", shortTitle: "Nhân sự", hint: "Ma trận nhân sự 12 mục hồ sơ (8 đa năm + 4 định kỳ hằng năm)." },
-  { no: 4, code: "CH04", roman: "IV", title: "Cung cấp Dịch vụ và Quản lý Khách hàng", shortTitle: "Dịch vụ & Khách hàng", hint: "Khảo sát hài lòng không PII và danh mục Lab chuyển gửi mẫu." },
-  { no: 5, code: "CH05", roman: "V", title: "Quản lý Trang thiết bị", shortTitle: "Trang thiết bị", hint: "Hồ sơ gốc thiết bị, lịch hiệu chuẩn và bảo trì MOD-014." },
-  { no: 6, code: "CH06", roman: "VI", title: "Đánh giá Nội bộ", shortTitle: "Đánh giá Nội bộ", hint: "Đợt tự đánh giá 169 tiêu chí và liên kết SKPH / CAPA." },
-  { no: 7, code: "CH07", roman: "VII", title: "Mua sắm, Vật tư, Hóa chất & Sinh phẩm", shortTitle: "Mua sắm & Hóa chất", hint: "Giấy phép lưu hành, CO/CQ hóa chất (ẩn giá tiền ở Inspector View)." },
+  { no: 3, code: "CH03", roman: "III", title: "Quản lý Nhân sự", shortTitle: "Nhân sự", hint: "Ma trận nhân sự 12 mục hồ sơ." },
+  { no: 4, code: "CH04", roman: "IV", title: "Cung cấp Dịch vụ và Quản lý Khách hàng", shortTitle: "Dịch vụ & Khách hàng", hint: "Khảo sát hài lòng." },
+  { no: 5, code: "CH05", roman: "V", title: "Quản lý Trang thiết bị", shortTitle: "Trang thiết bị", hint: "Hồ sơ gốc thiết bị, lịch hiệu chuẩn và bảo trì." },
+  { no: 6, code: "CH06", roman: "VI", title: "Đánh giá Nội bộ", shortTitle: "Đánh giá Nội bộ", hint: "Đợt tự đánh giá 169 tiêu chí." },
+  { no: 7, code: "CH07", roman: "VII", title: "Mua sắm, Vật tư, Hóa chất & Sinh phẩm", shortTitle: "Mua sắm & Hóa chất", hint: "Giấy phép lưu hành, CO/CQ hóa chất." },
   { no: 8, code: "CH08", roman: "VIII", title: "Quản lý Quá trình Xét nghiệm", shortTitle: "Quá trình XN", hint: "Nội kiểm IQC, Ngoại kiểm EQA, XNGTSD, từ chối mẫu & giá trị nguy kịch." },
   { no: 9, code: "CH09", roman: "IX", title: "Quản lý Thông tin", shortTitle: "Quản lý Thông tin", hint: "Kiểm tra truyền dữ liệu máy XN ↔ LIS ↔ HIS và bảo mật thông tin." },
-  { no: 10, code: "CH10", roman: "X", title: "Sự không phù hợp, Khắc phục & Phòng ngừa", shortTitle: "SKPH & Rủi ro", hint: "Sổ rủi ro P×S, chỉ số QI tùy chỉnh và dự án cải tiến PDCA." },
-  { no: 11, code: "CH11", roman: "XI", title: "Cải tiến Liên tục", shortTitle: "Cải tiến Liên tục", hint: "Báo cáo BI 6 trụ cột và Gói Xem xét của Lãnh đạo." },
-  { no: 12, code: "CH12", roman: "XII", title: "Cơ sở Vật chất và An toàn", shortTitle: "CSVC & An toàn", hint: "Sổ nhiệt độ – độ ẩm hằng ngày, thiết bị an toàn và phiếu MSDS." },
+  { no: 10, code: "CH10", roman: "X", title: "Sự không phù hợp, Khắc phục & Phòng ngừa", shortTitle: "SKPH & Rủi ro", hint: "" },
+  { no: 11, code: "CH11", roman: "XI", title: "Cải tiến Liên tục", shortTitle: "Cải tiến Liên tục", hint: "" },
+  { no: 12, code: "CH12", roman: "XII", title: "Cơ sở Vật chất và An toàn", shortTitle: "CSVC & An toàn", hint: "Sổ nhiệt độ – độ ẩm hằng ngày, thiết bị an toàn." },
 ];
 
 export const PERSONNEL_DOSSIER_KINDS: readonly { kind: string; label: string; scope: "MULTI_YEAR" | "ANNUAL" }[] = [
@@ -68,6 +68,29 @@ export const EVIDENCE_STATUS_LABELS: Record<string, string> = {
 
 export const FISCAL_YEAR_OPTIONS = [2024, 2025, 2026, 2027, 2028, 2029, 2030] as const;
 
+export function compareCriterionCode(a: string, b: string): number {
+  const pa = a.split(".").map((seg) => Number.parseInt(seg, 10));
+  const pb = b.split(".").map((seg) => Number.parseInt(seg, 10));
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i++) {
+    const na = pa[i] ?? 0;
+    const nb = pb[i] ?? 0;
+    if (Number.isNaN(na) || Number.isNaN(nb)) {
+      return a.localeCompare(b, "vi");
+    }
+    if (na !== nb) return na - nb;
+  }
+  return a.localeCompare(b, "vi");
+}
+
+export function formatCriterionText(code: string, rawTitle: string | undefined): string {
+  const cleaned = (rawTitle ?? "").trim();
+  if (!cleaned) return code;
+  const prefixRe = new RegExp(`^${code.replace(".", "\\.")}[.\\s]+`);
+  const body = cleaned.replace(prefixRe, "").replace(/^\.+\s*/, "").trim();
+  return body ? `${code}. ${body}` : code;
+}
+
 export function formatQualityLevel(raw: string | null | undefined): string {
   if (!raw) return "Chưa xếp mức";
   return QUALITY_LEVEL_LABELS[raw] ?? raw;
@@ -85,4 +108,75 @@ export function escapeHtml(raw: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+export function isImageEvidence(mimeType: string | null | undefined, fileName: string): boolean {
+  if (mimeType && mimeType.toLowerCase().startsWith("image/")) return true;
+  return /\.(png|jpe?g|webp|gif)$/i.test(fileName.trim());
+}
+
+export function isPdfEvidence(mimeType: string | null | undefined, fileName: string): boolean {
+  if (mimeType && mimeType.toLowerCase() === "application/pdf") return true;
+  return /\.pdf$/i.test(fileName.trim());
+}
+
+export function isAudioEvidence(mimeType: string | null | undefined, fileName: string): boolean {
+  if (mimeType && mimeType.toLowerCase().startsWith("audio/")) return true;
+  return /\.(mp3|wav|ogg|m4a|weba)$/i.test(fileName.trim());
+}
+
+export function isVideoEvidence(mimeType: string | null | undefined, fileName: string): boolean {
+  if (mimeType && mimeType.toLowerCase().startsWith("video/")) return true;
+  return /\.(mp4|webm)$/i.test(fileName.trim());
+}
+
+export function isEvidenceExpired(
+  item: { status: string; valid_until_year: number | null },
+  fiscalYear: number,
+): boolean {
+  return item.status === "ACTIVE" && item.valid_until_year !== null && item.valid_until_year < fiscalYear;
+}
+
+export function getSafeExternalUrl(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 2048 || /[\s\u0000-\u001F]/.test(trimmed)) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.username || parsed.password) return null;
+    if (parsed.protocol === "https:") return parsed.toString();
+    if (parsed.protocol === "http:" && (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1")) {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function getEmbeddableLinkUrl(safeUrl: string): string | null {
+  try {
+    const u = new URL(safeUrl);
+    const host = u.hostname.toLowerCase();
+    if (host === "youtu.be") {
+      const id = u.pathname.replace(/^\/+/, "").split("/")[0];
+      return id ? `https://www.youtube.com/embed/${encodeURIComponent(id)}` : null;
+    }
+    if (host === "www.youtube.com" || host === "youtube.com") {
+      const v = u.searchParams.get("v");
+      if (v) return `https://www.youtube.com/embed/${encodeURIComponent(v)}`;
+      if (u.pathname.startsWith("/embed/")) return safeUrl;
+    }
+    if (host === "vimeo.com" || host === "www.vimeo.com") {
+      const id = u.pathname.replace(/^\/+/, "").split("/")[0];
+      return /^\d+$/.test(id) ? `https://player.vimeo.com/video/${id}` : null;
+    }
+    if (host === "drive.google.com" && u.pathname.includes("/file/d/")) {
+      const id = u.pathname.split("/file/d/")[1]?.split("/")[0];
+      return id ? `https://drive.google.com/file/d/${encodeURIComponent(id)}/preview` : null;
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }

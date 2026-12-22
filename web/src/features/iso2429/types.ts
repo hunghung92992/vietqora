@@ -35,15 +35,23 @@ export interface CabinetScoreResult {
   star_gate_trace: StarGateTrace;
 }
 
+export interface SubItemDefDto {
+  code: string;
+  title: string;
+}
+
 export interface EvaluationSummaryDto {
   id: string;
   chapter_no: number;
   criterion_code: string;
+  title: string;
+  max_score: number;
   star_level: number;
   status: CriterionStatusCode | null;
   score: number | null;
   comment: string | null;
   sub_items_json: SubItemEval[];
+  sub_item_defs: SubItemDefDto[];
 }
 
 export interface CabinetResponse {
@@ -72,8 +80,20 @@ export interface EvidenceDto {
   source_kind: EvidenceSourceKind;
   evidence_file_id: string | null;
   sop_document_id: string | null;
+  live_link_json: Record<string, unknown> | null;
   file_name_snapshot: string;
+  mime_type: string | null;
   sha256: string;
+  related_criteria?: string[];
+}
+
+export interface EvidencePatchPayload {
+  file_name_snapshot?: string;
+  live_link_json?: Record<string, unknown>;
+  status?: "ACTIVE" | "SUPERSEDED" | "ARCHIVED";
+  valid_from_year?: number;
+  valid_until_year?: number | null;
+  related_criteria?: string[];
 }
 
 export interface ChapterLiveLinks {

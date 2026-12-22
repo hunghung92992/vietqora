@@ -9,7 +9,19 @@ import {
   isForcedInspectorView,
   isIso2429Enabled,
 } from "../permissions.ts";
-import { ISO2429_CHAPTERS, escapeHtml, formatPct, formatQualityLevel } from "../constants.ts";
+import {
+  ISO2429_CHAPTERS,
+  compareCriterionCode,
+  escapeHtml,
+  formatCriterionText,
+  formatPct,
+  formatQualityLevel,
+  getEmbeddableLinkUrl,
+  getSafeExternalUrl,
+  isAudioEvidence,
+  isEvidenceExpired,
+  isVideoEvidence,
+} from "../constants.ts";
 import type { MeResponse } from "../../../lib/types.ts";
 
 function makeMe(overrides: Partial<MeResponse>): MeResponse {
@@ -53,13 +65,32 @@ function makeMe(overrides: Partial<MeResponse>): MeResponse {
   };
 }
 
-test("ISO2429_CHAPTERS has 12 sequential chapters and format helpers escape HTML", () => {
+test("ISO2429_CHAPTERS has 12 sequential chapters, clean hints, and numeric code sorting", () => {
   assert.equal(ISO2429_CHAPTERS.length, 12);
   assert.equal(ISO2429_CHAPTERS[0]?.no, 1);
+  assert.equal(ISO2429_CHAPTERS[9]?.hint, "");
+  assert.equal(ISO2429_CHAPTERS[10]?.hint, "");
   assert.equal(ISO2429_CHAPTERS[11]?.no, 12);
+  const codes = ["1.10", "1.2", "1.1", "1.9", "1.15"].sort(compareCriterionCode);
+  assert.deepEqual(codes, ["1.1", "1.2", "1.9", "1.10", "1.15"]);
+  assert.equal(
+    formatCriterionText("1.4", "1.4. .PXN có xây dựng mục tiêu"),
+    "1.4. PXN có xây dựng mục tiêu",
+  );
   assert.equal(formatQualityLevel("Muc4"), "Mức 4");
   assert.equal(formatPct(88.24), "88.2%");
   assert.equal(escapeHtml("<img onerror=1>"), "&lt;img onerror=1&gt;");
+  assert.equal(isAudioEvidence("audio/mpeg", "voice.mp3"), true);
+  assert.equal(isVideoEvidence("video/mp4", "demo.mp4"), true);
+  assert.equal(isEvidenceExpired({ status: "ACTIVE", valid_until_year: 2025 }, 2026), true);
+  assert.equal(isEvidenceExpired({ status: "ACTIVE", valid_until_year: 2026 }, 2026), false);
+  assert.equal(getSafeExternalUrl("javascript:alert(1)"), null);
+  assert.equal(getSafeExternalUrl("https://user:pass@example.com"), null);
+  assert.equal(getSafeExternalUrl("https://vietqora.vn/docs"), "https://vietqora.vn/docs");
+  assert.equal(
+    getEmbeddableLinkUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ"),
+    "https://www.youtube.com/embed/dQw4w9WgXcQ",
+  );
 });
 
 test("RBAC enforces Inspector View, VIEWER read-only, scoped chapter edit, and lock/reopen", () => {
