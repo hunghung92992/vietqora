@@ -21,6 +21,7 @@ import {
   Settings2,
   ShieldAlert,
   ShieldCheck,
+  ShieldPlus,
 } from "lucide-react";
 
 import type { MeResponse, RoleCode } from "@/lib/types";
@@ -129,6 +130,12 @@ export const NAV_GROUPS: NavGroupDef[] = [
         label: "Tủ Hồ sơ 2429-BYT",
         moduleCode: "MOD-004",
         icon: FolderArchive,
+      },
+      {
+        to: "/hiv-dossier",
+        label: "Tủ Hồ sơ Khẳng định HIV",
+        moduleCode: "MOD-004-HIV",
+        icon: ShieldPlus,
       },
       {
         to: "/documents",

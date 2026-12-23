@@ -199,6 +199,23 @@ const ROUTE_PROMPTS: Record<string, RolePromptBuckets> = {
       { label: "Cách xem minh chứng 2429-BYT", prompt: "Hướng dẫn cách xem hồ sơ minh chứng và kết quả tự đánh giá 2429-BYT ở chế độ chỉ đọc." },
     ],
   },
+  "/hiv-dossier": {
+    admin: [
+      { label: "Chiến lược III khẳng định HIV", prompt: "Tóm tắt yêu cầu bộ 3 sinh phẩm SP1–SP2–SP3 và lưu đồ phiên giải Dương tính / Âm tính / Không xác định theo QĐ 2674/QĐ-BYT." },
+      { label: "Chuẩn bị 8 ngăn thẩm định HIV", prompt: "Liệt kê các hồ sơ cốt lõi trong 8 ngăn Tủ hồ sơ cơ sở xét nghiệm khẳng định HIV theo NĐ 75/2016 và TT 04/2023." },
+      { label: "Nguyên tắc lưu mẫu -20°C & Zero-PII", prompt: "Hướng dẫn quản lý sơ đồ hộp lưu mẫu HIVBM005 và in phôi sổ giấy .docx đảm bảo Zero-PII." },
+    ],
+    staff: [
+      { label: "Quy trình nội kiểm HIV (Vạch C/T)", prompt: "Hướng dẫn đọc và ghi nhận phiếu nội kiểm vạch C/T cho test nhanh xét nghiệm HIV." },
+      { label: "Sơ đồ hộp lưu mẫu HIVBM005", prompt: "Hướng dẫn đánh mã mẫu PXN ẩn danh vào lưới 7×10 của hộp lưu mẫu -20°C." },
+      { label: "Xử trí kết quả Không xác định", prompt: "Hướng dẫn quy trình xử lý và hẹn lấy mẫu lại sau 14 ngày khi gặp kết quả HIV không xác định." },
+    ],
+    viewer: [
+      { label: "Kiểm tra 8 ngăn thẩm định HIV", prompt: "Tóm tắt cấu trúc 8 ngăn hồ sơ cơ sở khẳng định HIV và cách xác minh chữ ký SHA-256 ở chế độ chỉ xem." },
+      { label: "Phác đồ Chiến lược III Bộ Y tế", prompt: "Giải thích ngắn gọn nguyên tắc 3 sinh phẩm khác nguyên lý/kháng nguyên trong Chiến lược III." },
+      { label: "Chính sách Zero-PII cho sổ HIV", prompt: "Giải thích cách VIETQORA tách phôi sổ giấy cục bộ với dữ liệu mã mẫu ẩn danh trên máy chủ." },
+    ],
+  },
 };
 
 const DEFAULT_PROMPTS: RolePromptBuckets = {
