@@ -1,0 +1,30 @@
+server:
+  http_listen_port: 9080
+  grpc_listen_port: 0
+
+positions:
+  filename: /tmp/positions.yaml
+
+clients:
+  - url: http://loki:3100/loki/api/v1/push
+
+scrape_configs:
+  - job_name: vietqora_containers
+    docker_sd_configs:
+      - host: unix:///var/run/docker.sock
+        refresh_interval: 15s
+        filters:
+          - name: name
+            values: ["vietqora-"]
+    relabel_configs:
+      - source_labels: ["__meta_docker_container_name"]
+        regex: "/(.*)"
+        target_label: "container"
+    pipeline_stages:
+      # Zero-PII log scrubbing: ẩn chuỗi HL7 PID|/P| và dãy 10-12 chữ số (CCCD/SĐT) trước khi lưu Loki
+      - replace:
+          expression: "(?i)(^|\\s)(PID|P)\\|[^\\r\\n]*"
+          replace: "[REDACTED_HL7]"
+      - replace:
+          expression: "(^|[^0-9])([0-9]{10,12})([^0-9]|$)"
+          replace: "${1}[REDACTED_NUM]${3}"

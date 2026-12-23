@@ -1,0 +1,20 @@
+groups:
+  - name: vietqora_availability
+    rules:
+      - alert: VietqoraServiceDown
+        expr: probe_success{job="vietqora_http_health"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "VIETQORA dịch vụ ngừng phản hồi: {{ $labels.instance }}"
+          description: "Endpoint {{ $labels.instance }} không trả HTTP 200 trong hơn 1 phút."
+
+      - alert: VietqoraHighHealthLatency
+        expr: probe_duration_seconds{job="vietqora_http_health"} > 1.5
+        for: 3m
+        labels:
+          severity: warning
+        annotations:
+          summary: "VIETQORA độ trễ phản hồi cao: {{ $labels.instance }}"
+          description: "Thời gian phản hồi vượt 1.5s liên tục 3 phút (hiện tại {{ $value | printf \"%.2f\" }}s)."
