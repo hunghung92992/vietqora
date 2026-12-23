@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useAuth } from "@/contexts/auth-context";
-import { ISO2429_CHAPTERS } from "@/features/iso2429/constants";
+import { ISO2429_CHAPTERS } from "@/lib/iso2429-chapters";
 import { ApiError } from "@/lib/api";
 import { documentsApi } from "./api";
 import { DOC_CATEGORIES, DOC_CATEGORY_LABELS, DOC_STATUSES, DOC_STATUS_LABELS, formatIsoDateVi } from "./constants";

@@ -15,7 +15,7 @@ import {
 } from "echarts/components";
 import { CanvasRenderer } from "echarts/renderers";
 
-import { escapeHtml, roundHalfUp } from "@/components/iqc/iqc-helpers";
+import { escapeHtml, roundHalfUp } from "@/lib/iqc-helpers";
 
 echarts.use([
   LineChart,

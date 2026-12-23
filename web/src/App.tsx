@@ -24,28 +24,28 @@ const SuperLabsPage = lazy(() =>
   import("@/pages/SuperLabsPage").then((m) => ({ default: m.SuperLabsPage })),
 );
 const SystemAdminPage = lazy(() =>
-  import("@/pages/SystemAdminPage").then((m) => ({ default: m.SystemAdminPage })),
+  import("@/features/system-admin/SystemAdminPage").then((m) => ({ default: m.SystemAdminPage })),
 );
 const AuditLogsPage = lazy(() =>
-  import("@/pages/AuditLogsPage").then((m) => ({ default: m.AuditLogsPage })),
+  import("@/features/audit-logs/AuditLogsPage").then((m) => ({ default: m.AuditLogsPage })),
 );
 const EquipmentInventoryPage = lazy(() =>
-  import("@/pages/EquipmentInventoryPage").then((m) => ({
+  import("@/features/equipment-inventory/EquipmentInventoryPage").then((m) => ({
     default: m.EquipmentInventoryPage,
   })),
 );
 const CatalogsPage = lazy(() =>
-  import("@/pages/CatalogsPage").then((m) => ({
+  import("@/features/catalogs/CatalogsPage").then((m) => ({
     default: m.CatalogsPage,
   })),
 );
 const IqcPage = lazy(() =>
-  import("@/pages/IqcPage").then((m) => ({
+  import("@/features/iqc/IqcPage").then((m) => ({
     default: m.IqcPage,
   })),
 );
 const CapaPage = lazy(() =>
-  import("@/pages/CapaPage").then((m) => ({
+  import("@/features/capa/CapaPage").then((m) => ({
     default: m.CapaPage,
   })),
 );
@@ -90,6 +90,9 @@ const ArticlesPage = lazy(() =>
 );
 const Iso2429Page = lazy(() =>
   import("@/features/iso2429/Iso2429Page").then((m) => ({ default: m.Iso2429Page })),
+);
+const HivDossierPage = lazy(() =>
+  import("@/features/hiv-dossier/HivDossierPage").then((m) => ({ default: m.HivDossierPage })),
 );
 const DocumentsPage = lazy(() =>
   import("@/features/documents/DocumentsPage").then((m) => ({ default: m.DocumentsPage })),
@@ -137,13 +140,13 @@ export function App() {
 
                 {/* Giai đoạn 1 — Quản trị Đa Lab, Hệ thống & Kiểm toán */}
                 <Route path="/super/labs" element={<SuperLabsPage />} />
-                <Route path="/system-admin" element={<SystemAdminPage />} />
-                <Route path="/audit-logs" element={<AuditLogsPage />} />
+                <Route path="/system-admin" element={<ErrorBoundary><SystemAdminPage /></ErrorBoundary>} />
+                <Route path="/audit-logs" element={<ErrorBoundary><AuditLogsPage /></ErrorBoundary>} />
 
                 {/* Giai đoạn 2 — Thiết bị/Kho FEFO, Danh mục, IQC & Cầu nối LIS */}
-                <Route path="/equipment-inventory" element={<EquipmentInventoryPage />} />
-                <Route path="/catalogs" element={<CatalogsPage />} />
-                <Route path="/iqc" element={<IqcPage />} />
+                <Route path="/equipment-inventory" element={<ErrorBoundary><EquipmentInventoryPage /></ErrorBoundary>} />
+                <Route path="/catalogs" element={<ErrorBoundary><CatalogsPage /></ErrorBoundary>} />
+                <Route path="/iqc" element={<ErrorBoundary><IqcPage /></ErrorBoundary>} />
                 <Route
                   path="/lis-bridge"
                   element={
@@ -162,7 +165,7 @@ export function App() {
                     </ErrorBoundary>
                   }
                 />
-                <Route path="/capa" element={<CapaPage />} />
+                <Route path="/capa" element={<ErrorBoundary><CapaPage /></ErrorBoundary>} />
                 <Route
                   path="/validation"
                   element={
@@ -213,6 +216,14 @@ export function App() {
                   element={
                     <ErrorBoundary>
                       <Iso2429Page />
+                    </ErrorBoundary>
+                  }
+                />
+                <Route
+                  path="/hiv-dossier"
+                  element={
+                    <ErrorBoundary>
+                      <HivDossierPage />
                     </ErrorBoundary>
                   }
                 />
