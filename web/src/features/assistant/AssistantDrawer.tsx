@@ -1,21 +1,15 @@
 import * as React from "react";
+import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
-  AlertCircle,
-  History,
-  Loader2,
-  Plus,
-  Send,
-  ShieldAlert,
-  Sparkles,
-  Square,
+  AlertCircle, History, Loader2, Plus, Send, Settings2, ShieldAlert, Sparkles, Square,
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { RightDrawer } from "@/components/ui/right-drawer";
 import { useAuth } from "@/contexts/auth-context";
-import { isSimplifiedRole } from "@/lib/navigation";
+import { canAccessSystemAdmin, isSimplifiedRole } from "@/lib/navigation";
 import { assistantApi } from "./api";
 import { ConversationHistoryPanel } from "./ConversationHistoryPanel";
 import { MessageItem } from "./MessageItem";
@@ -37,7 +31,9 @@ export default function AssistantDrawer({
   status,
 }: AssistantDrawerProps) {
   const { me, sessionEpoch } = useAuth();
+  const navigate = useNavigate();
   const simplified = isSimplifiedRole(me?.role);
+  const canConfigureAi = canAccessSystemAdmin(me);
   const [historyOpen, setHistoryOpen] = React.useState(false);
 
   const bottomRef = React.useRef<HTMLDivElement | null>(null);
@@ -183,17 +179,18 @@ export default function AssistantDrawer({
             <History className="size-3.5" aria-hidden="true" />
             <span>Lịch sử</span>
           </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-8 gap-1.5 text-xs"
-            onClick={handleNewChat}
-            data-testid="assistant-new-chat"
-          >
-            <Plus className="size-3.5" aria-hidden="true" />
-            <span>Hội thoại mới</span>
-          </Button>
+          <div className="flex items-center gap-1.5">
+            {canConfigureAi ? (
+              <Button type="button" variant="outline" size="sm" className="h-8 gap-1 text-xs" title="Cấu hình Trợ lý AI của Lab" data-testid="assistant-settings-shortcut" onClick={() => { onClose(); navigate("/system-admin?tab=ai"); }}>
+                <Settings2 className="size-3.5" aria-hidden="true" />
+                <span>Cấu hình</span>
+              </Button>
+            ) : null}
+            <Button type="button" variant="outline" size="sm" className="h-8 gap-1.5 text-xs" onClick={handleNewChat} data-testid="assistant-new-chat">
+              <Plus className="size-3.5" aria-hidden="true" />
+              <span>Hội thoại mới</span>
+            </Button>
+          </div>
         </div>
 
         {historyOpen ? (

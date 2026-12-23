@@ -2,11 +2,11 @@
 begin;
 select plan(18);
 
-select is((select count(*)::int from pg_tables where schemaname = 'public'), 95,
-  'M35: schema public tăng từ 89 lên 95 bảng');
+select is((select count(*)::int from pg_tables where schemaname = 'public'), 96,
+  'M35: schema public tăng từ 89 lên 96 bảng');
 select is((select count(*)::int from pg_class c join pg_namespace n on n.oid = c.relnamespace
-  where n.nspname = 'public' and c.relkind = 'r' and not c.relispartition and c.relrowsecurity and c.relforcerowsecurity), 95,
-  'M35: 95/95 bảng public đều ENABLE + FORCE RLS');
+  where n.nspname = 'public' and c.relkind = 'r' and not c.relispartition and c.relrowsecurity and c.relforcerowsecurity), 96,
+  'M35: 96/96 bảng public đều ENABLE + FORCE RLS');
 select is((select count(*)::int from information_schema.role_table_grants
   where table_schema = 'public' and table_name in (
     'hiv_cabinets','hiv_evaluations','hiv_evidence_items','hiv_strategy_panels','hiv_storage_boxes','hiv_specimen_logs')

@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
@@ -18,6 +18,7 @@ import {
   Save,
   Settings2,
   ShieldCheck,
+  Sparkles,
   Trash2,
   Unlock,
   Upload,
@@ -57,8 +58,9 @@ import {
   type Setup2faResponse,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { AiSettingsTab } from "./AiSettingsTab";
 
-type AdminTab = "users" | "settings" | "backup" | "super";
+type AdminTab = "users" | "settings" | "backup" | "super" | "ai";
 
 type EditableLabRole = Exclude<RoleCode, "SUPER_ADMIN">;
 
@@ -72,10 +74,26 @@ const EMPTY_SCOPED: ScopedPermissions = {
 export function SystemAdminPage() {
   const { me, isViewer, isSuperAdmin, refreshMe } = useAuth();
   const queryClient = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedTab = searchParams.get("tab");
+  const initialTab: AdminTab = requestedTab === "ai" ? "ai" : "users";
 
   const allowed = canAccessSystemAdmin(me);
 
-  const [activeTab, setActiveTab] = React.useState<AdminTab>("users");
+  const [activeTab, setActiveTab] = React.useState<AdminTab>(initialTab);
+
+  React.useEffect(() => {
+    const requested = searchParams.get("tab");
+    setActiveTab(requested === "ai" ? "ai" : "users");
+  }, [searchParams]);
+
+  const selectTab = (tab: AdminTab) => {
+    setActiveTab(tab);
+    const next = new URLSearchParams(searchParams);
+    if (tab === "ai") next.set("tab", "ai");
+    else next.delete("tab");
+    setSearchParams(next, { replace: true });
+  };
   const [bannerSuccess, setBannerSuccess] = React.useState<string | null>(null);
   const [usersError, setUsersError] = React.useState<string | null>(null);
 
@@ -548,7 +566,7 @@ export function SystemAdminPage() {
           type="button"
           role="tab"
           aria-selected={activeTab === "users"}
-          onClick={() => setActiveTab("users")}
+          onClick={() => selectTab("users")}
           data-testid="tab-admin-users"
           className={cn(
             "inline-flex items-center gap-1.5 border-b-2 px-3.5 py-2 text-xs font-semibold transition-colors",
@@ -565,7 +583,7 @@ export function SystemAdminPage() {
           type="button"
           role="tab"
           aria-selected={activeTab === "settings"}
-          onClick={() => setActiveTab("settings")}
+          onClick={() => selectTab("settings")}
           data-testid="tab-admin-settings"
           className={cn(
             "inline-flex items-center gap-1.5 border-b-2 px-3.5 py-2 text-xs font-semibold transition-colors",
@@ -582,7 +600,7 @@ export function SystemAdminPage() {
           type="button"
           role="tab"
           aria-selected={activeTab === "backup"}
-          onClick={() => setActiveTab("backup")}
+          onClick={() => selectTab("backup")}
           className={cn(
             "inline-flex items-center gap-1.5 border-b-2 px-3.5 py-2 text-xs font-semibold transition-colors",
             activeTab === "backup"
@@ -599,7 +617,7 @@ export function SystemAdminPage() {
             type="button"
             role="tab"
             aria-selected={activeTab === "super"}
-            onClick={() => setActiveTab("super")}
+            onClick={() => selectTab("super")}
             className={cn(
               "inline-flex items-center gap-1.5 border-b-2 px-3.5 py-2 text-xs font-semibold transition-colors",
               activeTab === "super"
@@ -611,7 +629,26 @@ export function SystemAdminPage() {
             <span>4. Quản trị Đa Lab (Super)</span>
           </button>
         ) : null}
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "ai"}
+          onClick={() => selectTab("ai")}
+          data-testid="tab-admin-ai"
+          className={cn(
+            "inline-flex items-center gap-1.5 border-b-2 px-3.5 py-2 text-xs font-semibold transition-colors",
+            activeTab === "ai"
+              ? "border-primary text-primary"
+              : "border-transparent text-muted-foreground hover:text-foreground",
+          )}
+        >
+          <Sparkles className="size-3.5" aria-hidden="true" />
+          <span>Trợ lý AI</span>
+        </button>
       </div>
+
+      {activeTab === "ai" ? <AiSettingsTab /> : null}
 
       {/* TAB 1: Nhân sự & Phân quyền 2 lớp */}
       {activeTab === "users" ? (

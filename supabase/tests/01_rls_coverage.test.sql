@@ -10,8 +10,8 @@ select plan(10);
 -- 1) Đúng 95 bảng nghiệp vụ trong schema public (M00-M35).
 select is(
   (select count(*)::integer from pg_tables where schemaname = 'public'),
-  95,
-  'Schema public bao gom 95 bang (M00-M35)'
+  96,
+  'Schema public bao gom 96 bang (M00-M36)'
 );
 
 -- 2) Danh sách 89 bảng khớp chính xác danh mục chuẩn v3.0-RS + M15-M34.
@@ -107,6 +107,7 @@ select is(
     'shift_handovers',
     'sop_documents',
     'super_lab_sessions',
+    'tenant_ai_settings',
     'tenants',
     'test_catalogs',
     'user_menu_settings',
@@ -118,7 +119,7 @@ select is(
   'Danh sach bang public khop danh phap v3.0-RS, M15-M19 va M21/M34'
 );
 
--- 3) 89/89 bảng bật ROW LEVEL SECURITY.
+-- 3) 96/96 bảng bật ROW LEVEL SECURITY.
 select is(
   (select count(*)::integer
      from pg_class c
@@ -131,7 +132,7 @@ select is(
   'Moi bang deu bat ENABLE ROW LEVEL Security'
 );
 
--- 4) 89/89 bảng bật FORCE ROW LEVEL SECURITY.
+-- 4) 96/96 bảng bật FORCE ROW LEVEL SECURITY.
 select is(
   (select count(*)::integer
      from pg_class c

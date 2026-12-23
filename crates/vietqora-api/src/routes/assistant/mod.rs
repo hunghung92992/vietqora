@@ -25,7 +25,11 @@ pub mod provider;
 mod provider_gemini;
 mod provider_openai;
 pub mod quota;
+pub mod settings;
+mod settings_oauth;
+mod settings_types;
 pub mod sop_rag;
+mod tenant_provider;
 pub mod tools;
 pub mod tools_ops;
 pub mod tools_ops_equipment;
@@ -60,6 +64,18 @@ const MAX_IM_BRIDGE_BODY_BYTES: usize = 8 * 1024;
 
 pub fn router() -> Router<AppState> {
     Router::new()
+        .route(
+            "/api/v1/assistant/settings",
+            get(settings::get_settings).put(settings::put_settings),
+        )
+        .route(
+            "/api/v1/assistant/settings/test",
+            post(settings::test_settings),
+        )
+        .route(
+            "/api/v1/assistant/settings/openrouter/exchange",
+            post(settings_oauth::exchange),
+        )
         .route("/api/v1/assistant/status", get(get_status))
         .route("/api/v1/assistant/conversations", get(list_conversations))
         .route(
@@ -96,13 +112,14 @@ async fn get_status(
 ) -> Result<ApiResponse<AssistantStatusResponse>, ApiError> {
     ensure_lab_read_access(&ctx)?;
     let mut tx = TenantTx::begin_repeatable_read(&state.db, &ctx).await?;
+    let resolved = tenant_provider::resolve_tenant_ai(&state, &mut tx).await?;
     let daily_used = get_daily_used(&mut tx).await?;
     let _ = tx.rollback().await;
 
     Ok(ApiResponse::ok(AssistantStatusResponse {
-        enabled: state.ai_provider.is_some(),
+        enabled: resolved.provider.is_some(),
         daily_used,
-        daily_limit: state.ai_daily_quota,
+        daily_limit: resolved.daily_quota,
         phase: Cow::Borrowed("AI-1"),
     }))
 }

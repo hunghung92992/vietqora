@@ -2,14 +2,14 @@
 begin;
 select plan(56);
 
-select is((select count(*)::int from pg_tables where schemaname = 'public'), 95,
-  'M35 sau migration co 95 bang public');
+select is((select count(*)::int from pg_tables where schemaname = 'public'), 96,
+  'M36 sau migration co 96 bang public');
 select is((select count(*)::int from pg_class c join pg_namespace n on n.oid = c.relnamespace
-  where n.nspname = 'public' and c.relkind = 'r' and not c.relispartition and c.relrowsecurity), 95,
-  '95 bang public deu ENABLE RLS');
+  where n.nspname = 'public' and c.relkind = 'r' and not c.relispartition and c.relrowsecurity), 96,
+  '96 bang public deu ENABLE RLS');
 select is((select count(*)::int from pg_class c join pg_namespace n on n.oid = c.relnamespace
-  where n.nspname = 'public' and c.relkind = 'r' and not c.relispartition and c.relforcerowsecurity), 95,
-  '95 bang public deu FORCE RLS');
+  where n.nspname = 'public' and c.relkind = 'r' and not c.relispartition and c.relforcerowsecurity), 96,
+  '96 bang public deu FORCE RLS');
 
 select is((select count(*)::int from information_schema.role_table_grants
   where table_schema = 'public' and table_name in (

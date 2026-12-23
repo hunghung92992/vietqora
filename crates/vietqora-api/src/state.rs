@@ -52,6 +52,7 @@ pub struct AppState {
     pub storage: Option<StorageClient>,
     pub ai_provider: Option<Arc<dyn LlmProvider>>,
     pub ai_daily_quota: i32,
+    pub ai_allow_local_base_url: bool,
     pub cookie_secure: bool,
     pub trusted_proxy_ips: Arc<Vec<IpAddr>>,
     pub rate_limiter: Arc<RateLimiter>,
@@ -123,6 +124,8 @@ impl AppState {
             storage,
             ai_provider,
             ai_daily_quota,
+            ai_allow_local_base_url: config.app_env.eq_ignore_ascii_case("development")
+                || config.app_env.eq_ignore_ascii_case("test"),
             cookie_secure,
             trusted_proxy_ips: Arc::new(config.trusted_proxy_ips.clone()),
             rate_limiter: Arc::new(RateLimiter::from_override(config.rate_limit_max_per_min)),

@@ -64,13 +64,13 @@
       "updated": 1798000000000,
       "link": null,
       "locked": false,
-      "text": "Hệ thống Quản lý Chất lượng Phòng Xét nghiệm (ISO 15189 · 2429-BYT · HIV CL3 · Zero-PII · 95 bảng FORCE RLS)",
+      "text": "Hệ thống Quản lý Chất lượng Phòng Xét nghiệm (ISO 15189 · 2429-BYT · HIV CL3 · Zero-PII · 96 bảng FORCE RLS)",
       "fontSize": 14,
       "fontFamily": 2,
       "textAlign": "left",
       "verticalAlign": "top",
       "containerId": null,
-      "originalText": "Hệ thống Quản lý Chất lượng Phòng Xét nghiệm (ISO 15189 · 2429-BYT · HIV CL3 · Zero-PII · 95 bảng FORCE RLS)",
+      "originalText": "Hệ thống Quản lý Chất lượng Phòng Xét nghiệm (ISO 15189 · 2429-BYT · HIV CL3 · Zero-PII · 96 bảng FORCE RLS)",
       "lineHeight": 1.25
     },
     {
@@ -2188,13 +2188,13 @@
       "updated": 1798000000000,
       "link": null,
       "locked": false,
-      "text": "• PostgreSQL 17 (M00–M35 · 95 bảng FORCE RLS)\n• Extensions: vector (HNSW) · pg_trgm · citext\n• MinIO S3 nội bộ (0 port ra host/internet)\n• vietqora-worker + backup.sh (02:00 AES-256)",
+      "text": "• PostgreSQL 17 (M00–M36 · 96 bảng FORCE RLS)\n• Extensions: vector (HNSW) · pg_trgm · citext\n• MinIO S3 nội bộ (0 port ra host/internet)\n• vietqora-worker + backup.sh (02:00 AES-256)",
       "fontSize": 11,
       "fontFamily": 2,
       "textAlign": "left",
       "verticalAlign": "top",
       "containerId": null,
-      "originalText": "• PostgreSQL 17 (M00–M35 · 95 bảng FORCE RLS)\n• Extensions: vector (HNSW) · pg_trgm · citext\n• MinIO S3 nội bộ (0 port ra host/internet)\n• vietqora-worker + backup.sh (02:00 AES-256)",
+      "originalText": "• PostgreSQL 17 (M00–M36 · 96 bảng FORCE RLS)\n• Extensions: vector (HNSW) · pg_trgm · citext\n• MinIO S3 nội bộ (0 port ra host/internet)\n• vietqora-worker + backup.sh (02:00 AES-256)",
       "lineHeight": 1.25
     },
     {

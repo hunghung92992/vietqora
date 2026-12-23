@@ -2,7 +2,7 @@
 begin;
 select plan(24);
 
-select is((select count(*)::int from pg_tables where schemaname = 'public'), 95, 'M35 creates six HIV tables (95 public tables)');
+select is((select count(*)::int from pg_tables where schemaname = 'public'), 96, 'M35 creates six HIV tables (96 public tables)');
 select ok((select relrowsecurity and relforcerowsecurity from pg_class where oid = 'public.alert_channel_settings'::regclass), 'alert_channel_settings ENABLE+FORCE RLS');
 select ok((select relrowsecurity and relforcerowsecurity from pg_class where oid = 'public.quality_annual_plans'::regclass), 'quality_annual_plans ENABLE+FORCE RLS');
 select ok(to_regclass('public.idx_alerts_open_dedup') is not null, 'open alert dedup index exists');
@@ -67,7 +67,7 @@ select throws_ok($sql$
 $sql$, '23514', null, 'shift_handovers rejects HL7 PID| PII');
 select throws_ok($sql$
   insert into public.quality_annual_plans(tenant_id, plan_year, title)
-  values ('18000000-0000-4000-8000-000000000001', 2027, 'CCCD 079095001234')
+  values ('18000000-0000-4000-8000-000000000001', 2027, 'CCCD 079096001234')
 $sql$, '23514', null, 'quality_annual_plans rejects CCCD PII');
 select throws_ok($sql$
   insert into public.alert_channel_settings(tenant_id, delegations_json)

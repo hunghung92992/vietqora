@@ -1639,13 +1639,13 @@
       "updated": 1798000000000,
       "link": null,
       "locked": false,
-      "text": "95 bảng FORCE RLS\n24/24 pgTAP (536 test)",
+      "text": "96 bảng FORCE RLS\n25/25 pgTAP (558 test)",
       "fontSize": 11,
       "fontFamily": 2,
       "textAlign": "left",
       "verticalAlign": "top",
       "containerId": null,
-      "originalText": "95 bảng FORCE RLS\n24/24 pgTAP (536 test)",
+      "originalText": "96 bảng FORCE RLS\n25/25 pgTAP (558 test)",
       "lineHeight": 1.25
     },
     {
@@ -1936,13 +1936,13 @@
       "updated": 1798000000000,
       "link": null,
       "locked": false,
-      "text": "vietqora/\n├── crates/ (9 Rust crates — 0 unsafe)\n│   ├── vietqora-api/        (REST, SSE, MCP, Auth, 19 MOD)\n│   ├── vietqora-calc-engine/(IQC, EQA, 22 MOD-002, BI, 2429)\n│   ├── vietqora-db/         (TenantTx FORCE RLS, Audit Chain)\n│   ├── vietqora-domain/     (RBAC 2 lớp, Zero-PII, ApiError)\n│   ├── vietqora-reports/    (ZIP/DOCX/XLSX 16 sheet, SOP RAG)\n│   ├── vietqora-storage/    (S3 SigV4 2 bước, Magic Bytes)\n│   ├── vietqora-worker/     (6-source Alerts, ICS, Backup)\n│   ├── vietqora-edge-bridge/(PC Lab Static Binary + Scrubber)\n│   └── vietqora-lis-sim/    (ASTM/HL7 Simulator)\n├── web/src/                 (React 19 · 17 features · 0 cross-import)\n├── supabase/                (M00–M35 migrations + 24 pgTAP tests)\n├── deploy/                  (prod/monitoring compose, nginx, scripts)\n├── scripts/diagrams/        (generate_architecture.py)\n└── docs/06-design/          (module-3-tang & c4-ngu-canh .excalidraw)",
+      "text": "vietqora/\n├── crates/ (9 Rust crates — 0 unsafe)\n│   ├── vietqora-api/        (REST, SSE, MCP, Auth, 19 MOD)\n│   ├── vietqora-calc-engine/(IQC, EQA, 22 MOD-002, BI, 2429)\n│   ├── vietqora-db/         (TenantTx FORCE RLS, Audit Chain)\n│   ├── vietqora-domain/     (RBAC 2 lớp, Zero-PII, ApiError)\n│   ├── vietqora-reports/    (ZIP/DOCX/XLSX 16 sheet, SOP RAG)\n│   ├── vietqora-storage/    (S3 SigV4 2 bước, Magic Bytes)\n│   ├── vietqora-worker/     (6-source Alerts, ICS, Backup)\n│   ├── vietqora-edge-bridge/(PC Lab Static Binary + Scrubber)\n│   └── vietqora-lis-sim/    (ASTM/HL7 Simulator)\n├── web/src/                 (React 19 · 17 features · 0 cross-import)\n├── supabase/                (M00–M36 migrations + 25 pgTAP tests)\n├── deploy/                  (prod/monitoring compose, nginx, scripts)\n├── scripts/diagrams/        (generate_architecture.py)\n└── docs/06-design/          (module-3-tang & c4-ngu-canh .excalidraw)",
       "fontSize": 13,
       "fontFamily": 3,
       "textAlign": "left",
       "verticalAlign": "top",
       "containerId": null,
-      "originalText": "vietqora/\n├── crates/ (9 Rust crates — 0 unsafe)\n│   ├── vietqora-api/        (REST, SSE, MCP, Auth, 19 MOD)\n│   ├── vietqora-calc-engine/(IQC, EQA, 22 MOD-002, BI, 2429)\n│   ├── vietqora-db/         (TenantTx FORCE RLS, Audit Chain)\n│   ├── vietqora-domain/     (RBAC 2 lớp, Zero-PII, ApiError)\n│   ├── vietqora-reports/    (ZIP/DOCX/XLSX 16 sheet, SOP RAG)\n│   ├── vietqora-storage/    (S3 SigV4 2 bước, Magic Bytes)\n│   ├── vietqora-worker/     (6-source Alerts, ICS, Backup)\n│   ├── vietqora-edge-bridge/(PC Lab Static Binary + Scrubber)\n│   └── vietqora-lis-sim/    (ASTM/HL7 Simulator)\n├── web/src/                 (React 19 · 17 features · 0 cross-import)\n├── supabase/                (M00–M35 migrations + 24 pgTAP tests)\n├── deploy/                  (prod/monitoring compose, nginx, scripts)\n├── scripts/diagrams/        (generate_architecture.py)\n└── docs/06-design/          (module-3-tang & c4-ngu-canh .excalidraw)",
+      "originalText": "vietqora/\n├── crates/ (9 Rust crates — 0 unsafe)\n│   ├── vietqora-api/        (REST, SSE, MCP, Auth, 19 MOD)\n│   ├── vietqora-calc-engine/(IQC, EQA, 22 MOD-002, BI, 2429)\n│   ├── vietqora-db/         (TenantTx FORCE RLS, Audit Chain)\n│   ├── vietqora-domain/     (RBAC 2 lớp, Zero-PII, ApiError)\n│   ├── vietqora-reports/    (ZIP/DOCX/XLSX 16 sheet, SOP RAG)\n│   ├── vietqora-storage/    (S3 SigV4 2 bước, Magic Bytes)\n│   ├── vietqora-worker/     (6-source Alerts, ICS, Backup)\n│   ├── vietqora-edge-bridge/(PC Lab Static Binary + Scrubber)\n│   └── vietqora-lis-sim/    (ASTM/HL7 Simulator)\n├── web/src/                 (React 19 · 17 features · 0 cross-import)\n├── supabase/                (M00–M36 migrations + 25 pgTAP tests)\n├── deploy/                  (prod/monitoring compose, nginx, scripts)\n├── scripts/diagrams/        (generate_architecture.py)\n└── docs/06-design/          (module-3-tang & c4-ngu-canh .excalidraw)",
       "lineHeight": 1.25
     }
   ],

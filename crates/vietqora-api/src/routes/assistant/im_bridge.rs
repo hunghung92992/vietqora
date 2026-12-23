@@ -47,13 +47,6 @@ pub async fn post_im_query(
     auth: ImBotAuth,
     Json(req): Json<ImQueryRequest>,
 ) -> Result<Response, ApiError> {
-    let provider = state.ai_provider.clone().ok_or_else(|| {
-        ApiError::new(
-            ErrorCode::DatabaseUnavailable,
-            "Trợ lý AI chưa được cấu hình trên máy chủ này.",
-        )
-    })?;
-
     // 1. Zero-PII Guard TRƯỚC khi chạm DB, quota hoặc LLM.
     let prompt = validate_user_prompt(&req.message)?;
     let clean_route = sanitize_route(req.current_route.as_deref())?;
@@ -61,8 +54,15 @@ pub async fn post_im_query(
 
     // 2. Xác nhận token vẫn ACTIVE (touch_token_last_used fail-closed) TRƯỚC khi trừ hạn mức ngày.
     let mut tx = TenantTx::begin(&state.db, &auth.ctx).await?;
+    let resolved = super::tenant_provider::resolve_tenant_ai(&state, &mut tx).await?;
+    let provider = resolved.provider.ok_or_else(|| {
+        ApiError::new(
+            ErrorCode::DatabaseUnavailable,
+            "Trợ lý AI chưa được bật cho Lab này.",
+        )
+    })?;
     touch_token_last_used(&mut tx, auth.token_id).await?;
-    let (daily_used, usage_date) = reserve_daily_quota(&mut tx, state.ai_daily_quota).await?;
+    let (daily_used, usage_date) = reserve_daily_quota(&mut tx, resolved.daily_quota).await?;
     tx.commit().await?;
 
     // 3. System prompt Read-Only gắn nhãn kênh IM ngoài + luật không lộ tài chính/nội bộ.
@@ -124,7 +124,7 @@ pub async fn post_im_query(
         citations: outcome.citations,
         tools_used: outcome.tools_used,
         daily_used,
-        daily_limit: state.ai_daily_quota,
+        daily_limit: resolved.daily_quota,
     })
     .into_response();
     resp.headers_mut()

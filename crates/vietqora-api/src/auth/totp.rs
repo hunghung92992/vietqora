@@ -144,6 +144,17 @@ impl TotpCrypto {
         Ok(plain.to_vec())
     }
 
+    /// Mã hóa secret có miền AAD riêng thành token `sc1:<nonce>:<ct>`.
+    pub fn encrypt_scoped_secret(&self, aad: &[u8], plaintext: &str) -> Result<String, ApiError> {
+        self.seal(aad, "sc1", plaintext.as_bytes())
+    }
+
+    /// Giải mã secret có miền AAD riêng; AAD không khớp sẽ bị từ chối.
+    pub fn decrypt_scoped_secret(&self, aad: &[u8], token: &str) -> Result<String, ApiError> {
+        let plaintext = self.open(aad, "sc1", token)?;
+        String::from_utf8(plaintext).map_err(|_| ApiError::unauthorized())
+    }
+
     /// Mã hóa TOTP secret (20 byte) thành chuỗi `v1:<nonce>:<ct>` để lưu vào `users.totp_secret_enc`.
     pub fn encrypt_secret(&self, raw_secret: &[u8]) -> Result<String, ApiError> {
         self.seal(TOTP_SECRET_AAD, "v1", raw_secret)

@@ -2,7 +2,7 @@
 """VIETQORA v3.0-RS — Excalidraw 3-Tier & C4 Architecture Diagram Generator.
 
 Single-source-of-truth DATA block at the top of this file reflects the real
-repository state (9 Rust crates, M00–M34 89 FORCE-RLS tables, React 19 SPA,
+repository state (9 Rust crates, M00–M36 96 FORCE-RLS tables, React 19 SPA,
 1-VPS Nginx/backend-internal/Monitoring/Backup stack).
 
 Built-in geometry verifier fails closed if any text overflows its container
@@ -28,7 +28,7 @@ from typing import Any
 DATA: dict[str, Any] = {
     "meta": {
         "project": "VIETQORA v3.0-RS",
-        "subtitle": "Hệ thống Quản lý Chất lượng Phòng Xét nghiệm (ISO 15189 · 2429-BYT · HIV CL3 · Zero-PII · 95 bảng FORCE RLS)",
+        "subtitle": "Hệ thống Quản lý Chất lượng Phòng Xét nghiệm (ISO 15189 · 2429-BYT · HIV CL3 · Zero-PII · 96 bảng FORCE RLS)",
         "repo_root": "E:\\HUNG\\Newapp\\vietqora",
         "legend": [
             ("Viền liền (Solid)", "Đã triển khai trong code thật", "solid", "#1e3a8a", "#eff6ff"),
@@ -120,7 +120,7 @@ DATA: dict[str, Any] = {
                 "name": "vietqora_backend (internal: true)",
                 "stroke": "solid",
                 "items": [
-                    "PostgreSQL 17 (M00–M35 · 95 bảng FORCE RLS)",
+                    "PostgreSQL 17 (M00–M36 · 96 bảng FORCE RLS)",
                     "Extensions: vector (HNSW) · pg_trgm · citext",
                     "MinIO S3 nội bộ (0 port ra host/internet)",
                     "vietqora-worker + backup.sh (02:00 AES-256)",
@@ -161,7 +161,7 @@ DATA: dict[str, Any] = {
         ("Web SPA (React 19)", "19 MOD · 0 Placeholder\nECharts · Three.js 3D", "solid", "#eff6ff", "#2563eb"),
         ("vietqora-api (Rust)", "REST/SSE/MCP · 10 AI Tools\nRBAC 2 lớp · Zero-PII", "solid", "#ede9fe", "#7c3aed"),
         ("vietqora-worker", "Cảnh báo 6 nguồn · ICS\nBackup 02:00 AES-256", "solid", "#f3e8ff", "#6d28d9"),
-        ("PostgreSQL 17 + pgvector", "95 bảng FORCE RLS\n24/24 pgTAP (536 test)", "solid", "#d1fae5", "#047857"),
+        ("PostgreSQL 17 + pgvector", "96 bảng FORCE RLS\n25/25 pgTAP (558 test)", "solid", "#d1fae5", "#047857"),
         ("MinIO / Supabase S3", "Presign 2 bước SHA-256\nCô lập prefix tenant_id/", "solid", "#ecfdf5", "#059669"),
         ("Monitoring Stack", "Prometheus · Loki · Grafana\nAlertmanager -> Telegram", "solid", "#fef3c7", "#b45309"),
     ],
@@ -178,7 +178,7 @@ DATA: dict[str, Any] = {
         "│   ├── vietqora-edge-bridge/(PC Lab Static Binary + Scrubber)",
         "│   └── vietqora-lis-sim/    (ASTM/HL7 Simulator)",
         "├── web/src/                 (React 19 · 17 features · 0 cross-import)",
-        "├── supabase/                (M00–M35 migrations + 24 pgTAP tests)",
+        "├── supabase/                (M00–M36 migrations + 25 pgTAP tests)",
         "├── deploy/                  (prod/monitoring compose, nginx, scripts)",
         "├── scripts/diagrams/        (generate_architecture.py)",
         "└── docs/06-design/          (module-3-tang & c4-ngu-canh .excalidraw)",

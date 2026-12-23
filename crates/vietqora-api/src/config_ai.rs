@@ -127,7 +127,7 @@ pub(crate) fn parse_ai_config(
     }))
 }
 
-fn validate_base_url(raw: &str, is_dev_or_test: bool) -> Result<String, ConfigError> {
+pub(crate) fn validate_base_url(raw: &str, is_dev_or_test: bool) -> Result<String, ConfigError> {
     let trimmed = raw.trim();
     let parsed = reqwest::Url::parse(trimmed).map_err(|e| ConfigError::Invalid {
         name: "AI_BASE_URL",
@@ -189,7 +189,7 @@ fn is_loopback_host(host: &str) -> bool {
     clean.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
-fn validate_model(raw: &str, provider: AiProviderKind) -> Result<String, ConfigError> {
+pub(crate) fn validate_model(raw: &str, provider: AiProviderKind) -> Result<String, ConfigError> {
     if raw.is_empty() || raw.len() > MAX_AI_MODEL_LEN || raw.contains("..") {
         return Err(ConfigError::Invalid {
             name: "AI_MODEL",

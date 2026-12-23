@@ -2,8 +2,8 @@
 begin;
 select plan(17);
 
-select is((select count(*)::int from pg_tables where schemaname = 'public'), 95,
-  'M35 adds six HIV tables (95 public tables)');
+select is((select count(*)::int from pg_tables where schemaname = 'public'), 96,
+  'M35 adds six HIV tables (96 public tables)');
 select ok(to_regclass('public.lis_edge_archive_entries') is not null,
   'edge archive table exists');
 select ok(to_regprocedure('app.lis_edge_archive_zero_pii_guard()') is not null,

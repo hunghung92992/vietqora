@@ -31,19 +31,19 @@ pub async fn post_chat(
     Json(req): Json<ChatRequest>,
 ) -> Result<Response, ApiError> {
     ensure_lab_read_access(&ctx)?;
-    let provider = state.ai_provider.clone().ok_or_else(|| {
-        ApiError::new(
-            ErrorCode::DatabaseUnavailable,
-            "Trợ lý AI chưa được cấu hình trên máy chủ này.",
-        )
-    })?;
-
     // 1. Zero-PII Guard TRƯỚC khi chạm DB, quota hoặc LLM.
     let prompt = validate_user_prompt(&req.message)?;
     let clean_route = sanitize_route(req.current_route.as_deref())?;
 
     // 2. Xác minh hội thoại + cấp phát quota nguyên tử + lưu tin nhắn USER trong 1 TenantTx ngắn.
     let mut tx = TenantTx::begin(&state.db, &ctx).await?;
+    let resolved = super::tenant_provider::resolve_tenant_ai(&state, &mut tx).await?;
+    let provider = resolved.provider.ok_or_else(|| {
+        ApiError::new(
+            ErrorCode::DatabaseUnavailable,
+            "Trợ lý AI chưa được bật cho Lab này.",
+        )
+    })?;
     let conv_id = match req.conversation_id {
         Some(cid) => {
             let exists: Option<Uuid> = sqlx::query_scalar(
@@ -63,7 +63,7 @@ pub async fn post_chat(
         None => Uuid::new_v4(),
     };
 
-    let (daily_used, usage_date) = reserve_daily_quota(&mut tx, state.ai_daily_quota).await?;
+    let (daily_used, usage_date) = reserve_daily_quota(&mut tx, resolved.daily_quota).await?;
 
     if req.conversation_id.is_none() {
         let title = build_conversation_title(&prompt);
@@ -158,7 +158,7 @@ pub async fn post_chat(
         current_route: clean_route,
         llm_messages,
         daily_used,
-        daily_limit: state.ai_daily_quota,
+        daily_limit: resolved.daily_quota,
         usage_date,
     };
     tokio::spawn(async move {

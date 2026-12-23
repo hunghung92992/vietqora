@@ -10,8 +10,8 @@ select ok(
 select ok(
   exists(select 1 from pg_indexes where schemaname='public' and tablename='ai_document_chunks' and indexname='ai_document_chunks_content_trgm'),
   'M34: có GIN trigram index');
-select is((select count(*)::int from pg_tables where schemaname = 'public'), 95,
-  'M35: schema public có 95 bảng');
+select is((select count(*)::int from pg_tables where schemaname = 'public'), 96,
+  'M35: schema public có 96 bảng');
 select is((select relrowsecurity from pg_class where oid = 'public.ai_document_chunks'::regclass), true,
   'M34: ENABLE RLS');
 select is((select relforcerowsecurity from pg_class where oid = 'public.ai_document_chunks'::regclass), true,
