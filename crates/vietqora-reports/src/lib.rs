@@ -3,6 +3,10 @@
 mod calendar_plan_report;
 mod docx_ooxml;
 mod error;
+pub mod hiv_dossier_report;
+pub mod hiv_dossier_types;
+pub mod hiv_templates_catalog;
+pub mod hiv_templates_docx;
 pub mod iso2429_excel;
 pub mod iso2429_import;
 mod iso2429_summary;
@@ -26,6 +30,13 @@ pub use calendar_plan_report::{
     render_annual_plan_docx, render_annual_plan_xlsx, render_monthly_calendar_docx,
 };
 pub use error::ReportError;
+pub use hiv_dossier_report::{build_hiv_dossier_zip, render_hiv_dossier_xlsx};
+pub use hiv_dossier_types::{
+    HivBoxExportRow, HivDossierExportInput, HivEvalExportRow, HivEvidenceExportRow,
+    HivStrategyExportRow,
+};
+pub use hiv_templates_catalog::{HIV_TEMPLATES, HivTemplateMeta, find_hiv_template};
+pub use hiv_templates_docx::render_hiv_template_docx;
 pub use iso2429_excel::{
     Iso2429CriterionInput, Iso2429ExcelInput, render_iso2429_16sheet_xlsx, render_iso2429_xlsx,
 };

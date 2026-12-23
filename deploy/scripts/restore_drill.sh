@@ -15,7 +15,7 @@ umask 077
 : "${BACKUP_ENC_KEY:?BACKUP_ENC_KEY is required}"
 : "${BUNDLE_ENC:?BUNDLE_ENC (.tar.gz.enc) is required}"
 : "${BUNDLE_SHA:?BUNDLE_SHA (.sha256) is required}"
-EXPECTED_PUBLIC_TABLES="${EXPECTED_PUBLIC_TABLES:-89}"
+EXPECTED_PUBLIC_TABLES="${EXPECTED_PUBLIC_TABLES:-95}"
 
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/vietqora-restore-drill.XXXXXX")"
 DRILL_DB="vietqora_drill_$(date -u +%s)_$$"

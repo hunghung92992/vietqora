@@ -76,8 +76,8 @@ select throws_ok(
 
 select is(
   (select count(*)::int from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'),
-  89,
-  'M34: schema public hiện có 89 bảng BASE TABLE'
+  95,
+  'M35: schema public hiện có 95 bảng BASE TABLE'
 );
 
 select * from finish();

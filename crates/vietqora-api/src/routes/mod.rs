@@ -11,6 +11,7 @@ pub mod documents;
 pub mod eqa;
 pub mod files;
 pub mod health;
+pub mod hiv_dossier;
 pub mod iqc;
 pub mod iso2429;
 pub mod knowledge;

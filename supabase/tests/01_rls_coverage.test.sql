@@ -7,11 +7,11 @@ begin;
 
 select plan(10);
 
--- 1) Đúng 89 bảng nghiệp vụ trong schema public (M00-M34).
+-- 1) Đúng 95 bảng nghiệp vụ trong schema public (M00-M35).
 select is(
   (select count(*)::integer from pg_tables where schemaname = 'public'),
-  89,
-  'Schema public bao gom 89 bang (M00-M34)'
+  95,
+  'Schema public bao gom 95 bang (M00-M35)'
 );
 
 -- 2) Danh sách 89 bảng khớp chính xác danh mục chuẩn v3.0-RS + M15-M34.
@@ -48,6 +48,12 @@ select is(
     'equipment_maintenance_logs',
     'evidence_files',
     'external_referral_labs',
+    'hiv_cabinets',
+    'hiv_evaluations',
+    'hiv_evidence_items',
+    'hiv_specimen_logs',
+    'hiv_storage_boxes',
+    'hiv_strategy_panels',
     'improvement_projects',
     'inv_stock_transactions',
     'inventory_item_regulatory_docs',
