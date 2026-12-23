@@ -26,6 +26,20 @@ export const STRATEGY3_RULES = [
   { pattern: "SP1 (+) → SP2/SP3 bất đồng", result: "Không xác định (KXĐ)", action: "Hẹn lấy mẫu lại sau 14 ngày và tư vấn sau XN." },
 ] as const;
 
+export const STORAGE_BOX_PRESETS = [
+  { key: "7x10", label: "7×10 (70 ô — HIVBM005)", rows: 7, cols: 10 },
+  { key: "9x9", label: "9×9 (81 ô — Cryobox chuẩn)", rows: 9, cols: 9 },
+  { key: "10x10", label: "10×10 (100 ô — Cryobox lớn)", rows: 10, cols: 10 },
+  { key: "8x12", label: "8×12 (96 ô — Khay 96 vị trí)", rows: 8, cols: 12 },
+  { key: "5x10", label: "5×10 (50 ô — Hộp vừa)", rows: 5, cols: 10 },
+  { key: "5x5", label: "5×5 (25 ô — Hộp nhỏ)", rows: 5, cols: 5 },
+] as const;
+
+export function clampBoxDimension(raw: number, fallback: number): number {
+  if (!Number.isFinite(raw)) return fallback;
+  return Math.max(1, Math.min(12, Math.trunc(raw)));
+}
+
 export function formatValidityRange(fromYear: number, toYear: number | null): string {
   return toYear ? `${fromYear}–${toYear}` : `${fromYear}+`;
 }
@@ -38,7 +52,7 @@ export function detectClientPii(text: string): string | null {
   const trimmed = text.trim();
   if (!trimmed) return null;
   if (/\d{10,}/.test(trimmed)) {
-    return "Phát hiện chuỗi từ 10 chữ số liên tiếp (nghi ngờ CCCD/SĐT). Vui lòng dùng mã mẫu ẩn danh (Zero-PII).";
+    return "Phát hiện chuỗi từ 10 chữ số liên tiếp (nghi ngờ CCCD/SĐT). Vui lòng dùng mã mẫu ẩn danh.";
   }
   const upper = trimmed.toUpperCase();
   if (upper.includes("PID|") || upper.startsWith("P|")) {

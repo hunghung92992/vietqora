@@ -98,7 +98,7 @@ export function HivStrategyPanelTab({
           </div>
           {canEdit && (
             <Button size="sm" onClick={() => setShowForm((s) => !s)}>
-              <Plus className="size-3.5" /> {showForm ? "Đóng biểu mẫu" : "Thêm phác đồ CL III"}
+              <Plus className="size-3.5" /> {showForm ? "Đóng biểu mẫu" : "Thêm Chiến Lược III"}
             </Button>
           )}
         </CardHeader>
@@ -139,7 +139,7 @@ export function HivStrategyPanelTab({
               </div>
               <div className="flex justify-end">
                 <Button type="submit" size="sm" disabled={busy}>
-                  Lưu phác đồ Chiến lược III
+                  Lưu Chiến Lược III
                 </Button>
               </div>
             </form>

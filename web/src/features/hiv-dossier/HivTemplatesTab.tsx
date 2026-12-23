@@ -15,10 +15,10 @@ export function HivTemplatesTab({ templates, downloadingCode, onDownload }: HivT
     <Card>
       <CardHeader className="pb-3">
         <CardTitle className="text-base">
-          Thư viện 13 Phôi Biểu mẫu chuẩn Bộ Y tế (.docx tự điền tên Cơ quan/Khoa XN)
+          Thư viện 13 Biểu Mẫu chuẩn Bộ Y tế (tự điền tên Cơ quan/Khoa XN)
         </CardTitle>
         <p className="text-xs text-muted-foreground">
-          Các sổ giấy (HIVBM003–HIVBM014, Phiếu nội kiểm C/T, Biên bản đánh giá sinh phẩm) được tải về in cục bộ tại PXN để ghi thông tin hành chính — tuyệt đối không lưu dữ liệu định danh người bệnh lên máy chủ (Zero-PII).
+          Các sổ giấy (HIVBM003–HIVBM014, Phiếu nội kiểm C/T, Biên bản đánh giá sinh phẩm) được tải về in cục bộ tại PXN để ghi thông tin hành chính — không lưu thông tin định danh người bệnh lên máy chủ.
         </p>
       </CardHeader>
       <CardContent>

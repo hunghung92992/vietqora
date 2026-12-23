@@ -1,12 +1,12 @@
 import * as React from "react";
 import { Plus, Snowflake } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { HIV_LOG_TYPE_LABELS, detectClientPii, upsertStorageSlot } from "./constants";
-import type { HivLogType, HivSpecimenLogDto, HivStorageBoxDto, HivStorageSlot } from "./types";
+import { STORAGE_BOX_PRESETS, clampBoxDimension, detectClientPii, upsertStorageSlot } from "./constants";
+import { HivSpecimenLogCard } from "./HivSpecimenLogCard";
+import type { HivSpecimenLogDto, HivStorageBoxDto, HivStorageSlot } from "./types";
 
 interface HivStorageBoxTabProps {
   boxes: HivStorageBoxDto[];
@@ -35,22 +35,32 @@ export function HivStorageBoxTab({
   const [freezerCode, setFreezerCode] = React.useState("TU-AM20-01");
   const [rackCode, setRackCode] = React.useState("NGAN-1");
   const [boxCode, setBoxCode] = React.useState("");
-  const [logType, setLogType] = React.useState<HivLogType>("IQC_CT");
-  const [logCode, setLogCode] = React.useState("");
-  const [logReagent, setLogReagent] = React.useState("");
-  const [logSummary, setLogSummary] = React.useState("");
+  const [sizePreset, setSizePreset] = React.useState<string>("7x10");
+  const [rowsInput, setRowsInput] = React.useState("7");
+  const [colsInput, setColsInput] = React.useState("10");
   const [err, setErr] = React.useState<string | null>(null);
 
   const currentBox = React.useMemo(
     () => boxes.find((b) => b.id === selectedBoxId) ?? boxes[0] ?? null,
     [boxes, selectedBoxId],
   );
-
   const slotMap = React.useMemo(() => {
     const map = new Map<number, HivStorageSlot>();
     for (const s of currentBox?.slots_json ?? []) map.set(s.slot, s);
     return map;
   }, [currentBox]);
+
+  const resolvedRows = clampBoxDimension(Number.parseInt(rowsInput, 10), 7);
+  const resolvedCols = clampBoxDimension(Number.parseInt(colsInput, 10), 10);
+
+  const handleSelectPreset = (key: string) => {
+    setSizePreset(key);
+    const found = STORAGE_BOX_PRESETS.find((p) => p.key === key);
+    if (found) {
+      setRowsInput(String(found.rows));
+      setColsInput(String(found.cols));
+    }
+  };
 
   const handleOpenSlot = (n: number) => {
     const existing = slotMap.get(n);
@@ -81,41 +91,22 @@ export function HivStorageBoxTab({
 
   const handleCreateBox = async (e: React.FormEvent) => {
     e.preventDefault();
+    setErr(null);
     if (!freezerCode.trim() || !boxCode.trim()) return;
     await onCreateBox({
       freezer_code: freezerCode.trim(),
       rack_code: rackCode.trim(),
       box_code: boxCode.trim(),
       temperature_c: -20,
-      rows_count: 7,
-      cols_count: 10,
+      rows_count: resolvedRows,
+      cols_count: resolvedCols,
       slots_json: [],
     });
     setBoxCode("");
     setShowNewBox(false);
   };
 
-  const handleCreateLog = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErr(null);
-    if (!logCode.trim()) return;
-    const pii = detectClientPii(logCode) ?? detectClientPii(logReagent) ?? detectClientPii(logSummary);
-    if (pii) {
-      setErr(pii);
-      return;
-    }
-    await onCreateLog({
-      log_type: logType,
-      anonymous_code: logCode.trim(),
-      reagent_or_unit: logReagent.trim(),
-      result_summary: logSummary.trim(),
-    });
-    setLogCode("");
-    setLogReagent("");
-    setLogSummary("");
-  };
-
-  const totalSlots = currentBox ? currentBox.rows_count * currentBox.cols_count : 70;
+  const totalSlots = currentBox ? currentBox.rows_count * currentBox.cols_count : 0;
 
   return (
     <div className="space-y-4">
@@ -123,7 +114,10 @@ export function HivStorageBoxTab({
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 pb-3">
           <div>
             <CardTitle className="flex items-center gap-2 text-base">
-              <Snowflake className="size-4 text-primary" /> Sơ đồ Hộp lưu mẫu -20°C (HIVBM005 · 7×10 = 70 vị trí · Zero-PII)
+              <Snowflake className="size-4 text-primary" />{" "}
+              {currentBox
+                ? `Sơ đồ Hộp lưu mẫu -20°C (HIVBM005 · ${currentBox.rows_count}×${currentBox.cols_count} = ${totalSlots} vị trí)`
+                : "Sơ đồ Hộp lưu mẫu -20°C (HIVBM005 · Tùy chọn kích thước hộp)"}
             </CardTitle>
             <p className="text-xs text-muted-foreground">
               Chỉ nhập Mã số mẫu PXN ẩn danh (VD: HIV-26-001) — không nhập họ tên, năm sinh, CCCD hay SĐT người bệnh.
@@ -138,11 +132,38 @@ export function HivStorageBoxTab({
         <CardContent className="space-y-3">
           {err && <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-2.5 text-xs text-destructive">{err}</div>}
           {showNewBox && canEdit && (
-            <form onSubmit={handleCreateBox} className="grid gap-2.5 rounded-xl border border-border bg-muted/20 p-3 sm:grid-cols-4">
-              <Input placeholder="Mã tủ lạnh (VD: TU-AM20-01)" value={freezerCode} onChange={(e) => setFreezerCode(e.target.value)} />
-              <Input placeholder="Ngăn / Giá" value={rackCode} onChange={(e) => setRackCode(e.target.value)} />
-              <Input placeholder="Số hộp (VD: HOP-2026-01)" value={boxCode} onChange={(e) => setBoxCode(e.target.value)} />
-              <Button type="submit" size="sm" disabled={busy}>Tạo hộp 7×10</Button>
+            <form onSubmit={handleCreateBox} className="space-y-2.5 rounded-xl border border-border bg-muted/20 p-3">
+              <div className="grid gap-2.5 sm:grid-cols-4">
+                <Input placeholder="Mã tủ lạnh (VD: TU-AM20-01)" value={freezerCode} onChange={(e) => setFreezerCode(e.target.value)} />
+                <Input placeholder="Ngăn / Giá" value={rackCode} onChange={(e) => setRackCode(e.target.value)} />
+                <Input placeholder="Số hộp (VD: HOP-2026-01)" value={boxCode} onChange={(e) => setBoxCode(e.target.value)} />
+                <select
+                  aria-label="Kích thước hộp lưu mẫu"
+                  value={sizePreset}
+                  onChange={(e) => handleSelectPreset(e.target.value)}
+                  className="h-9 rounded-md border border-input bg-background px-2.5 text-xs"
+                >
+                  {STORAGE_BOX_PRESETS.map((p) => (
+                    <option key={p.key} value={p.key}>{p.label}</option>
+                  ))}
+                  <option value="custom">Tùy chỉnh (1–12 hàng × 1–12 cột)</option>
+                </select>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                {sizePreset === "custom" ? (
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <Label htmlFor="hiv-box-rows">Hàng (1–12)</Label>
+                    <Input id="hiv-box-rows" type="number" min={1} max={12} value={rowsInput} onChange={(e) => setRowsInput(e.target.value)} className="h-8 w-20" />
+                    <Label htmlFor="hiv-box-cols">Cột (1–12)</Label>
+                    <Input id="hiv-box-cols" type="number" min={1} max={12} value={colsInput} onChange={(e) => setColsInput(e.target.value)} className="h-8 w-20" />
+                  </div>
+                ) : (
+                  <span className="text-xs text-muted-foreground">Mỗi hộp trong cùng phòng có thể chọn kích thước khác nhau (1×1 đến 12×12).</span>
+                )}
+                <Button type="submit" size="sm" disabled={busy || !boxCode.trim()}>
+                  Tạo hộp {resolvedRows}×{resolvedCols} ({resolvedRows * resolvedCols} ô)
+                </Button>
+              </div>
             </form>
           )}
 
@@ -157,7 +178,7 @@ export function HivStorageBoxTab({
                     currentBox?.id === b.id ? "border-primary bg-primary/10 text-primary" : "border-border bg-card text-foreground"
                   }`}
                 >
-                  {b.box_code} · {b.freezer_code} ({b.temperature_c}°C) · {(b.slots_json ?? []).length}/{b.rows_count * b.cols_count}
+                  {b.box_code} ({b.rows_count}×{b.cols_count}) · {b.freezer_code} ({b.temperature_c}°C) · {(b.slots_json ?? []).length}/{b.rows_count * b.cols_count}
                 </button>
               ))}
             </div>
@@ -166,7 +187,13 @@ export function HivStorageBoxTab({
           {currentBox ? (
             <div className="space-y-3">
               <div className="overflow-x-auto">
-                <div className="grid min-w-[640px] grid-cols-10 gap-1.5">
+                <div
+                  className="grid gap-1.5"
+                  style={{
+                    gridTemplateColumns: `repeat(${currentBox.cols_count}, minmax(60px, 1fr))`,
+                    minWidth: `${Math.max(320, currentBox.cols_count * 64)}px`,
+                  }}
+                >
                   {Array.from({ length: totalSlots }, (_, idx) => {
                     const n = idx + 1;
                     const s = slotMap.get(n);
@@ -225,52 +252,7 @@ export function HivStorageBoxTab({
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-base">Nhật ký Mẫu ẩn danh & Nội kiểm HIV (Vạch C/T · Zero-PII)</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          {canEdit && (
-            <form onSubmit={handleCreateLog} className="grid gap-2.5 rounded-xl border border-border bg-muted/20 p-3 md:grid-cols-5">
-              <select value={logType} onChange={(e) => setLogType(e.target.value as HivLogType)} className="h-9 rounded-md border border-input bg-background px-2 text-xs">
-                {(Object.keys(HIV_LOG_TYPE_LABELS) as HivLogType[]).map((k) => (
-                  <option key={k} value={k}>{HIV_LOG_TYPE_LABELS[k]}</option>
-                ))}
-              </select>
-              <Input placeholder="Mã mẫu / Phiên IQC ẩn danh" value={logCode} onChange={(e) => setLogCode(e.target.value)} />
-              <Input placeholder="Sinh phẩm / Đơn vị gửi" value={logReagent} onChange={(e) => setLogReagent(e.target.value)} />
-              <Input placeholder="KQ (VD: Chứng âm C+/T-, dương C+/T+ Đạt)" value={logSummary} onChange={(e) => setLogSummary(e.target.value)} />
-              <Button type="submit" size="sm" disabled={busy || !logCode.trim()}>Ghi nhật ký</Button>
-            </form>
-          )}
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-border text-muted-foreground">
-                  <th className="py-2 pr-3">Ngày</th>
-                  <th className="py-2 pr-3">Loại sổ</th>
-                  <th className="py-2 pr-3">Mã ẩn danh</th>
-                  <th className="py-2 pr-3">Sinh phẩm / Đơn vị</th>
-                  <th className="py-2">Kết quả / Tóm tắt</th>
-                </tr>
-              </thead>
-              <tbody>
-                {logs.length === 0 ? (
-                  <tr><td colSpan={5} className="py-5 text-center text-muted-foreground">Chưa có bản ghi nhật ký mẫu / nội kiểm nào.</td></tr>
-                ) : logs.map((l) => (
-                  <tr key={l.id} className="border-b border-border/60">
-                    <td className="py-2 pr-3 whitespace-nowrap">{l.log_date}</td>
-                    <td className="py-2 pr-3"><Badge variant="outline" className="text-[10px]">{HIV_LOG_TYPE_LABELS[l.log_type]}</Badge></td>
-                    <td className="py-2 pr-3 font-mono font-medium">{l.anonymous_code}</td>
-                    <td className="py-2 pr-3">{l.reagent_or_unit || "—"}</td>
-                    <td className="py-2">{l.result_summary || l.note || "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </CardContent>
-      </Card>
+      <HivSpecimenLogCard logs={logs} canEdit={canEdit} busy={busy} onCreateLog={onCreateLog} />
     </div>
   );
 }

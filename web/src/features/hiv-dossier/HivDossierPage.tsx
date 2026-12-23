@@ -140,9 +140,9 @@ export function HivDossierPage() {
                 [
                   ["checklist", "Mục hồ sơ"],
                   ["evidence", "Minh chứng"],
-                  ["strategy", "Phác đồ CL III (SP1–SP3)"],
+                  ["strategy", "Chiến Lược III"],
                   ["storage", "Hộp lưu -20°C & Nhật ký"],
-                  ["templates", "13 Phôi .docx"],
+                  ["templates", "Biểu Mẫu"],
                 ] as const
               ).map(([key, label]) => (
                 <button
@@ -254,7 +254,7 @@ export function HivDossierPage() {
       <ModalDialog
         open={reopenOpen}
         title={`Mở khóa Tủ hồ sơ HIV năm ${year}`}
-        description="Vui lòng nhập lý do mở khóa (tối thiểu 6 ký tự, Zero-PII) để ghi vào nhật ký kiểm toán rủi ro cao."
+        description="Vui lòng nhập lý do mở khóa (tối thiểu 6 ký tự) để ghi vào nhật ký kiểm toán rủi ro cao."
         onClose={() => setReopenOpen(false)}
       >
         <div className="space-y-4">

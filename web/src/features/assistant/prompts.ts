@@ -101,7 +101,7 @@ const ROUTE_PROMPTS: Record<string, RolePromptBuckets> = {
     admin: [
       { label: "Cách đồng bộ kết quả từ máy XN", prompt: "Hướng dẫn cách kiểm tra trạng thái kết nối máy xét nghiệm và ánh xạ mã chỉ tiêu." },
       { label: "Máy đang khóa cứng hôm nay?", prompt: "Kiểm tra các máy đang bị Hard-Lock và cảnh báo nội kiểm hôm nay." },
-      { label: "Nguyên tắc lọc thông tin bệnh nhân", prompt: "Giải thích cơ chế lọc Zero-PII khi tiếp nhận bản tin ASTM/HL7 từ máy xét nghiệm." },
+      { label: "Nguyên tắc lọc thông tin bệnh nhân", prompt: "Giải thích cơ chế lọc thông tin định danh người bệnh khi tiếp nhận bản tin ASTM/HL7 từ máy xét nghiệm." },
     ],
     staff: [
       { label: "Cảnh báo nội kiểm hôm nay", prompt: "Hôm nay có máy nào bị khóa cứng hoặc cảnh báo nội kiểm cần chú ý không?" },
@@ -203,7 +203,7 @@ const ROUTE_PROMPTS: Record<string, RolePromptBuckets> = {
     admin: [
       { label: "Chiến lược III khẳng định HIV", prompt: "Tóm tắt yêu cầu bộ 3 sinh phẩm SP1–SP2–SP3 và lưu đồ phiên giải Dương tính / Âm tính / Không xác định theo QĐ 2674/QĐ-BYT." },
       { label: "Chuẩn bị 8 ngăn thẩm định HIV", prompt: "Liệt kê các hồ sơ cốt lõi trong 8 ngăn Tủ hồ sơ cơ sở xét nghiệm khẳng định HIV theo NĐ 75/2016 và TT 04/2023." },
-      { label: "Nguyên tắc lưu mẫu -20°C & Zero-PII", prompt: "Hướng dẫn quản lý sơ đồ hộp lưu mẫu HIVBM005 và in phôi sổ giấy .docx đảm bảo Zero-PII." },
+      { label: "Nguyên tắc lưu mẫu -20°C & Biểu Mẫu", prompt: "Hướng dẫn quản lý sơ đồ hộp lưu mẫu HIVBM005 và in biểu mẫu sổ giấy đúng quy định bảo mật thông tin người bệnh." },
     ],
     staff: [
       { label: "Quy trình nội kiểm HIV (Vạch C/T)", prompt: "Hướng dẫn đọc và ghi nhận phiếu nội kiểm vạch C/T cho test nhanh xét nghiệm HIV." },
@@ -213,7 +213,7 @@ const ROUTE_PROMPTS: Record<string, RolePromptBuckets> = {
     viewer: [
       { label: "Kiểm tra 8 ngăn thẩm định HIV", prompt: "Tóm tắt cấu trúc 8 ngăn hồ sơ cơ sở khẳng định HIV và cách xác minh chữ ký SHA-256 ở chế độ chỉ xem." },
       { label: "Phác đồ Chiến lược III Bộ Y tế", prompt: "Giải thích ngắn gọn nguyên tắc 3 sinh phẩm khác nguyên lý/kháng nguyên trong Chiến lược III." },
-      { label: "Chính sách Zero-PII cho sổ HIV", prompt: "Giải thích cách VIETQORA tách phôi sổ giấy cục bộ với dữ liệu mã mẫu ẩn danh trên máy chủ." },
+      { label: "Chính sách ẩn danh cho sổ HIV", prompt: "Giải thích cách VIETQORA tách biểu mẫu sổ giấy cục bộ với dữ liệu mã mẫu ẩn danh trên máy chủ." },
     ],
   },
 };

@@ -111,7 +111,7 @@ export function useHivMutations(tenantId: string, year: number, onSuccessMsg: (m
     mutationFn: (payload: Record<string, unknown>) => hivDossierApi.createSpecimenLog(payload),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["hiv-specimen-logs", tenantId] });
-      onSuccessMsg("Đã ghi nhật ký ẩn danh (Zero-PII).");
+      onSuccessMsg("Đã ghi nhật ký mẫu ẩn danh.");
     },
   });
 

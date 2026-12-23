@@ -249,7 +249,7 @@ pub const HIV_CHECKLIST_ITEMS: [HivChecklistItemDef; 32] = [
     item(
         8,
         "8.4",
-        "Báo cáo tổng hợp số liệu sàng lọc/khẳng định HIV định kỳ (chỉ số lượng, 0 PII)",
+        "Báo cáo tổng hợp số liệu sàng lọc/khẳng định HIV định kỳ (chỉ tổng hợp số lượng)",
         "ANNUAL",
         None,
     ),

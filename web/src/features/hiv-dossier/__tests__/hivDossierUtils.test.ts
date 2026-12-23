@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  STORAGE_BOX_PRESETS,
+  clampBoxDimension,
   compareItemCode,
   detectClientPii,
   formatValidityRange,
@@ -91,4 +93,8 @@ test("Validity, item sorting, media kind, safe URL & HIVBM005 7x10 grid helpers 
   assert.equal(s1[0]?.code, "HIV-26-012");
   const s2 = upsertStorageSlot(s1, null, 12);
   assert.equal(s2.length, 0);
+  assert.ok(STORAGE_BOX_PRESETS.length >= 6);
+  assert.equal(clampBoxDimension(0, 7), 1);
+  assert.equal(clampBoxDimension(99, 10), 12);
+  assert.equal(clampBoxDimension(9, 7), 9);
 });

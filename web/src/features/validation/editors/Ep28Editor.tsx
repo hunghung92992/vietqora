@@ -73,7 +73,7 @@ export function Ep28Editor({ value, disabled, onChange }: EditorProps) {
       <div className="space-y-1.5">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
           <label htmlFor="ep28-values" className="font-medium text-foreground">
-            Danh sách giá trị mẫu người khỏe mạnh (Zero-PII — cách nhau bởi dấu phẩy, Tab hoặc xuống dòng)
+            Danh sách giá trị mẫu người khỏe mạnh (ẩn danh — cách nhau bởi dấu phẩy, Tab hoặc xuống dòng)
           </label>
           <Badge variant="secondary" className="tabular-nums">
             Hiện có: {values.length} mẫu {mode === "VERIFY_20" ? "(cần đúng 20)" : "(cần >= 120)"}

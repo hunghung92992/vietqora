@@ -270,7 +270,7 @@ export function DossierFormDrawer({
         ) : null}
 
         <div className="space-y-1.5">
-          <Label htmlFor="val-notes">Ghi chú chuyên môn (Zero-PII)</Label>
+          <Label htmlFor="val-notes">Ghi chú chuyên môn</Label>
           <Textarea id="val-notes" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Không nhập họ tên, SĐT hoặc CCCD bệnh nhân." />
         </div>
 

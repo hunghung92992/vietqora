@@ -74,7 +74,7 @@ pub const HIV_DRAWERS: [HivDrawerDef; 8] = [
         "NGAN-05",
         "Quản lý Mẫu & Lưu -20°C",
         "Ngăn 5: Quản lý Mẫu, Sơ đồ hộp lưu -20°C (HIVBM005) & Hủy mẫu",
-        "HIVBM003–HIVBM014 · Zero-PII",
+        "HIVBM003–HIVBM014",
     ),
     drawer(
         6,
@@ -95,7 +95,7 @@ pub const HIV_DRAWERS: [HivDrawerDef; 8] = [
         "NGAN-08",
         "Nội kiểm, Ngoại kiểm & BC",
         "Ngăn 8: Nội kiểm HIV (Vạch C/T), Ngoại kiểm & Báo cáo Tổng hợp",
-        "VSDTTW / Pasteur · MOD-011 · Zero-PII",
+        "VSDTTW / Pasteur · MOD-011",
     ),
 ];
 

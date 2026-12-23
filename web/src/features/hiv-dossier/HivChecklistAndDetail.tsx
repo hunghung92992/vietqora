@@ -131,7 +131,7 @@ export function HivChecklistAndDetail({
                 value={commentDraft}
                 disabled={!canEdit || isLocked}
                 onChange={(e) => setCommentDraft(e.target.value)}
-                placeholder="Ghi chú rà soát / kiến nghị khắc phục (Zero-PII)…"
+                placeholder="Ghi chú rà soát / kiến nghị khắc phục…"
                 className="h-8 flex-1 min-w-[200px]"
               />
               {canEdit && !isLocked && (

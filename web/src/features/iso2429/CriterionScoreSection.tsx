@@ -100,7 +100,7 @@ export function CriterionScoreSection({
       )}
 
       <label className="block space-y-1">
-        <span className="font-medium text-foreground">Ghi chú đánh giá (Zero-PII)</span>
+        <span className="font-medium text-foreground">Ghi chú đánh giá</span>
         <textarea
           rows={3}
           value={comment}

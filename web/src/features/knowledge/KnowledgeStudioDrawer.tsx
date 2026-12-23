@@ -79,7 +79,7 @@ export function KnowledgeStudioDrawer({
     },
     onError: (cause: unknown) => {
       const message = cause instanceof ApiError && cause.status === 422
-        ? `Nội dung chưa qua kiểm tra Zero-PII hoặc định dạng an toàn. ${cause.detail}`
+        ? `Nội dung chưa đạt kiểm định ẩn danh hoặc định dạng an toàn. ${cause.detail}`
         : cause instanceof Error ? cause.message : "Không thể lưu nội dung.";
       setError(message);
     },

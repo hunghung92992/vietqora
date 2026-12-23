@@ -32,7 +32,7 @@ export const PROTOCOL_GUIDES: Record<string, ProtocolGuideEntry> = {
     samplePrepTitle: "Chuẩn bị mẫu kiểm tra độ chụm 5×5 và ước lượng độ đúng",
     principles: [
       "Chạy tối thiểu 2 mức nồng độ đại diện (bình thường & bất thường/ngưỡng quyết định lâm sàng), 5 ngày × 5 lần lặp/ngày (25 lần đo/mức).",
-      "Mẫu QC ổn định hoặc mẫu gộp bệnh phẩm không mang định danh bệnh nhân (Zero-PII); bảo quản đồng nhất giữa các ngày chạy.",
+      "Mẫu QC ổn định hoặc mẫu gộp bệnh phẩm không mang thông tin định danh bệnh nhân; bảo quản đồng nhất giữa các ngày chạy.",
       "Không tự ý xóa điểm ngoại lai khi chưa điều tra nguyên nhân phân tích; Grubbs chỉ gắn cờ cảnh báo để xem xét hồ sơ gốc.",
     ],
     recordsToKeep: [
@@ -93,13 +93,13 @@ export const PROTOCOL_GUIDES: Record<string, ProtocolGuideEntry> = {
     sectionRef: "CLSI EP28-A3c §7–§11",
     samplePrepTitle: "Xác nhận chuyển giao (n = 20) hoặc thiết lập mới (n >= 120)",
     principles: [
-      "Xác nhận chuyển giao: tuyển chọn đúng 20 mẫu người khỏe mạnh đại diện quần thể tham chiếu (Zero-PII, chỉ lưu giá trị số).",
+      "Xác nhận chuyển giao: tuyển chọn đúng 20 mẫu người khỏe mạnh đại diện quần thể tham chiếu (ẩn danh, chỉ lưu giá trị số).",
       "Vòng 1: <= 2/20 mẫu ngoài khoảng [L, U] → Chấp nhận; 3–4 mẫu → Thu thập tiếp vòng 2 (20 mẫu mới); >= 5 mẫu → Loại bỏ.",
       "Thiết lập mới: cần tối thiểu 120 mẫu độc lập để tính phân vị phi tham số 2.5% – 97.5% và 90% CI nhị thức.",
     ],
     recordsToKeep: [
       "Tiêu chuẩn chọn/loại quần thể tham chiếu và tài liệu công bố khoảng tham chiếu gốc.",
-      "Danh sách giá trị đo đã mã hóa ẩn danh (Zero-PII) và ghi nhận điểm ngoại lai Dixon-Reed.",
+      "Danh sách giá trị đo đã mã hóa ẩn danh và ghi nhận điểm ngoại lai Dixon-Reed.",
     ],
     pullSourceHint: "Dán cột giá trị kết quả (20 mẫu cho chế độ xác nhận hoặc >= 120 mẫu cho thiết lập mới) từ Excel.",
     supportsExcelPaste: true,
@@ -138,7 +138,7 @@ export const PROTOCOL_GUIDES: Record<string, ProtocolGuideEntry> = {
       "Đánh giá cả ước lượng điểm và cận dưới khoảng tin cậy 95% Wilson Score CI cùng chỉ số đồng thuận Cohen's Kappa.",
     ],
     recordsToKeep: [
-      "Bảng mã hóa ẩn danh cặp kết quả phương pháp mới và phương pháp tham chiếu (Zero-PII).",
+      "Bảng mã hóa ẩn danh cặp kết quả phương pháp mới và phương pháp tham chiếu.",
       "Hồ sơ xử lý các mẫu bất đồng hoặc mẫu vùng xám (nếu có).",
     ],
     pullSourceHint: "Nhập trực tiếp 4 ô bảng chéo (a, b, c, d) và ngưỡng chấp nhận tối thiểu.",
@@ -158,7 +158,7 @@ export const PROTOCOL_GUIDES: Record<string, ProtocolGuideEntry> = {
       "Đánh giá độ chệch Bias tại các ngưỡng quyết định y khoa (MDL / X_c) so với giới hạn Bias cho phép.",
     ],
     recordsToKeep: [
-      "Bảng cặp kết quả (X, Y) đã ẩn danh hoàn toàn (Zero-PII) từ hai thiết bị/phương pháp.",
+      "Bảng cặp kết quả (X, Y) đã ẩn danh hoàn toàn từ hai thiết bị/phương pháp.",
       "Biên bản đối chiếu ngưỡng quyết định y khoa (MDL) và tiêu chuẩn TEa/Bias áp dụng.",
     ],
     pullSourceHint: "Dán trực tiếp 2 cột X (tham chiếu) và Y (phương pháp mới) từ Excel.",
@@ -173,7 +173,7 @@ export const PROTOCOL_GUIDES: Record<string, ProtocolGuideEntry> = {
     sectionRef: "CLSI EP26-Ed2 §5–§8",
     samplePrepTitle: "Nghiệm thu thay đổi lô thuốc thử và giám sát độ trôi tích lũy đa lô",
     principles: [
-      "Chạy song song tối thiểu 3–6 mẫu bệnh phẩm ẩn danh (Zero-PII) trên Lô hiện tại (X) và Lô mới cần nghiệm thu (Y).",
+      "Chạy song song tối thiểu 3–6 mẫu bệnh phẩm ẩn danh trên Lô hiện tại (X) và Lô mới cần nghiệm thu (Y).",
       "So sánh chênh lệch trung bình với Giới hạn bác bỏ (RL) và tỷ lệ mẫu nằm trong Sai khác tới hạn (CD).",
       "Cộng dồn độ trôi tích lũy qua các lần đổi lô trước (prior_lot_drifts) để phát hiện sớm hiện tượng trôi hệ thống.",
     ],
@@ -206,7 +206,7 @@ export function getProtocolGuide(code: string): ProtocolGuideEntry {
       sectionRef: "CLSI / ISO",
       samplePrepTitle: `Hướng dẫn chuẩn bị mẫu cho ${upper}`,
       principles: [
-        "Thực hiện theo SOP xác nhận phương pháp hiện hành của phòng xét nghiệm và đảm bảo Zero-PII.",
+        "Thực hiện theo SOP xác nhận phương pháp hiện hành của phòng xét nghiệm và không lưu thông tin định danh người bệnh.",
       ],
       recordsToKeep: ["Lưu đầy đủ bảng dữ liệu gốc và chứng chỉ vật liệu kiểm chứng."],
       pullSourceHint: "Nhập dữ liệu trực tiếp theo mẫu cấu hình của chuẩn.",

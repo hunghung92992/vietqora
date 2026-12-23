@@ -61,7 +61,7 @@ export function HivHeaderBar({
             </Badge>
           </div>
           <p className="text-xs text-muted-foreground">
-            8 ngăn hồ sơ thẩm định (NĐ 75/2016 · TT 04/2023) · Phác đồ SP1–SP2–SP3 · Hộp lưu -20°C (HIVBM005) &amp; 13 Phôi sổ giấy .docx · Zero-PII tuyệt đối.
+            8 ngăn hồ sơ thẩm định (NĐ 75/2016 · TT 04/2023) · Chiến Lược III (SP1–SP2–SP3) · Hộp lưu -20°C (HIVBM005) &amp; 13 Biểu Mẫu chuẩn Bộ Y tế.
           </p>
         </div>
 
@@ -131,7 +131,7 @@ export function HivHeaderBar({
             <div className="mt-1 text-xl font-semibold text-foreground">{evidenceCount}</div>
           </div>
           <div className="rounded-xl border border-border bg-card p-3">
-            <div className="text-xs text-muted-foreground">Phôi biểu mẫu BYT (.docx)</div>
+            <div className="text-xs text-muted-foreground">Biểu Mẫu BYT</div>
             <div className="mt-1 text-xl font-semibold text-foreground">{data.templates.length} biểu mẫu</div>
           </div>
         </div>

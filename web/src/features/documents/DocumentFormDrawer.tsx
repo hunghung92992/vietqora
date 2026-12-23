@@ -222,7 +222,7 @@ export function DocumentFormDrawer({
 
         {!isEditingActive && (
           <label className="block space-y-1">
-            <span className="font-medium">Tên / Tiêu đề tài liệu * (Zero-PII)</span>
+            <span className="font-medium">Tên / Tiêu đề tài liệu *</span>
             <input
               type="text"
               value={title}

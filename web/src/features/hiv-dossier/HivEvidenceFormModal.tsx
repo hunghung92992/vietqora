@@ -161,7 +161,7 @@ export function HivEvidenceFormModal({
       onClose={onClose}
       size="lg"
       title={editingItem ? "Chỉnh sửa hồ sơ minh chứng HIV" : "Thêm hồ sơ minh chứng HIV"}
-      description="Tệp chỉ tải lên kho S3 sau khi bấm Lưu · Tuyệt đối không nhập dữ liệu định danh người bệnh (Zero-PII)."
+      description="Tệp chỉ tải lên kho lưu trữ sau khi bấm Lưu · Không nhập thông tin định danh người bệnh."
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         {err && <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-2.5 text-xs text-destructive">{err}</div>}
@@ -258,7 +258,7 @@ export function HivEvidenceFormModal({
         </div>
 
         <div className="space-y-1">
-          <Label htmlFor="hiv-ev-desc">Diễn giải nội dung minh chứng (Zero-PII)</Label>
+          <Label htmlFor="hiv-ev-desc">Diễn giải nội dung minh chứng</Label>
           <Textarea id="hiv-ev-desc" rows={3} placeholder="Mô tả tóm tắt nội dung hồ sơ, số văn bản, ngày ban hành…" value={description} onChange={(e) => setDescription(e.target.value)} />
         </div>
 
