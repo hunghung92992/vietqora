@@ -1,6 +1,6 @@
 import * as React from "react";
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, CheckCircle2, CopyPlus, Lock, Pencil, Send, ShieldCheck, Trash2 } from "lucide-react";
+import { AlertTriangle, CheckCircle2, CopyPlus, Loader2, Lock, Pencil, Send, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -9,7 +9,7 @@ import { RightDrawer } from "@/components/ui/right-drawer";
 import { documentsApi } from "./api";
 import { DOC_CATEGORY_LABELS, DOC_STATUS_LABELS, formatDateTimeVi, formatIsoDateVi } from "./constants";
 import { DocumentControlledCopyBox } from "./DocumentControlledCopyBox";
-import type { DocumentListItem } from "./types";
+import type { DocumentListItem, ReindexDocumentResponse } from "./types";
 
 interface DocumentDetailDrawerProps {
   tenantId: string;
@@ -18,6 +18,9 @@ interface DocumentDetailDrawerProps {
   canViewAck: boolean;
   canAck: boolean;
   canNewVersion: boolean;
+  canReindex: boolean;
+  reindexing: boolean;
+  lastReindex: ReindexDocumentResponse | null;
   busy: boolean;
   onClose: () => void;
   onEdit: (doc: DocumentListItem) => void;
@@ -26,13 +29,14 @@ interface DocumentDetailDrawerProps {
   onPublish: (id: string) => Promise<unknown>;
   onObsolete: (id: string) => Promise<unknown>;
   onAck: (id: string) => Promise<unknown>;
+  onReindex: (id: string) => Promise<unknown>;
 }
 
 type ConfirmAction = "submit" | "publish" | "obsolete";
 
 export function DocumentDetailDrawer({
-  tenantId, document, canEdit, canViewAck, canAck, canNewVersion, busy,
-  onClose, onEdit, onCreateNewVersion, onSubmit, onPublish, onObsolete, onAck,
+  tenantId, document, canEdit, canViewAck, canAck, canNewVersion, canReindex, reindexing, lastReindex, busy,
+  onClose, onEdit, onCreateNewVersion, onSubmit, onPublish, onObsolete, onAck, onReindex,
 }: DocumentDetailDrawerProps) {
   const navigate = useNavigate();
   const [confirmKind, setConfirmKind] = React.useState<ConfirmAction | null>(null);
@@ -168,12 +172,44 @@ export function DocumentDetailDrawer({
                     Ban hành (Active)
                   </Button>
                 )}
+                {document.status === "ACTIVE" && canReindex && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    data-testid="doc-reindex-ai-btn"
+                    onClick={() => void onReindex(document.id)}
+                  >
+                    {reindexing ? (
+                      <Loader2 className="mr-1 size-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Sparkles className="mr-1 size-3.5 text-primary" aria-hidden="true" />
+                    )}
+                    {reindexing ? "Đang lập chỉ mục AI…" : "Lập chỉ mục AI"}
+                  </Button>
+                )}
                 {document.status === "ACTIVE" && (
                   <Button type="button" size="sm" variant="destructive" disabled={busy} onClick={() => setConfirmKind("obsolete")}>
                     <Trash2 className="mr-1 size-3.5" aria-hidden="true" />
                     Thu hồi (Obsolete)
                   </Button>
                 )}
+              </div>
+            )}
+
+            {canReindex && document.status === "ACTIVE" && lastReindex && (
+              <div
+                role="status"
+                data-testid="doc-reindex-status"
+                className="flex flex-wrap items-center gap-2 rounded-md border border-primary/25 bg-primary/5 px-3 py-2 text-[11px] text-primary"
+              >
+                <Sparkles className="size-3.5 shrink-0" aria-hidden="true" />
+                <span>
+                  Đã lập chỉ mục AI: <strong>{lastReindex.indexed_chunks} đoạn trích dẫn</strong>
+                  {lastReindex.fallback_metadata ? " (siêu dữ liệu SOP)" : " (tệp gốc đã xác minh SHA-256)"} ·{" "}
+                  <span className="font-mono">{lastReindex.source_sha256.slice(0, 12)}…</span>
+                </span>
               </div>
             )}
 

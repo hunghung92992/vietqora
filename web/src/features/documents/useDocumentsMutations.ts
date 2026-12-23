@@ -1,7 +1,8 @@
+import * as React from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "@/lib/api";
 import { documentsApi } from "./api";
-import type { DocumentCreatePayload, DocumentUpdatePayload } from "./types";
+import type { DocumentCreatePayload, DocumentUpdatePayload, ReindexDocumentResponse } from "./types";
 
 export interface DocumentsNotice {
   kind: "ok" | "err";
@@ -72,11 +73,30 @@ export function useDocumentsMutations(
     onError: showErr,
   });
 
+  const [lastIndexedByDoc, setLastIndexedByDoc] = React.useState<
+    Record<string, ReindexDocumentResponse>
+  >({});
+
   const ackMut = useMutation({
     mutationFn: (id: string) => documentsApi.ack(id),
     onSuccess: () => {
       setNotice({ kind: "ok", text: "Đã ghi nhận xác nhận đã đọc tài liệu." });
       invalidate();
+    },
+    onError: showErr,
+  });
+
+  const reindexMut = useMutation({
+    mutationFn: (id: string) => documentsApi.reindex(id),
+    onSuccess: (res) => {
+      setLastIndexedByDoc((prev) => ({ ...prev, [res.document_id]: res }));
+      const modeLabel = res.fallback_metadata
+        ? "từ siêu dữ liệu SOP"
+        : "từ nội dung tệp gốc đã xác minh SHA-256";
+      setNotice({
+        kind: "ok",
+        text: `Đã lập chỉ mục AI thành công (${res.indexed_chunks} đoạn trích dẫn ${modeLabel}). Trợ lý AI có thể tra cứu tài liệu này ngay.`,
+      });
     },
     onError: showErr,
   });
@@ -87,7 +107,8 @@ export function useDocumentsMutations(
     submitMut.isPending ||
     publishMut.isPending ||
     obsoleteMut.isPending ||
-    ackMut.isPending;
+    ackMut.isPending ||
+    reindexMut.isPending;
 
   return {
     createMut,
@@ -96,6 +117,8 @@ export function useDocumentsMutations(
     publishMut,
     obsoleteMut,
     ackMut,
+    reindexMut,
+    lastIndexedByDoc,
     anyBusy,
   };
 }

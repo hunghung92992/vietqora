@@ -165,6 +165,40 @@ const ROUTE_PROMPTS: Record<string, RolePromptBuckets> = {
       { label: "Kiểm tra trạng thái hồ sơ", prompt: "Giải thích trạng thái hồ sơ, dấu SHA-256 và liên kết nghiệm thu hoặc cách ly lô FEFO." },
     ],
   },
+  "/documents": {
+    admin: [
+      { label: "Tra cứu nội dung SOP hiệu lực", prompt: "Tìm trong các SOP đang hiệu lực các quy định về kiểm soát nội kiểm và rà soát tài liệu." },
+      { label: "SOP sắp đến hạn rà soát", prompt: "Kiểm tra các tài liệu SOP đang hiệu lực cần lưu ý rà soát định kỳ và đồng bộ 2429-BYT." },
+      { label: "Cách lập chỉ mục AI cho SOP", prompt: "Hướng dẫn quy trình ban hành bản sao có kiểm soát và lập chỉ mục AI cho tài liệu SOP." },
+    ],
+    staff: [
+      { label: "Tra cứu quy trình SOP trong ca", prompt: "Tìm trong các SOP đang hiệu lực hướng dẫn xử lý vi phạm nội kiểm trong ca trực." },
+      { label: "Cách xác nhận đã đọc SOP", prompt: "Hướng dẫn cách mở bản sao có kiểm soát và xác nhận đã đọc tài liệu SOP mới." },
+      { label: "Phân biệt bản hiệu lực & thu hồi", prompt: "Giải thích nguyên tắc chỉ áp dụng bản SOP đang hiệu lực (Active) trong xét nghiệm." },
+    ],
+    viewer: [
+      { label: "Tra cứu SOP đang hiệu lực", prompt: "Tìm trong các tài liệu SOP đang hiệu lực nội dung liên quan đến kiểm soát chất lượng." },
+      { label: "Xem bản sao có kiểm soát", prompt: "Hướng dẫn cách xem bản sao có kiểm soát và kiểm tra mã SHA-256 ở chế độ chỉ đọc." },
+      { label: "Liên kết SOP với 2429-BYT", prompt: "Giải thích cách tài liệu SOP đang hiệu lực được đồng bộ sang Tủ hồ sơ 2429-BYT." },
+    ],
+  },
+  "/iso-2429": {
+    admin: [
+      { label: "Kiểm tra điểm & tiêu chí 1★", prompt: "Giải thích quy tắc tính mức chất lượng 1–5 và điều kiện tiên quyết tiêu chí 1★ theo 2429-BYT." },
+      { label: "Tra cứu SOP liên kết 2429", prompt: "Tìm trong các SOP đang hiệu lực các quy trình hỗ trợ minh chứng tiêu chí 2429-BYT." },
+      { label: "Kế thừa tủ hồ sơ sang năm mới", prompt: "Hướng dẫn kế thừa minh chứng đa năm và chốt khóa bất biến Tủ hồ sơ 2429-BYT." },
+    ],
+    staff: [
+      { label: "Tra cứu SOP cho tiêu chí 2429", prompt: "Tìm trong các SOP đang hiệu lực quy trình chuẩn bị hồ sơ minh chứng 2429-BYT." },
+      { label: "Phân biệt minh chứng đa năm & theo năm", prompt: "Giải thích sự khác nhau giữa minh chứng đa năm và minh chứng định kỳ hằng năm." },
+      { label: "Cách chấm tiểu mục a, b, c", prompt: "Hướng dẫn cách đối chiếu tiểu mục a, b, c khi rà soát tiêu chí 2429-BYT." },
+    ],
+    viewer: [
+      { label: "Giải thích 12 chương 2429-BYT", prompt: "Tóm tắt cấu trúc 12 chương, 169 tiêu chí và thang điểm 268 điểm của Quyết định 2429-BYT." },
+      { label: "Tra cứu SOP đang hiệu lực", prompt: "Tìm trong các tài liệu SOP đang hiệu lực quy trình quản lý chất lượng phòng xét nghiệm." },
+      { label: "Cách xem minh chứng 2429-BYT", prompt: "Hướng dẫn cách xem hồ sơ minh chứng và kết quả tự đánh giá 2429-BYT ở chế độ chỉ đọc." },
+    ],
+  },
 };
 
 const DEFAULT_PROMPTS: RolePromptBuckets = {

@@ -8,6 +8,7 @@ import type {
   DocumentListItem,
   DocumentListQuery,
   DocumentUpdatePayload,
+  ReindexDocumentResponse,
 } from "./types";
 
 function buildQueryString(q: DocumentListQuery): string {
@@ -42,4 +43,6 @@ export const documentsApi = {
     apiRequest<AckListResponse>(`/documents/${id}/acknowledgements`),
   controlledCopy: (id: string) =>
     apiRequest<ControlledCopyResponse>(`/documents/${id}/controlled-copy`),
+  reindex: (id: string) =>
+    apiRequest<ReindexDocumentResponse>(`/documents/${id}/reindex`, { method: "POST" }),
 };

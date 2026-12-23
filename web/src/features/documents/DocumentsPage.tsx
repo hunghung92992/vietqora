@@ -12,7 +12,7 @@ import { documentsApi } from "./api";
 import { DOC_CATEGORIES, DOC_CATEGORY_LABELS, DOC_STATUSES, DOC_STATUS_LABELS, formatIsoDateVi } from "./constants";
 import { DocumentDetailDrawer } from "./DocumentDetailDrawer";
 import { DocumentFormDrawer } from "./DocumentFormDrawer";
-import { canAckDocument, canCreateNewVersion, canEditDocuments, canViewAckReport, isDocumentsEnabled } from "./permissions";
+import { canAckDocument, canCreateNewVersion, canEditDocuments, canReindexDocument, canViewAckReport, isDocumentsEnabled } from "./permissions";
 import type { DocumentCategory, DocumentListItem, DocumentStatus } from "./types";
 import { useDocumentsMutations, type DocumentsNotice } from "./useDocumentsMutations";
 
@@ -47,7 +47,7 @@ export function DocumentsPage() {
     enabled,
   });
 
-  const { createMut, updateMut, submitMut, publishMut, obsoleteMut, ackMut, anyBusy } =
+  const { createMut, updateMut, submitMut, publishMut, obsoleteMut, ackMut, reindexMut, lastIndexedByDoc, anyBusy } =
     useDocumentsMutations(tenantId, setNotice);
 
   if (!enabled) {
@@ -228,6 +228,9 @@ export function DocumentsPage() {
         canViewAck={canViewAckReport(me)}
         canAck={selectedDoc ? canAckDocument(me, selectedDoc.status) : false}
         canNewVersion={selectedDoc ? canCreateNewVersion(me, selectedDoc.status) : false}
+        canReindex={selectedDoc ? canReindexDocument(me, selectedDoc.status) : false}
+        reindexing={reindexMut.isPending}
+        lastReindex={selectedDoc ? lastIndexedByDoc[selectedDoc.id] ?? null : null}
         busy={anyBusy}
         onClose={() => setSelectedDocId(null)}
         onEdit={(doc) => { setEditingDoc(doc); setNewVersionFrom(null); setFormOpen(true); }}
@@ -236,6 +239,7 @@ export function DocumentsPage() {
         onPublish={(id) => publishMut.mutateAsync(id)}
         onObsolete={(id) => obsoleteMut.mutateAsync(id)}
         onAck={(id) => ackMut.mutateAsync(id)}
+        onReindex={(id) => reindexMut.mutateAsync(id)}
       />
 
       <DocumentFormDrawer

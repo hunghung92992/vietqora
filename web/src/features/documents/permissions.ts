@@ -34,3 +34,7 @@ export function canAckDocument(me: MeResponse | null, status: DocumentStatus): b
 export function canCreateNewVersion(me: MeResponse | null, status: DocumentStatus): boolean {
   return canEditDocuments(me) && status === "ACTIVE";
 }
+
+export function canReindexDocument(me: MeResponse | null, status: DocumentStatus): boolean {
+  return canEditDocuments(me) && status === "ACTIVE";
+}

@@ -1,5 +1,5 @@
 import * as React from "react";
-import { BookOpen, Check, Copy, Database, FileText } from "lucide-react";
+import { BookOpen, Check, Copy, Database, FileSearch, FileText } from "lucide-react";
 
 import { MessageContent } from "./MessageContent";
 import type { AssistantCitation, AssistantMessage } from "./types";
@@ -23,8 +23,10 @@ function formatCitationTime(iso?: string): string | null {
 
 function CitationBadge({ citation }: { citation: AssistantCitation }) {
   const time = formatCitationTime(citation.queried_at);
-  const Icon =
-    citation.source_type === "app_guide"
+  const isSopRag = citation.source_type === "SOP_RAG";
+  const Icon = isSopRag
+    ? FileSearch
+    : citation.source_type === "app_guide"
       ? BookOpen
       : citation.source_type === "sop_document" || citation.source_type === "knowledge_item"
         ? FileText
@@ -32,13 +34,19 @@ function CitationBadge({ citation }: { citation: AssistantCitation }) {
 
   return (
     <span
-      className="inline-flex max-w-full items-center gap-1 rounded border border-border bg-background px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+      className={`inline-flex max-w-full items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium ${
+        isSopRag
+          ? "border-primary/35 bg-primary/5 text-primary"
+          : "border-border bg-background text-muted-foreground"
+      }`}
       title={citation.reference ? `${citation.label} — ${citation.reference}` : citation.label}
       data-testid="assistant-citation-badge"
+      data-source-type={citation.source_type}
     >
       <Icon className="size-3 shrink-0 text-primary" aria-hidden="true" />
       <span className="truncate">
-        Nguồn: {citation.label}
+        {isSopRag ? "Trích dẫn SOP: " : "Nguồn: "}
+        {citation.label}
         {citation.reference ? ` (${citation.reference})` : ""}
         {time ? ` · ${time}` : ""}
       </span>

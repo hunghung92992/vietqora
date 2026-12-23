@@ -86,3 +86,10 @@ export interface ControlledCopyResponse {
   download_url?: string | null;
   expires_in_seconds?: number | null;
 }
+
+export interface ReindexDocumentResponse {
+  document_id: string;
+  indexed_chunks: number;
+  source_sha256: string;
+  fallback_metadata: boolean;
+}

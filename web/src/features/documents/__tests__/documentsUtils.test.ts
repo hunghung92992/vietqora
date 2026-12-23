@@ -5,6 +5,7 @@ import {
   canAckDocument,
   canCreateNewVersion,
   canEditDocuments,
+  canReindexDocument,
   canViewAckReport,
   isDocumentsEnabled,
 } from "../permissions.ts";
@@ -93,4 +94,11 @@ test("Documents RBAC enforces 2-tier edit, VIEWER read+ACK only, and scoped docu
   assert.equal(canAckDocument(viewer, "DRAFT"), false);
   assert.equal(canCreateNewVersion(admin, "ACTIVE"), true);
   assert.equal(canCreateNewVersion(admin, "OBSOLETE"), false);
+  assert.equal(canReindexDocument(admin, "ACTIVE"), true);
+  assert.equal(canReindexDocument(admin, "DRAFT"), false);
+  assert.equal(canReindexDocument(admin, "PENDING"), false);
+  assert.equal(canReindexDocument(admin, "OBSOLETE"), false);
+  assert.equal(canReindexDocument(staffEditor, "ACTIVE"), true);
+  assert.equal(canReindexDocument(staffPlain, "ACTIVE"), false);
+  assert.equal(canReindexDocument(viewer, "ACTIVE"), false);
 });
