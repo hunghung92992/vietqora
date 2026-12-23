@@ -4,6 +4,7 @@ mod ack;
 mod crud;
 mod lifecycle;
 mod list;
+mod reindex;
 mod support;
 
 use crate::state::AppState;
@@ -14,5 +15,6 @@ pub fn router() -> Router<AppState> {
         .merge(list::router())
         .merge(crud::router())
         .merge(lifecycle::router())
+        .merge(reindex::router())
         .merge(ack::router())
 }

@@ -2,8 +2,8 @@
 begin;
 select plan(17);
 
-select is((select count(*)::int from pg_tables where schemaname = 'public'), 88,
-  'M33 adds fifteen public tables');
+select is((select count(*)::int from pg_tables where schemaname = 'public'), 89,
+  'M34 adds ai_document_chunks (89 public tables)');
 select ok(to_regclass('public.lis_edge_archive_entries') is not null,
   'edge archive table exists');
 select ok(to_regprocedure('app.lis_edge_archive_zero_pii_guard()') is not null,

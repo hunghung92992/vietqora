@@ -51,7 +51,7 @@ pub(super) fn parse_tool_call_params(params: &Value) -> Result<(String, Value), 
     if !ALLOWED_TOOLS.contains(&name) {
         return Err((
             StatusCode::OK,
-            "Công cụ không nằm trong 9 công cụ đọc-chỉ được phép.",
+            "Công cụ không nằm trong 10 công cụ đọc-chỉ được phép.",
             "VALIDATION_FAILED",
         ));
     }

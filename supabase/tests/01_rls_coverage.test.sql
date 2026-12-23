@@ -7,19 +7,20 @@ begin;
 
 select plan(10);
 
--- 1) Đúng 70 bảng nghiệp vụ trong schema public (M00-M26).
+-- 1) Đúng 89 bảng nghiệp vụ trong schema public (M00-M34).
 select is(
   (select count(*)::integer from pg_tables where schemaname = 'public'),
-  88,
-  'Schema public bao gom 88 bang (M00-M33)'
+  89,
+  'Schema public bao gom 89 bang (M00-M34)'
 );
 
--- 2) Danh sách 70 bảng khớp chính xác danh mục chuẩn v3.0-RS + M15-M26.
+-- 2) Danh sách 89 bảng khớp chính xác danh mục chuẩn v3.0-RS + M15-M34.
 select is(
   (select array_agg(tablename::text order by tablename::text)
      from pg_tables where schemaname = 'public'),
   array[
     'ai_conversations',
+    'ai_document_chunks',
     'ai_im_bot_tokens',
     'ai_messages',
     'ai_usage_daily',
@@ -108,10 +109,10 @@ select is(
     'validation_protocol_guides',
     'validation_studies'
   ]::text[],
-  'Danh sach bang public khop danh phap v3.0-RS, M15-M19 va M21/M29'
+  'Danh sach bang public khop danh phap v3.0-RS, M15-M19 va M21/M34'
 );
 
--- 3) 62/62 bảng bật ROW LEVEL SECURITY.
+-- 3) 89/89 bảng bật ROW LEVEL SECURITY.
 select is(
   (select count(*)::integer
      from pg_class c
@@ -124,7 +125,7 @@ select is(
   'Moi bang deu bat ENABLE ROW LEVEL Security'
 );
 
--- 4) 62/62 bảng bật FORCE ROW LEVEL SECURITY.
+-- 4) 89/89 bảng bật FORCE ROW LEVEL SECURITY.
 select is(
   (select count(*)::integer
      from pg_class c
@@ -137,7 +138,7 @@ select is(
   'Moi bang deu bat FORCE ROW LEVEL Security'
 );
 
--- 5) 62/62 bảng co policy SELECT dành cho role vietqora_api.
+-- 5) 89/89 bảng co policy SELECT dành cho role vietqora_api.
 select is(
   (select count(*)::integer
      from pg_class c
@@ -156,7 +157,7 @@ select is(
   'Moi bang co policy SELECT cho role vietqora_api'
 );
 
--- 6) Role anon có 0 quyền trên toàn bộ 62 bảng public.
+-- 6) Role anon có 0 quyền trên toàn bộ 89 bảng public.
 select is(
   (select count(*)::integer
      from pg_class c
@@ -174,7 +175,7 @@ select is(
   'Role anon co 0 quyen truy cap truc tiep bang public'
 );
 
--- 7) Role authenticated có 0 quyền trên toàn bộ 62 bảng public.
+-- 7) Role authenticated có 0 quyền trên toàn bộ 89 bảng public.
 select is(
   (select count(*)::integer
      from pg_class c

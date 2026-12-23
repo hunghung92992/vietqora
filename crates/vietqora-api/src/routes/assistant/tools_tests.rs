@@ -1,5 +1,6 @@
 use super::*;
 use chrono::NaiveDate;
+use serde_json::json;
 use vietqora_domain::{LabStatus, PermissionFlag, RoleCode, ScopedPermissions};
 
 use crate::routes::assistant::tools_ops::{InventoryLotAlertInput, build_inventory_lot_json};
@@ -42,10 +43,10 @@ fn financial_fields_omitted_without_flag() {
 }
 
 #[test]
-fn tool_definitions_contains_exact_nine_tools() {
+fn tool_definitions_contains_exact_ten_tools() {
     let ctx = ctx_with_flags(RoleCode::Viewer, vec![]);
     let defs = tool_definitions(&ctx);
-    assert_eq!(defs.len(), 9);
+    assert_eq!(defs.len(), 10);
     for spec in &defs {
         assert!(ALLOWED_TOOLS.contains(&spec.name));
     }

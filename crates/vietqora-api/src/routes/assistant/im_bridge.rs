@@ -2,7 +2,7 @@
 //!
 //! Xác thực bằng [`ImBotAuth`] (`RoleCode::Viewer`, 0 cờ quyền, 0 quyền soạn SOP),
 //! chặn Zero-PII trước khi chạm DB/quota/LLM, trừ hạn mức ngày nguyên tử theo `tenant_id`,
-//! chạy vòng lặp 9 công cụ đọc-chỉ (`MAX_TOOL_ROUNDS = 3`), lọc Zero-PII chiều ra.
+//! chạy vòng lặp 10 công cụ đọc-chỉ (`MAX_TOOL_ROUNDS = 3`), lọc Zero-PII chiều ra.
 
 use axum::Json;
 use axum::extract::State;

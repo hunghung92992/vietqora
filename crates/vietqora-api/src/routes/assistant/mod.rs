@@ -25,12 +25,14 @@ pub mod provider;
 mod provider_gemini;
 mod provider_openai;
 pub mod quota;
+pub mod sop_rag;
 pub mod tools;
 pub mod tools_ops;
 pub mod tools_ops_equipment;
 pub mod tools_ops_extra;
 pub mod tools_ops_inventory;
 pub mod tools_ops_validation;
+mod tools_schema;
 mod validation_sanitizer;
 
 use std::borrow::Cow;

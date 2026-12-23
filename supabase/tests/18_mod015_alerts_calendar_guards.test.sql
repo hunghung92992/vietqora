@@ -2,7 +2,7 @@
 begin;
 select plan(24);
 
-select is((select count(*)::int from pg_tables where schemaname = 'public'), 88, 'M33 creates fifteen public tables (88)');
+select is((select count(*)::int from pg_tables where schemaname = 'public'), 89, 'M34 creates ai_document_chunks (89 public tables)');
 select ok((select relrowsecurity and relforcerowsecurity from pg_class where oid = 'public.alert_channel_settings'::regclass), 'alert_channel_settings ENABLE+FORCE RLS');
 select ok((select relrowsecurity and relforcerowsecurity from pg_class where oid = 'public.quality_annual_plans'::regclass), 'quality_annual_plans ENABLE+FORCE RLS');
 select ok(to_regclass('public.idx_alerts_open_dedup') is not null, 'open alert dedup index exists');

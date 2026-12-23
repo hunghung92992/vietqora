@@ -1,4 +1,4 @@
-//! Bộ điều phối vòng lặp LLM + 9 công cụ đọc-chỉ (`MAX_TOOL_ROUNDS = 3`) cho Trợ lý AI.
+//! Bộ điều phối vòng lặp LLM + 10 công cụ đọc-chỉ (`MAX_TOOL_ROUNDS = 3`) cho Trợ lý AI.
 //!
 //! Nhúng vai trò RBAC & đường dẫn màn hình vào system prompt, giới hạn cứng số vòng gọi tool
 //! để chống lặp vô hạn, và thu thập đầy đủ `citations`, `tools_used`, `token_in`, `token_out`.

@@ -76,8 +76,8 @@ select throws_ok(
 
 select is(
   (select count(*)::int from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'),
-  88,
-  'M33c: Không thêm bảng mới, giữ nguyên 88 bảng public'
+  89,
+  'M34: schema public hiện có 89 bảng BASE TABLE'
 );
 
 select * from finish();

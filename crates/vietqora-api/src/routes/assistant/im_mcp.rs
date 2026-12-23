@@ -1,7 +1,7 @@
 //! MCP Streamable-HTTP Read-Only Endpoint: `POST /api/v1/assistant/im/mcp` (`MOD-AI` — Gói 3.2D).
 //!
 //! Giao thức JSON-RPC 2.0 tối giản cho sidecar `langbot-app/langbot`:
-//! `initialize`, `notifications/*`, `ping`, `tools/list` (9 Read-Only Tools), `tools/call`.
+//! `initialize`, `notifications/*`, `ping`, `tools/list` (10 Read-Only Tools), `tools/call`.
 
 use axum::Json;
 use axum::body::Bytes;

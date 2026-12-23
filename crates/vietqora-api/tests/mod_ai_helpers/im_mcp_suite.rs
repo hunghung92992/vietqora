@@ -26,11 +26,16 @@ pub async fn assert_mcp_protocol_suite(app: &Router, raw_tok: &str) {
         .as_array()
         .cloned()
         .unwrap_or_default();
-    assert_eq!((status, tools.len()), (StatusCode::OK, 9));
+    assert_eq!((status, tools.len()), (StatusCode::OK, 10));
     assert!(
         tools
             .iter()
             .any(|tool| tool["name"] == "get_validation_summary")
+    );
+    assert!(
+        tools
+            .iter()
+            .any(|tool| tool["name"] == "search_sop_documents")
     );
     let (status, summary) =
         mcp_tool_call(app, raw_tok, 7, "get_validation_summary", json!({})).await;
