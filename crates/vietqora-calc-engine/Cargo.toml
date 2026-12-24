@@ -15,5 +15,9 @@ thiserror = { workspace = true }
 sha2 = { workspace = true }
 hex = { workspace = true }
 
+[dev-dependencies]
+proptest = "1.6"
+insta = { version = "1.42", features = ["json"] }
+
 [lints]
 workspace = true

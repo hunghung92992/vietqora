@@ -3,6 +3,7 @@
 target/
 web/node_modules/
 web/dist/
+web/e2e-artifacts/
 .reference_repos/
 supabase/.temp/
 deploy/langbot/.env.langbot

@@ -54,6 +54,10 @@
 | **Tầng 1 — CI/CD** | `cargo fmt --check`, `cargo clippy --workspace -- -D warnings`, `cargo audit`, `cargo deny`, build artifact, `npx supabase db reset` + `pgTAP`. | Chặn merge/deploy nếu bất kỳ bước nào đỏ. |
 
 ## 4. Quy Chuẩn Skill, MCP & Cổng Chất Lượng
+- **Kỷ luật kiểm thử bắt buộc (Rust & E2E):** **Sau mỗi lần sửa, chạy `fmt`, `clippy`, `nextest` (và `cargo test --doc` vì `nextest` không chạy doctest). Không xóa hoặc nới lỏng test để cho qua; test lỗi thì báo nguyên nhân trước.**
+  - Bộ công cụ kiểm định Rust: `rust-analyzer` (plugin `rust-analyzer-lsp@claude-plugins-official`), `cargo nextest run`, `cargo test --doc`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo llvm-cov`, `cargo audit`, `cargo deny check`.
+  - Thư viện kiểm thử đề xuất khi viết/mở rộng test: `axum-test` (API Axum), `proptest` (logic tính toán/parser), `insta` (snapshot JSON/HTML).
+  - Giao diện & Tải: giữ **Playwright** (lưu bộ test vĩnh viễn trong repo để chạy lại không tốn token) + **Chrome DevTools** cho UI/a11y; dùng **`oha`** (nhanh) và **`k6`** (kịch bản nhiều bước) để test tải **chỉ chạy trên local/staging với dữ liệu giả, tuyệt đối không chạy trên bản thật**.
 - **Bí mật & An toàn:** Không bao giờ đọc, in hoặc hardcode bí mật từ `.env` (chỉ đọc tên biến từ `.env.example`). Không tự nhận "đã xong" khi chưa chạy xanh đủ kiểm chứng.
 - **Báo cáo mỗi bước:** Luôn liệt kê tệp thay đổi, kết quả test/build, phát hiện từ `Claude-BugHunter` & `Code-Quality-Reviewer/Astrys` (hoặc Playwright/DevTools), và đề xuất bước tiếp theo chờ người dùng xác nhận.
 - **Frontend Design Quality:** Với mọi thay đổi `web/*`, bắt buộc đối chiếu `frontend-design` (ý đồ thị giác đặc thù sản phẩm, không dùng mẫu SaaS chung) và `apple-design` (HIG về khả năng tiếp cận, phân cấp, điều hướng, trạng thái bấm, chuyển động và modal). `modern-web-guidance` được đọc trực tiếp từ `.agents/skills/modern-web-guidance/guides/`, không gọi `npx` trong quy trình kiểm định local.
