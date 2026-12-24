@@ -109,8 +109,21 @@ pub async fn put_settings(
     {
         return Err(ApiError::validation("Cấu hình Trợ lý AI không hợp lệ."));
     }
+    let is_oauth = req.mode == "OPENROUTER_OAUTH";
     let is_active_key_mode = matches!(req.mode.as_str(), "LAB_API_KEY" | "OPENROUTER_OAUTH");
-    let base = if is_active_key_mode {
+    let provider_preset = if is_oauth {
+        "openrouter"
+    } else {
+        req.provider_preset.as_str()
+    };
+    let provider_kind = if is_oauth {
+        "openai_compatible"
+    } else {
+        req.provider_kind.as_str()
+    };
+    let base = if is_oauth {
+        Some(super::settings_oauth::OPENROUTER_BASE_URL.to_owned())
+    } else if is_active_key_mode {
         req.base_url
             .as_deref()
             .filter(|u| !u.trim().is_empty())
@@ -122,8 +135,12 @@ pub async fn put_settings(
     } else {
         None
     };
-    let kind = parse_kind(&req.provider_kind)?;
-    let raw_model = req.model.trim();
+    let kind = parse_kind(provider_kind)?;
+    let raw_model = if is_oauth {
+        super::settings_oauth::normalize_openrouter_model(Some(&req.model))
+    } else {
+        req.model.trim()
+    };
     let model = if is_active_key_mode || !raw_model.is_empty() {
         crate::config_ai::validate_model(raw_model, kind)
             .map_err(|_| ApiError::validation("Model AI không hợp lệ."))?
@@ -171,7 +188,7 @@ pub async fn put_settings(
          api_key_hint=CASE WHEN $11 THEN NULL WHEN $12 THEN EXCLUDED.api_key_hint ELSE tenant_ai_settings.api_key_hint END,\
          daily_quota=EXCLUDED.daily_quota,updated_by=EXCLUDED.updated_by",
     )
-    .bind(ctx.tenant_id).bind(&req.mode).bind(&req.provider_preset).bind(&req.provider_kind)
+    .bind(ctx.tenant_id).bind(&req.mode).bind(provider_preset).bind(provider_kind)
     .bind(&base).bind(&model).bind(encrypted).bind(&hint).bind(req.daily_quota)
     .bind(ctx.user_id).bind(req.clear_api_key).bind(has_new_key)
     .execute(&mut **tx.tx_mut())
@@ -188,7 +205,7 @@ pub async fn put_settings(
             ip_addr: None,
             created_at: Utc::now(),
             after_json: Some(serde_json::json!({
-                "mode": req.mode, "provider_preset": req.provider_preset, "model": model,
+                "mode": req.mode, "provider_preset": provider_preset, "model": model,
                 "daily_quota": req.daily_quota, "has_api_key": final_has_key, "api_key_hint": hint,
             })),
         },
@@ -240,7 +257,7 @@ pub async fn test_settings(
             .ok_or_else(|| ApiError::validation("Chưa cấu hình nhà cung cấp AI để kiểm tra."))?
     };
     let started = std::time::Instant::now();
-    let ok = provider
+    let outcome = provider
         .complete(super::dto::LlmRequest {
             system_prompt: "Trả lời ngắn gọn: OK".into(),
             messages: vec![super::dto::LlmMessage {
@@ -253,18 +270,18 @@ pub async fn test_settings(
             tools: vec![],
             max_output_tokens: 16,
         })
-        .await
-        .is_ok();
+        .await;
+    let ok = outcome.is_ok();
+    let detail = match outcome {
+        Ok(_) => "Kết nối thành công.".into(),
+        Err(err) => err.detail,
+    };
     sqlx::query("UPDATE public.tenant_ai_settings SET last_tested_at=now(),last_test_ok=$2 WHERE tenant_id=$1")
         .bind(ctx.tenant_id).bind(ok).execute(&mut **tx.tx_mut()).await.map_err(|_| ApiError::internal())?;
     tx.commit().await?;
     Ok(ApiResponse::ok(TestReply {
         ok,
         latency_ms: started.elapsed().as_millis(),
-        detail: if ok {
-            "Kết nối thành công.".into()
-        } else {
-            "Không kết nối được nhà cung cấp AI.".into()
-        },
+        detail,
     }))
 }

@@ -22,7 +22,15 @@ pub struct ExchangeRequest {
 }
 
 const MAX_BODY: usize = 64 * 1024;
-const OPENROUTER_BASE_URL: &str = "https://openrouter.ai/api/v1";
+pub(super) const OPENROUTER_BASE_URL: &str = "https://openrouter.ai/api/v1";
+const DEFAULT_OPENROUTER_MODEL: &str = "google/gemini-2.5-flash";
+
+pub(super) fn normalize_openrouter_model(raw: Option<&str>) -> &str {
+    match raw.map(str::trim).filter(|m| !m.is_empty()) {
+        Some(m) if m.contains('/') => m,
+        _ => DEFAULT_OPENROUTER_MODEL,
+    }
+}
 
 pub async fn exchange(
     State(s): State<AppState>,
@@ -41,12 +49,7 @@ pub async fn exchange(
     {
         return Err(ApiError::validation("Mã OAuth PKCE không hợp lệ."));
     }
-    let raw_model = req
-        .model
-        .as_deref()
-        .map(str::trim)
-        .filter(|m| !m.is_empty())
-        .unwrap_or("google/gemini-2.5-flash");
+    let raw_model = normalize_openrouter_model(req.model.as_deref());
     let model = crate::config_ai::validate_model(raw_model, AiProviderKind::OpenAiCompatible)
         .map_err(|_| ApiError::validation("Model OpenRouter không hợp lệ."))?;
     let quota = req.daily_quota.unwrap_or(100).clamp(1, 100_000);
@@ -144,4 +147,22 @@ pub async fn exchange(
     .await?;
     tx.commit().await?;
     super::settings::get_settings(State(s), Extension(ctx)).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::normalize_openrouter_model;
+
+    #[test]
+    fn openrouter_model_requires_vendor_prefix_or_defaults() {
+        assert_eq!(
+            normalize_openrouter_model(Some("gemini-2.5-flash")),
+            "google/gemini-2.5-flash"
+        );
+        assert_eq!(normalize_openrouter_model(None), "google/gemini-2.5-flash");
+        assert_eq!(
+            normalize_openrouter_model(Some("openrouter/free")),
+            "openrouter/free"
+        );
+    }
 }

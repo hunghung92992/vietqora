@@ -92,6 +92,23 @@ async fn read_json_bounded(mut resp: reqwest::Response) -> Result<Value, ApiErro
         .map_err(|_| ApiError::new(ErrorCode::Internal, "Phản hồi từ dịch vụ AI không hợp lệ."))
 }
 
+fn map_upstream_error(status: reqwest::StatusCode) -> ApiError {
+    let msg = match status.as_u16() {
+        401 | 403 => {
+            "Khóa API Trợ lý AI không hợp lệ hoặc đã hết hiệu lực. Vui lòng kiểm tra trong Quản trị Hệ thống → Trợ lý AI."
+        }
+        402 => {
+            "Tài khoản nhà cung cấp AI đã hết số dư (credit). Vui lòng nạp thêm hoặc chọn model miễn phí (VD: openrouter/free)."
+        }
+        400 | 404 => {
+            "Mã model hoặc địa chỉ API AI không hợp lệ (OpenRouter yêu cầu dạng google/gemini-2.5-flash hoặc openrouter/free)."
+        }
+        429 => "Nhà cung cấp AI đang quá tải hoặc vượt giới hạn tốc độ. Vui lòng thử lại sau.",
+        _ => "Dịch vụ Trợ lý AI tạm thời gián đoạn.",
+    };
+    ApiError::new(ErrorCode::DatabaseUnavailable, msg)
+}
+
 pub struct GeminiProvider {
     client: reqwest::Client,
     base_url: String,
@@ -122,10 +139,7 @@ impl LlmProvider for GeminiProvider {
             let status = resp.status();
             if !status.is_success() {
                 tracing::warn!(status = %status, "Gemini API trả về mã lỗi");
-                return Err(ApiError::new(
-                    ErrorCode::DatabaseUnavailable,
-                    "Dịch vụ Trợ lý AI tạm thời gián đoạn.",
-                ));
+                return Err(map_upstream_error(status));
             }
             let body = read_json_bounded(resp).await?;
             parse_gemini_response(&body)
@@ -163,10 +177,7 @@ impl LlmProvider for OpenAiCompatProvider {
             let status = resp.status();
             if !status.is_success() {
                 tracing::warn!(status = %status, "OpenAI-compatible API trả về mã lỗi");
-                return Err(ApiError::new(
-                    ErrorCode::DatabaseUnavailable,
-                    "Dịch vụ Trợ lý AI tạm thời gián đoạn.",
-                ));
+                return Err(map_upstream_error(status));
             }
             let body = read_json_bounded(resp).await?;
             parse_openai_response(&body)

@@ -11,14 +11,8 @@ import { useAuth } from "@/contexts/auth-context";
 import { ApiError } from "@/lib/api";
 import { aiSettingsApi, type AiMode } from "./aiSettingsApi";
 import {
-  MODE_LABELS,
-  PRESET_DEFAULTS,
-  buildOpenRouterAuthUrl,
-  createCodeVerifier,
-  providerKind,
-  validateBaseUrl,
-  validateModel,
-  validateQuota,
+  MODE_LABELS, OPENROUTER_MODEL_OPTIONS, PRESET_DEFAULTS, buildOpenRouterAuthUrl,
+  createCodeVerifier, providerKind, validateBaseUrl, validateModel, validateQuota,
 } from "./aiSettingsUtils";
 
 const MODES: AiMode[] = ["SYSTEM_DEFAULT", "DISABLED", "LAB_API_KEY", "OPENROUTER_OAUTH"];
@@ -56,15 +50,19 @@ export function AiSettingsTab() {
 
   const save = useMutation({
     mutationFn: () => {
-      const activeKeyMode = mode === "LAB_API_KEY" || mode === "OPENROUTER_OAUTH";
+      const isOauth = mode === "OPENROUTER_OAUTH";
+      const activeKeyMode = mode === "LAB_API_KEY" || isOauth;
       const safeQuota = Number.isFinite(Number(quota)) && Number(quota) >= 1 && Number(quota) <= 100000 ? Number(quota) : 100;
-      const safeModel = model.trim() || PRESET_DEFAULTS[preset]?.model || "gemini-2.5-flash";
+      const effPreset = isOauth ? "openrouter" : preset;
+      const safeModel = isOauth
+        ? (model.includes("/") ? model.trim() : PRESET_DEFAULTS.openrouter.model)
+        : (model.trim() || PRESET_DEFAULTS[preset]?.model || "gemini-2.5-flash");
       return aiSettingsApi.update({
         mode,
-        provider_preset: preset,
-        provider_kind: providerKind(preset),
-        base_url: activeKeyMode ? baseUrl.trim() || null : null,
-        model: activeKeyMode ? model.trim() : safeModel,
+        provider_preset: effPreset,
+        provider_kind: providerKind(effPreset),
+        base_url: isOauth ? PRESET_DEFAULTS.openrouter.base_url : activeKeyMode ? baseUrl.trim() || null : null,
+        model: activeKeyMode && !isOauth ? model.trim() : safeModel,
         api_key: key.trim() || undefined,
         clear_api_key: clearKey,
         daily_quota: safeQuota,
@@ -110,7 +108,7 @@ export function AiSettingsTab() {
     }
     window.sessionStorage.removeItem(VERIFIER_KEY);
     void aiSettingsApi
-      .exchange({ code, code_verifier: verifier, model: model.trim() || undefined, daily_quota: Number(quota) || 100 })
+      .exchange({ code, code_verifier: verifier, model: model.includes("/") ? model.trim() : undefined, daily_quota: Number(quota) || 100 })
       .then(async (saved) => {
         client.setQueryData(["lab-ai-settings", tenantId], saved);
         await client.invalidateQueries({ queryKey: ["assistant-status"] });
@@ -179,7 +177,14 @@ export function AiSettingsTab() {
               mode === item ? "border-primary bg-primary/5" : "border-border bg-card"
             }`}
           >
-            <input type="radio" name="ai-mode" value={item} checked={mode === item} onChange={() => setMode(item)} className="mt-0.5 accent-primary" />
+            <input type="radio" name="ai-mode" value={item} checked={mode === item} className="mt-0.5 accent-primary" onChange={() => {
+              setMode(item);
+              if (item === "OPENROUTER_OAUTH") {
+                setPreset("openrouter");
+                setBaseUrl(PRESET_DEFAULTS.openrouter.base_url);
+                if (!model.includes("/")) setModel(PRESET_DEFAULTS.openrouter.model);
+              }
+            }} />
             <span>
               <strong>{MODE_LABELS[item]}</strong>
               {item === "SYSTEM_DEFAULT" ? (
@@ -261,13 +266,26 @@ export function AiSettingsTab() {
       {mode === "OPENROUTER_OAUTH" ? (
         <div className="space-y-3 rounded-md border border-border bg-card p-4">
           <p className="text-xs text-muted-foreground">
-            Đăng nhập 1-chạm bằng tài khoản OpenRouter (hỗ trợ Google/Email) để dùng Gemini, GPT, Claude, DeepSeek… Mã xác thực PKCE chỉ được đổi và mã hóa trực tiếp trên máy chủ.
+            Đăng nhập 1-chạm bằng tài khoản OpenRouter (hỗ trợ Google/Email) để dùng Gemini, GPT, Claude, DeepSeek… Nếu chưa nạp số dư, chọn <strong className="font-mono">openrouter/free</strong>.
           </p>
           {data?.oauth_connected_at && data.has_api_key ? (
             <p className="text-xs text-foreground">
               Đã kết nối OpenRouter (<span className="font-mono">{data.api_key_hint ?? "••••"}</span>).
             </p>
           ) : null}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="ai-or-model">Model OpenRouter (dạng vendor/model)</Label>
+              <Input id="ai-or-model" list="openrouter-models" value={model} onChange={(e) => setModel(e.target.value)} placeholder="google/gemini-2.5-flash" />
+              <datalist id="openrouter-models">
+                {OPENROUTER_MODEL_OPTIONS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+              </datalist>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="ai-or-quota">Lượt tối đa mỗi ngày</Label>
+              <Input id="ai-or-quota" type="number" min={1} max={100000} value={quota} onChange={(e) => setQuota(e.target.value)} />
+            </div>
+          </div>
           <Button type="button" onClick={() => void startOAuth()}>
             <KeyRound className="size-4" aria-hidden="true" /> Đăng nhập bằng tài khoản OpenRouter (1-chạm)
           </Button>

@@ -47,6 +47,14 @@ export const PRESET_DEFAULTS: Record<
   },
 };
 
+export const OPENROUTER_MODEL_OPTIONS: { id: string; label: string }[] = [
+  { id: "openrouter/free", label: "openrouter/free (Miễn phí tự động)" },
+  { id: "google/gemini-2.5-flash", label: "google/gemini-2.5-flash" },
+  { id: "openai/gpt-4o-mini", label: "openai/gpt-4o-mini" },
+  { id: "deepseek/deepseek-chat", label: "deepseek/deepseek-chat" },
+  { id: "anthropic/claude-3.5-haiku", label: "anthropic/claude-3.5-haiku" },
+];
+
 export const MODE_LABELS: Record<AiMode, string> = {
   SYSTEM_DEFAULT: "Mặc định hệ thống",
   DISABLED: "Tắt Trợ lý AI",
