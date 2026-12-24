@@ -148,6 +148,7 @@ async fn handle_tools_call(
         id: "mcp".to_owned(),
         name: tool_name,
         arguments,
+        thought_signature: None,
     };
     let exec = match execute_tool(&state.db, &auth.ctx, &call, None).await {
         Ok(e) => e,

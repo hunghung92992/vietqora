@@ -22,8 +22,8 @@ use super::provider_openai::{build_openai_payload, parse_openai_response};
 const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
-const DEFAULT_GEMINI_BASE_URL: &str = "https://generativelanguage.googleapis.com/v1beta";
-const DEFAULT_OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
+pub(super) const DEFAULT_GEMINI_BASE_URL: &str = "https://generativelanguage.googleapis.com/v1beta";
+pub(super) const DEFAULT_OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
@@ -63,7 +63,7 @@ pub fn build_provider(cfg: &AiConfig) -> Result<Arc<dyn LlmProvider>, ApiError> 
     }
 }
 
-async fn read_json_bounded(mut resp: reqwest::Response) -> Result<Value, ApiError> {
+pub(super) async fn read_json_bounded(mut resp: reqwest::Response) -> Result<Value, ApiError> {
     if let Some(len) = resp.content_length()
         && len > MAX_RESPONSE_BYTES as u64
     {
@@ -92,18 +92,26 @@ async fn read_json_bounded(mut resp: reqwest::Response) -> Result<Value, ApiErro
         .map_err(|_| ApiError::new(ErrorCode::Internal, "Phản hồi từ dịch vụ AI không hợp lệ."))
 }
 
-fn map_upstream_error(status: reqwest::StatusCode) -> ApiError {
-    let msg = match status.as_u16() {
-        401 | 403 => {
+pub(super) fn map_upstream_error(kind: AiProviderKind, status: reqwest::StatusCode) -> ApiError {
+    let msg = match (kind, status.as_u16()) {
+        (_, 401 | 403) => {
             "Khóa API Trợ lý AI không hợp lệ hoặc đã hết hiệu lực. Vui lòng kiểm tra trong Quản trị Hệ thống → Trợ lý AI."
         }
-        402 => {
-            "Tài khoản nhà cung cấp AI đã hết số dư (credit). Vui lòng nạp thêm hoặc chọn model miễn phí (VD: openrouter/free)."
+        (_, 402) => {
+            "Tài khoản nhà cung cấp AI đã hết số dư (credit). Vui lòng nạp thêm hoặc chọn model miễn phí."
         }
-        400 | 404 => {
-            "Mã model hoặc địa chỉ API AI không hợp lệ (OpenRouter yêu cầu dạng google/gemini-2.5-flash hoặc openrouter/free)."
+        (AiProviderKind::Gemini, 400 | 404) => {
+            "Mã model hoặc địa chỉ Google Gemini API không hợp lệ. Hãy bấm 'Tải danh sách model mới nhất' để chọn đúng mã model đang khả dụng."
         }
-        429 => "Nhà cung cấp AI đang quá tải hoặc vượt giới hạn tốc độ. Vui lòng thử lại sau.",
+        (AiProviderKind::OpenAiCompatible, 400 | 404) => {
+            "Mã model hoặc địa chỉ API AI không hợp lệ. Hãy bấm 'Tải danh sách model mới nhất' để chọn model khả dụng (với OpenRouter dùng dạng vendor/model như google/gemini-2.5-flash hoặc openrouter/free)."
+        }
+        (AiProviderKind::Gemini, 429) => {
+            "Model Google Gemini này đang vượt giới hạn tốc độ hoặc hết hạn mức miễn phí (429). Hãy bấm 'Tải danh sách model mới nhất' để chuyển sang model Gemini khác hoặc thử lại sau."
+        }
+        (AiProviderKind::OpenAiCompatible, 429) => {
+            "Nhà cung cấp AI đang quá tải hoặc vượt giới hạn tốc độ (429). Vui lòng đổi model khác hoặc thử lại sau."
+        }
         _ => "Dịch vụ Trợ lý AI tạm thời gián đoạn.",
     };
     ApiError::new(ErrorCode::DatabaseUnavailable, msg)
@@ -139,7 +147,7 @@ impl LlmProvider for GeminiProvider {
             let status = resp.status();
             if !status.is_success() {
                 tracing::warn!(status = %status, "Gemini API trả về mã lỗi");
-                return Err(map_upstream_error(status));
+                return Err(map_upstream_error(AiProviderKind::Gemini, status));
             }
             let body = read_json_bounded(resp).await?;
             parse_gemini_response(&body)
@@ -177,7 +185,7 @@ impl LlmProvider for OpenAiCompatProvider {
             let status = resp.status();
             if !status.is_success() {
                 tracing::warn!(status = %status, "OpenAI-compatible API trả về mã lỗi");
-                return Err(map_upstream_error(status));
+                return Err(map_upstream_error(AiProviderKind::OpenAiCompatible, status));
             }
             let body = read_json_bounded(resp).await?;
             parse_openai_response(&body)

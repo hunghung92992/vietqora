@@ -26,6 +26,8 @@ mod provider_gemini;
 mod provider_openai;
 pub mod quota;
 pub mod settings;
+mod settings_models;
+mod settings_models_parse;
 mod settings_oauth;
 mod settings_types;
 pub mod sop_rag;
@@ -71,6 +73,10 @@ pub fn router() -> Router<AppState> {
         .route(
             "/api/v1/assistant/settings/test",
             post(settings::test_settings),
+        )
+        .route(
+            "/api/v1/assistant/settings/models",
+            post(settings_models::list_models),
         )
         .route(
             "/api/v1/assistant/settings/openrouter/exchange",

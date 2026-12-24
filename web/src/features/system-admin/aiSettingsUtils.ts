@@ -1,49 +1,118 @@
 import type { AiMode, AiProviderKind } from "./aiSettingsApi";
 
-export const PRESET_DEFAULTS: Record<
-  string,
-  { label: string; base_url: string; model: string; kind: AiProviderKind; key_url?: string }
-> = {
+export interface AiPresetMeta {
+  label: string;
+  badge: string;
+  base_url: string;
+  model: string;
+  models: string[];
+  kind: AiProviderKind;
+  key_url?: string;
+  cta_label?: string;
+  steps: [string, string];
+}
+
+export const PRESET_DEFAULTS: Record<string, AiPresetMeta> = {
   gemini: {
     label: "Google Gemini",
+    badge: "Miễn phí",
     base_url: "https://generativelanguage.googleapis.com/v1beta",
-    model: "gemini-2.5-flash",
+    model: "gemini-4-helium",
+    models: [
+      "gemini-4-helium",
+      "gemini-4-hydrogen",
+      "gemini-3.8-flash",
+      "gemini-3.5-flash",
+      "gemini-3.5-flash-lite",
+      "gemini-flash-latest",
+      "gemini-2.5-flash",
+    ],
     kind: "gemini",
     key_url: "https://aistudio.google.com/app/apikey",
+    cta_label: "Lấy khóa Google Gemini (Miễn phí)",
+    steps: [
+      "Dán API Key Google Gemini từ AI Studio vào ô bên dưới — hệ thống sẽ tự tải toàn bộ danh sách model mới nhất trực tiếp từ Google theo tài khoản của bạn.",
+      "Chọn model Gemini mong muốn trong danh sách trực tiếp rồi bấm Lưu cấu hình để lưu mã hóa và kiểm tra kết nối ngay.",
+    ],
   },
-  openai: {
-    label: "OpenAI",
-    base_url: "https://api.openai.com/v1",
-    model: "gpt-4o-mini",
+  groq: {
+    label: "Groq (Llama 3.3)",
+    badge: "Miễn phí · Rất nhanh",
+    base_url: "https://api.groq.com/openai/v1",
+    model: "llama-3.3-70b-versatile",
+    models: [
+      "llama-3.3-70b-versatile",
+      "llama-3.1-8b-instant",
+      "meta-llama/llama-4-scout-17b-16e-instruct",
+      "qwen/qwen3-32b",
+    ],
     kind: "openai_compatible",
-    key_url: "https://platform.openai.com/api-keys",
+    key_url: "https://console.groq.com/keys",
+    cta_label: "Lấy khóa Groq (Miễn phí)",
+    steps: [
+      "Mở Groq Console, đăng nhập Google/GitHub và chọn Create API Key.",
+      "Dán khóa vào ô bên dưới, bấm 'Tải danh sách model mới nhất' nếu muốn đổi model rồi bấm Lưu cấu hình.",
+    ],
   },
   openrouter: {
     label: "OpenRouter",
+    badge: "Nhiều model miễn phí",
     base_url: "https://openrouter.ai/api/v1",
-    model: "google/gemini-2.5-flash",
+    model: "openrouter/free",
+    models: [
+      "openrouter/free",
+      "google/gemini-2.5-flash",
+      "openai/gpt-4o-mini",
+      "deepseek/deepseek-chat",
+      "anthropic/claude-3.5-haiku",
+    ],
     kind: "openai_compatible",
     key_url: "https://openrouter.ai/keys",
+    cta_label: "Mở trang lấy khóa OpenRouter",
+    steps: [
+      "Mở OpenRouter Keys (hoặc chọn chế độ Đăng nhập OpenRouter 1-chạm ở trên).",
+      "Chọn model dạng vendor/model (dùng openrouter/free nếu chưa nạp credit), dán khóa và lưu.",
+    ],
   },
   deepseek: {
     label: "DeepSeek",
+    badge: "Chi phí thấp",
     base_url: "https://api.deepseek.com/v1",
     model: "deepseek-chat",
+    models: ["deepseek-chat", "deepseek-reasoner"],
     kind: "openai_compatible",
     key_url: "https://platform.deepseek.com/api_keys",
+    cta_label: "Mở trang lấy khóa DeepSeek",
+    steps: [
+      "Đăng nhập DeepSeek Platform và tạo API Key mới.",
+      "Dán khóa vào ô bên dưới rồi bấm Lưu cấu hình để tự động kiểm tra kết nối.",
+    ],
   },
-  groq: {
-    label: "Groq",
-    base_url: "https://api.groq.com/openai/v1",
-    model: "llama-3.3-70b-versatile",
+  openai: {
+    label: "OpenAI (GPT-4o)",
+    badge: "Trả phí theo lượt",
+    base_url: "https://api.openai.com/v1",
+    model: "gpt-4o-mini",
+    models: ["gpt-4o-mini", "gpt-4.1-mini", "gpt-4o"],
     kind: "openai_compatible",
-    key_url: "https://console.groq.com/keys",
+    key_url: "https://platform.openai.com/api-keys",
+    cta_label: "Mở trang lấy khóa OpenAI",
+    steps: [
+      "Đăng nhập OpenAI Platform và tạo Secret Key cho phòng xét nghiệm.",
+      "Dán khóa vào ô bên dưới rồi bấm Lưu cấu hình — khóa chỉ lưu dạng mã hóa trên máy chủ.",
+    ],
   },
   custom_openai: {
-    label: "Tự cấu hình OpenAI-compatible (Ollama / vLLM / LiteLLM)",
+    label: "Ollama / vLLM nội bộ",
+    badge: "Tự vận hành",
     base_url: "",
     model: "",
+    models: [],
     kind: "openai_compatible",
+    steps: [
+      "Nhập địa chỉ Base URL chuẩn OpenAI-compatible (HTTPS hoặc localhost nội bộ) và tên model.",
+      "Nhập khóa truy cập gateway (hoặc token nội bộ) rồi bấm Lưu cấu hình để kiểm tra.",
+    ],
   },
 };
 
@@ -58,7 +127,7 @@ export const OPENROUTER_MODEL_OPTIONS: { id: string; label: string }[] = [
 export const MODE_LABELS: Record<AiMode, string> = {
   SYSTEM_DEFAULT: "Mặc định hệ thống",
   DISABLED: "Tắt Trợ lý AI",
-  LAB_API_KEY: "Dùng API Key riêng",
+  LAB_API_KEY: "Kết nối AI riêng (Gemini / Groq / OpenAI / DeepSeek / Nội bộ)",
   OPENROUTER_OAUTH: "Đăng nhập tài khoản OpenRouter (1-chạm)",
 };
 

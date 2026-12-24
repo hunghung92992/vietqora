@@ -23,6 +23,7 @@ pub fn tc(id: &str, name: &str, arguments: Value) -> ToolCall {
         id: id.into(),
         name: name.into(),
         arguments,
+        thought_signature: None,
     }
 }
 

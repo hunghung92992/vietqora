@@ -1,13 +1,13 @@
 //! Tenant AI settings handlers; secrets are encrypted with AES-256-GCM and never serialized.
 #![forbid(unsafe_code)]
 
-use super::provider::build_provider;
+use super::settings_models::{normalize_model_for_kind, resolve_test_provider};
 pub use super::settings_types::{
     LabAiSettingsDto, Preset, TestReply, TestRequest, UpdateRequest, mask_api_key,
 };
 use super::settings_types::{parse_kind, presets};
 use super::tenant_provider::TENANT_AI_KEY_AAD;
-use crate::config::{AiConfig, DEFAULT_AI_DAILY_QUOTA};
+use crate::config::DEFAULT_AI_DAILY_QUOTA;
 use crate::state::AppState;
 use axum::Json;
 use axum::extract::{Extension, State};
@@ -139,7 +139,7 @@ pub async fn put_settings(
     let raw_model = if is_oauth {
         super::settings_oauth::normalize_openrouter_model(Some(&req.model))
     } else {
-        req.model.trim()
+        normalize_model_for_kind(&req.model, kind)
     };
     let model = if is_active_key_mode || !raw_model.is_empty() {
         crate::config_ai::validate_model(raw_model, kind)
@@ -222,40 +222,7 @@ pub async fn test_settings(
 ) -> Result<ApiResponse<TestReply>, ApiError> {
     admin(&ctx)?;
     let mut tx = TenantTx::begin(&s.db, &ctx).await?;
-    let provider = if let Some(raw_key) = req
-        .api_key
-        .as_deref()
-        .map(str::trim)
-        .filter(|k| !k.is_empty())
-    {
-        let kind = parse_kind(req.provider_kind.as_deref().unwrap_or("gemini"))?;
-        let base_url = req
-            .base_url
-            .as_deref()
-            .filter(|u| !u.trim().is_empty())
-            .map(|u| {
-                crate::config_ai::validate_base_url(u, s.ai_allow_local_base_url)
-                    .map_err(|_| ApiError::validation("Base URL không an toàn."))
-            })
-            .transpose()?;
-        let model = crate::config_ai::validate_model(
-            req.model.as_deref().unwrap_or("gemini-2.5-flash"),
-            kind,
-        )
-        .map_err(|_| ApiError::validation("Model AI không hợp lệ."))?;
-        build_provider(&AiConfig {
-            provider: kind,
-            base_url,
-            api_key: raw_key.to_owned(),
-            model,
-            daily_quota_per_tenant: DEFAULT_AI_DAILY_QUOTA,
-        })?
-    } else {
-        super::tenant_provider::resolve_tenant_ai(&s, &mut tx)
-            .await?
-            .provider
-            .ok_or_else(|| ApiError::validation("Chưa cấu hình nhà cung cấp AI để kiểm tra."))?
-    };
+    let provider = resolve_test_provider(&s, &mut tx, &req).await?;
     let started = std::time::Instant::now();
     let outcome = provider
         .complete(super::dto::LlmRequest {
@@ -268,7 +235,7 @@ pub async fn test_settings(
                 tool_calls: vec![],
             }],
             tools: vec![],
-            max_output_tokens: 16,
+            max_output_tokens: 128,
         })
         .await;
     let ok = outcome.is_ok();

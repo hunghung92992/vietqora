@@ -119,6 +119,7 @@ async fn unknown_tool_name_returns_validation_error() {
         id: "c1".to_owned(),
         name: "drop_all_tables".to_owned(),
         arguments: json!({}),
+        thought_signature: None,
     };
     let err = execute_tool(&pool, &ctx, &call, None).await.unwrap_err();
     assert_eq!(err.status, 422);

@@ -37,6 +37,7 @@ async fn orchestrator_caps_tool_rounds_at_three() {
                 id: "call_loop".to_owned(),
                 name: "get_lab_shift_summary".to_owned(),
                 arguments: json!({}),
+                thought_signature: None,
             }],
             usage: LlmUsage {
                 input_tokens: Some(10),

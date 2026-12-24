@@ -30,6 +30,14 @@ test("AI presets, provider kinds and validators enforce safe URLs, models and qu
   assert.equal(providerKind("gemini"), "gemini");
   assert.equal(providerKind("openrouter"), "openai_compatible");
   assert.ok(PRESET_DEFAULTS.openrouter);
+  assert.equal(PRESET_DEFAULTS.gemini.model, "gemini-4-helium");
+  assert.ok(PRESET_DEFAULTS.gemini.models.includes("gemini-4-helium"));
+  assert.ok(PRESET_DEFAULTS.gemini.models.includes("gemini-3.8-flash"));
+  assert.equal(Object.keys(PRESET_DEFAULTS).length, 6);
+  for (const preset of Object.values(PRESET_DEFAULTS)) {
+    assert.ok(preset.badge.length > 0);
+    assert.equal(preset.steps.length, 2);
+  }
   assert.ok(MODE_LABELS.OPENROUTER_OAUTH.includes("OpenRouter"));
 
   assert.equal(validateModel("gemini-2.5-flash"), null);

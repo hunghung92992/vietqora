@@ -34,9 +34,13 @@ pub(crate) fn build_gemini_payload(req: &LlmRequest) -> Value {
                     parts.push(json!({ "text": m.content }));
                 }
                 for tc in &m.tool_calls {
-                    parts.push(json!({
+                    let mut fc_part = json!({
                         "functionCall": { "name": tc.name, "args": tc.arguments }
-                    }));
+                    });
+                    if let Some(sig) = tc.thought_signature.as_deref() {
+                        fc_part["thoughtSignature"] = Value::String(sig.to_owned());
+                    }
+                    parts.push(fc_part);
                 }
                 contents.push(json!({ "role": "model", "parts": parts }));
             }
@@ -103,10 +107,16 @@ pub(crate) fn parse_gemini_response(body: &Value) -> Result<LlmResponse, ApiErro
                 ApiError::new(ErrorCode::Internal, INVALID_AI_RESPONSE)
             })?;
             let args = fc.get("args").cloned().unwrap_or_else(|| json!({}));
+            let thought_signature = part
+                .get("thoughtSignature")
+                .or_else(|| part.get("thought_signature"))
+                .and_then(Value::as_str)
+                .map(ToOwned::to_owned);
             tool_calls.push(ToolCall {
                 id: format!("gemini_call_{idx}"),
                 name: name.to_owned(),
                 arguments: args,
+                thought_signature,
             });
         }
     }
@@ -165,7 +175,8 @@ mod tests {
                         "functionCall": {
                             "name": "get_hard_locks_and_iqc_alerts",
                             "args": { "department": "SINH_HOA" }
-                        }
+                        },
+                        "thoughtSignature": "sig-gemini4-abc123"
                     }]
                 }
             }]
@@ -173,6 +184,26 @@ mod tests {
         let tool_res = parse_gemini_response(&tool_body).unwrap();
         assert_eq!(tool_res.tool_calls.len(), 1);
         assert_eq!(tool_res.tool_calls[0].name, "get_hard_locks_and_iqc_alerts");
+        assert_eq!(
+            tool_res.tool_calls[0].thought_signature.as_deref(),
+            Some("sig-gemini4-abc123")
+        );
+        let follow_up = build_gemini_payload(&LlmRequest {
+            system_prompt: "sys".to_owned(),
+            messages: vec![LlmMessage {
+                role: LlmRole::Assistant,
+                content: String::new(),
+                tool_call_id: None,
+                tool_name: None,
+                tool_calls: tool_res.tool_calls,
+            }],
+            tools: vec![],
+            max_output_tokens: 256,
+        });
+        assert_eq!(
+            follow_up["contents"][0]["parts"][0]["thoughtSignature"],
+            "sig-gemini4-abc123"
+        );
         assert!(parse_gemini_response(&json!({ "unexpected": true })).is_err());
     }
 

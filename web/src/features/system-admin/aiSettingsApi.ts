@@ -51,6 +51,22 @@ export interface AiTestResult {
   detail: string;
 }
 
+export interface DiscoveredAiModel {
+  id: string;
+  label: string;
+}
+
+export interface ListModelsRequest {
+  provider_kind?: AiProviderKind;
+  base_url?: string | null;
+  api_key?: string;
+}
+
+export interface ListModelsReply {
+  models: DiscoveredAiModel[];
+  source: string;
+}
+
 export interface OAuthExchange {
   code: string;
   code_verifier: string;
@@ -62,6 +78,8 @@ export const aiSettingsApi = {
   get: () => apiRequest<AiSettings>("/assistant/settings"),
   update: (body: UpdateAiSettings) => apiRequest<AiSettings>("/assistant/settings", { method: "PUT", body }),
   test: (body: TestAiSettings = {}) => apiRequest<AiTestResult>("/assistant/settings/test", { method: "POST", body }),
+  listModels: (body: ListModelsRequest = {}) =>
+    apiRequest<ListModelsReply>("/assistant/settings/models", { method: "POST", body }),
   exchange: (body: OAuthExchange) =>
     apiRequest<AiSettings>("/assistant/settings/openrouter/exchange", { method: "POST", body }),
 };

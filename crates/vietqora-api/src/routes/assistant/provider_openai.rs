@@ -110,6 +110,7 @@ pub(crate) fn parse_openai_response(body: &Value) -> Result<LlmResponse, ApiErro
                 id,
                 name: name.to_owned(),
                 arguments,
+                thought_signature: None,
             });
         }
     }
