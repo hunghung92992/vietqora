@@ -2,6 +2,7 @@ import * as React from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { buildApiUrl, getInMemoryAccessToken, getSuperSessionId } from "@/lib/api";
+import { canViewPage } from "@/lib/page-permissions";
 import { useAuth } from "@/contexts/auth-context";
 
 function isCalendarEvent(name: string): boolean {
@@ -15,7 +16,11 @@ export function useAlertStream(): void {
   const userId = me?.user.id ?? "";
   const superSessionId = me?.super_context?.session_id ?? getSuperSessionId() ?? "";
   const enabled = Boolean(
-    me && tenantId && !isLocked && me.tenant.enabled_modules.includes("MOD-015"),
+    me &&
+      tenantId &&
+      !isLocked &&
+      canViewPage(me, "calendar") &&
+      me.tenant.enabled_modules.includes("MOD-015"),
   );
 
   React.useEffect(() => {

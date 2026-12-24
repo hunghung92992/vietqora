@@ -9,7 +9,10 @@ use uuid::Uuid;
 
 use crate::error::ApiError;
 use crate::lifecycle::LabStatus;
-use crate::rbac::{AccountTier, PermissionFlag, RoleCode, ScopedPermissions};
+use crate::rbac::{
+    AccountTier, PageAccessLevel, PermissionFlag, RoleCode, ScopedPermissions,
+    knowledge_mod_to_page_key,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TenantContext {
@@ -90,13 +93,51 @@ impl TenantContext {
         }
     }
 
+    /// Mức phân quyền trang con có hiệu lực sau khi áp dụng bất biến bảo mật:
+    /// - `SUPER_ADMIN` và `LAB_ADMIN` luôn bỏ qua giới hạn `page_permissions`.
+    /// - `VIEWER` không bao giờ được nâng lên `Edit` (tự động hạ về `View`).
+    pub fn effective_page_access(&self, page_key: &str) -> Option<PageAccessLevel> {
+        if self.role.is_lab_admin_or_super() {
+            return None;
+        }
+        match self.scoped_permissions.page_access(page_key) {
+            Some(PageAccessLevel::Edit) if self.is_viewer() => Some(PageAccessLevel::View),
+            other => other,
+        }
+    }
+
+    /// Kiểm tra thành viên có được xem trang con (`page_key`) hay không.
+    pub fn can_view_page(&self, page_key: &str) -> bool {
+        self.effective_page_access(page_key) != Some(PageAccessLevel::None)
+    }
+
+    /// Kiểm tra thành viên có được thao tác ghi/sửa trên trang con (`page_key`) hay không.
+    pub fn can_edit_page(&self, page_key: &str) -> bool {
+        if self.is_viewer() {
+            return false;
+        }
+        matches!(
+            self.effective_page_access(page_key),
+            None | Some(PageAccessLevel::Edit)
+        )
+    }
+
     /// Quyền cập nhật ngăn chương 2429-BYT (Cấp 1: `LAB_ADMIN`/`SUPER_ADMIN` hoặc được chỉ định).
     pub fn can_edit_iso2429_chapter(&self, chapter: u8) -> bool {
         if self.is_viewer() || !self.is_active || !self.lab_status.allows_business_access() {
             return false;
         }
-        self.role.is_lab_admin_or_super()
-            || self.scoped_permissions.can_edit_iso2429_chapter(chapter)
+        if !(1..=12).contains(&chapter) {
+            return false;
+        }
+        match self.effective_page_access("iso-2429") {
+            Some(PageAccessLevel::None | PageAccessLevel::View) => false,
+            Some(PageAccessLevel::Edit) => true,
+            None => {
+                self.role.is_lab_admin_or_super()
+                    || self.scoped_permissions.can_edit_iso2429_chapter(chapter)
+            }
+        }
     }
 
     /// Quyền cập nhật ngăn Tủ Hồ sơ Khẳng định HIV (1..=8).
@@ -104,13 +145,27 @@ impl TenantContext {
         if self.is_viewer() || !self.is_active || !self.lab_status.allows_business_access() {
             return false;
         }
-        self.role.may_approve() || self.scoped_permissions.can_edit_hiv_drawer(drawer)
+        if !(1..=8).contains(&drawer) {
+            return false;
+        }
+        match self.effective_page_access("hiv-dossier") {
+            Some(PageAccessLevel::None | PageAccessLevel::View) => false,
+            Some(PageAccessLevel::Edit) => true,
+            None => self.role.may_approve() || self.scoped_permissions.can_edit_hiv_drawer(drawer),
+        }
     }
 
     /// Quyền mở Content Studio phân hệ Tri thức (`MOD-005`..`MOD-010`).
     pub fn can_edit_knowledge_mod(&self, module_code: &str) -> bool {
         if self.is_viewer() || !self.is_active || !self.lab_status.allows_business_access() {
             return false;
+        }
+        if let Some(page_key) = knowledge_mod_to_page_key(module_code) {
+            match self.effective_page_access(page_key) {
+                Some(PageAccessLevel::None | PageAccessLevel::View) => return false,
+                Some(PageAccessLevel::Edit) => return true,
+                None => {}
+            }
         }
         self.role.is_lab_admin_or_super()
             || self.scoped_permissions.can_edit_knowledge_mod(module_code)
@@ -121,7 +176,13 @@ impl TenantContext {
         if self.is_viewer() || !self.is_active || !self.lab_status.allows_business_access() {
             return false;
         }
-        self.role.is_lab_admin_or_super() || self.scoped_permissions.can_edit_documents()
+        match self.effective_page_access("documents") {
+            Some(PageAccessLevel::None | PageAccessLevel::View) => false,
+            Some(PageAccessLevel::Edit) => true,
+            None => {
+                self.role.is_lab_admin_or_super() || self.scoped_permissions.can_edit_documents()
+            }
+        }
     }
 }
 
@@ -208,5 +269,51 @@ mod tests {
     fn super_flag() {
         assert!(ctx(RoleCode::SuperAdmin, LabStatus::Active).actor_is_super());
         assert!(!ctx(RoleCode::LabAdmin, LabStatus::Active).actor_is_super());
+    }
+
+    #[test]
+    fn page_permissions_invariants_for_staff_admin_and_viewer() {
+        let mut staff = ctx(RoleCode::LabStaff, LabStatus::Active);
+        staff
+            .scoped_permissions
+            .page_permissions
+            .insert("hiv-dossier".into(), PageAccessLevel::None);
+        staff
+            .scoped_permissions
+            .page_permissions
+            .insert("iqc".into(), PageAccessLevel::View);
+        staff
+            .scoped_permissions
+            .page_permissions
+            .insert("documents".into(), PageAccessLevel::Edit);
+        assert!(!staff.can_view_page("hiv-dossier"));
+        assert!(!staff.can_edit_hiv_drawer(1));
+        assert!(staff.can_view_page("iqc"));
+        assert!(!staff.can_edit_page("iqc"));
+        assert!(staff.can_edit_documents());
+
+        let mut admin = ctx(RoleCode::LabAdmin, LabStatus::Active);
+        admin
+            .scoped_permissions
+            .page_permissions
+            .insert("iqc".into(), PageAccessLevel::None);
+        assert!(admin.can_view_page("iqc"));
+        assert!(admin.can_edit_page("iqc"));
+
+        let mut viewer = ctx(RoleCode::Viewer, LabStatus::Active);
+        viewer
+            .scoped_permissions
+            .page_permissions
+            .insert("iqc".into(), PageAccessLevel::Edit);
+        viewer
+            .scoped_permissions
+            .page_permissions
+            .insert("capa".into(), PageAccessLevel::None);
+        assert_eq!(
+            viewer.effective_page_access("iqc"),
+            Some(PageAccessLevel::View)
+        );
+        assert!(!viewer.can_edit_page("iqc"));
+        assert!(!viewer.can_view_page("capa"));
     }
 }

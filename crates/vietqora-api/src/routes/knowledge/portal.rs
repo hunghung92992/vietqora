@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use uuid::Uuid;
 use vietqora_db::TenantTx;
-use vietqora_domain::{ApiError, ApiResponse, RoleCode, TenantContext};
+use vietqora_domain::{ApiError, ApiResponse, RoleCode, TenantContext, knowledge_mod_to_page_key};
 
 pub(super) fn router() -> Router<AppState> {
     Router::new()
@@ -58,6 +58,11 @@ async fn list_items(
         if !valid_module(m) && m != "MOD-002" {
             return Err(ApiError::validation("module_code không hợp lệ."));
         }
+        if let Some(page_key) = knowledge_mod_to_page_key(m)
+            && !ctx.can_view_page(page_key)
+        {
+            return Err(ApiError::forbidden());
+        }
     }
     let scope = q.scope.as_deref().unwrap_or("ALL").to_ascii_uppercase();
     if !["ALL", "GLOBAL", "LAB"].contains(&scope.as_str()) {
@@ -80,18 +85,28 @@ async fn list_items(
     let enabled_modules: Vec<String> = if ctx.role == RoleCode::SuperAdmin {
         Vec::new()
     } else {
-        sqlx::query_scalar(
+        let raw: Vec<String> = sqlx::query_scalar(
             "SELECT enabled_modules FROM public.tenants WHERE id=$1 AND deleted_at IS NULL",
         )
         .bind(ctx.tenant_id)
         .fetch_optional(tx.tx_mut().as_mut())
         .await
         .map_err(|_| ApiError::database_unavailable())?
-        .ok_or_else(|| ApiError::not_found("Không tìm thấy phòng xét nghiệm."))?
+        .ok_or_else(|| ApiError::not_found("Không tìm thấy phòng xét nghiệm."))?;
+        raw.into_iter()
+            .filter(|m| {
+                knowledge_mod_to_page_key(m).is_none_or(|page_key| ctx.can_view_page(page_key))
+            })
+            .collect()
     };
     let can_review_lab = ctx.role.is_lab_admin_or_super();
     let can_review_global = ctx.role == RoleCode::SuperAdmin;
-    let editable_modules = ctx.scoped_permissions.knowledge_mods.clone();
+    let editable_modules: Vec<String> = MODULES
+        .iter()
+        .copied()
+        .filter(|m| ctx.can_edit_knowledge_mod(m))
+        .map(str::to_owned)
+        .collect();
     let limit = q.limit.unwrap_or(50).clamp(1, 100);
     let offset = q.offset.unwrap_or(0).max(0);
     let is_non_super = ctx.role != RoleCode::SuperAdmin;
@@ -145,6 +160,11 @@ async fn get_item(
     if item.tenant_id.is_some_and(|t| t != ctx.tenant_id) {
         return Err(ApiError::not_found("Không tìm thấy nội dung tri thức."));
     }
+    if let Some(page_key) = knowledge_mod_to_page_key(&item.module_code)
+        && !ctx.can_view_page(page_key)
+    {
+        return Err(ApiError::forbidden());
+    }
     if item.module_code != "MOD-002" || ctx.role != RoleCode::SuperAdmin {
         ensure_module_enabled(&mut tx, &ctx, &item.module_code).await?;
     }
@@ -177,14 +197,19 @@ async fn summary(
     let enabled_modules: Vec<String> = if ctx.role == RoleCode::SuperAdmin {
         Vec::new()
     } else {
-        sqlx::query_scalar(
+        let raw: Vec<String> = sqlx::query_scalar(
             "SELECT enabled_modules FROM public.tenants WHERE id=$1 AND deleted_at IS NULL",
         )
         .bind(ctx.tenant_id)
         .fetch_optional(tx.tx_mut().as_mut())
         .await
         .map_err(|_| ApiError::database_unavailable())?
-        .ok_or_else(|| ApiError::not_found("Không tìm thấy phòng xét nghiệm."))?
+        .ok_or_else(|| ApiError::not_found("Không tìm thấy phòng xét nghiệm."))?;
+        raw.into_iter()
+            .filter(|m| {
+                knowledge_mod_to_page_key(m).is_none_or(|page_key| ctx.can_view_page(page_key))
+            })
+            .collect()
     };
     let counts = sqlx::query_as::<_, CountRow>("SELECT modules.module_code, count(items.id)::bigint AS published_count FROM unnest($1::text[]) AS modules(module_code) LEFT JOIN public.knowledge_items AS items ON items.module_code=modules.module_code AND items.status='PUBLISHED' AND (NOT $2 OR items.module_code=ANY($3)) GROUP BY modules.module_code ORDER BY modules.module_code").bind(&MODULES[..]).bind(is_non_super).bind(&enabled_modules).fetch_all(tx.tx_mut().as_mut()).await.map_err(|_| ApiError::database_unavailable())?;
     let cme: (i64, Option<f64>) = sqlx::query_as("SELECT count(*)::bigint, avg(score_pct)::float8 FROM public.knowledge_practice_logs WHERE tenant_id=$1 AND user_id=$2").bind(ctx.tenant_id).bind(ctx.user_id).fetch_one(tx.tx_mut().as_mut()).await.map_err(|_| ApiError::database_unavailable())?;

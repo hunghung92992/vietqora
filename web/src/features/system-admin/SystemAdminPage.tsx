@@ -46,6 +46,10 @@ import { ApiError, apiClient } from "@/lib/api";
 import { uploadLabLogoTwoStep, validateLabLogoFile } from "@/lib/file-upload";
 import { canAccessSystemAdmin } from "@/lib/navigation";
 import {
+  countCustomPagePermissions,
+  sanitizePagePermissionsForRole,
+} from "@/lib/page-permissions";
+import {
   HIV_DOSSIER_DRAWERS,
   ISO_2429_CHAPTERS,
   KNOWLEDGE_MODULES,
@@ -60,6 +64,7 @@ import {
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { AiSettingsTab } from "./AiSettingsTab";
+import { PagePermissionsMatrix } from "./PagePermissionsMatrix";
 
 type AdminTab = "users" | "settings" | "backup" | "super" | "ai";
 
@@ -71,22 +76,25 @@ const EMPTY_SCOPED: ScopedPermissions = {
   knowledge_mods: [],
   documents_editor: false,
   validation_guide_editor: false,
+  page_permissions: {},
 };
 
 export function SystemAdminPage() {
   const { me, isViewer, isSuperAdmin, refreshMe } = useAuth();
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
-  const requestedTab = searchParams.get("tab");
-  const initialTab: AdminTab = requestedTab === "ai" ? "ai" : "users";
+  const isAiTabRequested =
+    searchParams.get("tab") === "ai" || Boolean(searchParams.get("code"));
+  const initialTab: AdminTab = isAiTabRequested ? "ai" : "users";
 
   const allowed = canAccessSystemAdmin(me);
 
   const [activeTab, setActiveTab] = React.useState<AdminTab>(initialTab);
 
   React.useEffect(() => {
-    const requested = searchParams.get("tab");
-    setActiveTab(requested === "ai" ? "ai" : "users");
+    const requestedAi =
+      searchParams.get("tab") === "ai" || Boolean(searchParams.get("code"));
+    setActiveTab(requestedAi ? "ai" : "users");
   }, [searchParams]);
 
   const selectTab = (tab: AdminTab) => {
@@ -179,6 +187,20 @@ export function SystemAdminPage() {
     setQuietEnd(data.settings_json.quiet_hours?.end ?? "06:30");
   }, [settingsQuery.data]);
 
+  const buildScopedPayload = (role: EditableLabRole, scoped: ScopedPermissions): ScopedPermissions => {
+    const cleanPages = sanitizePagePermissionsForRole(role, scoped.page_permissions);
+    if (role === "VIEWER") {
+      return {
+        ...EMPTY_SCOPED,
+        page_permissions: cleanPages,
+      };
+    }
+    return {
+      ...scoped,
+      page_permissions: cleanPages,
+    };
+  };
+
   const createUserMutation = useMutation({
     mutationFn: () =>
       apiClient.createLabUser({
@@ -190,7 +212,7 @@ export function SystemAdminPage() {
           : undefined,
         role: uRole,
         permission_flags: uRole === "VIEWER" ? [] : uFlags,
-        scoped_permissions: uRole === "VIEWER" ? EMPTY_SCOPED : uScoped,
+        scoped_permissions: buildScopedPayload(uRole, uScoped),
       }),
     onSuccess: (created) => {
       setUserDrawerOpen(false);
@@ -221,7 +243,7 @@ export function SystemAdminPage() {
             : undefined,
         role: uRole,
         permission_flags: uRole === "VIEWER" ? [] : uFlags,
-        scoped_permissions: uRole === "VIEWER" ? EMPTY_SCOPED : uScoped,
+        scoped_permissions: buildScopedPayload(uRole, uScoped),
       }),
     onSuccess: async (updated) => {
       setUserDrawerOpen(false);
@@ -445,9 +467,13 @@ export function SystemAdminPage() {
       u.role === "SUPER_ADMIN" ? "LAB_ADMIN" : u.role;
     setURole(safeRole);
     setUFlags(u.role === "VIEWER" ? [] : [...u.permission_flags]);
+    const cleanPages = sanitizePagePermissionsForRole(
+      safeRole,
+      u.scoped_permissions.page_permissions,
+    );
     setUScoped(
       u.role === "VIEWER"
-        ? { ...EMPTY_SCOPED }
+        ? { ...EMPTY_SCOPED, page_permissions: cleanPages }
         : {
             iso2429_chapters: [...u.scoped_permissions.iso2429_chapters],
             hiv_drawers: [...(u.scoped_permissions.hiv_drawers ?? [])],
@@ -456,6 +482,7 @@ export function SystemAdminPage() {
             validation_guide_editor: Boolean(
               u.scoped_permissions.validation_guide_editor,
             ),
+            page_permissions: cleanPages,
           },
     );
     setUserFormError(null);
@@ -466,7 +493,10 @@ export function SystemAdminPage() {
     setURole(nextRole);
     if (nextRole === "VIEWER") {
       setUFlags([]);
-      setUScoped({ ...EMPTY_SCOPED });
+      setUScoped((prev) => ({
+        ...EMPTY_SCOPED,
+        page_permissions: sanitizePagePermissionsForRole("VIEWER", prev.page_permissions),
+      }));
     }
   };
 
@@ -807,18 +837,28 @@ export function SystemAdminPage() {
                           </Badge>
                         </td>
                         <td className="text-xs text-muted-foreground">
-                          {u.role === "VIEWER" ? (
-                            <span className="text-amber-800">
-                              Chỉ xem (khóa 2 lớp)
-                            </span>
-                          ) : (
-                            <span className="tabular-nums">
-                              {u.permission_flags.length}/7 cờ ·{" "}
-                              {u.scoped_permissions.iso2429_chapters.length}/12 ngăn
-                              2429 · {(u.scoped_permissions.hiv_drawers ?? []).length}/8 ngăn HIV ·{" "}
-                              {u.scoped_permissions.knowledge_mods.length} Tri thức
-                            </span>
-                          )}
+                          {(() => {
+                            const customPages = countCustomPagePermissions(
+                              u.scoped_permissions.page_permissions,
+                            );
+                            if (u.role === "VIEWER") {
+                              return (
+                                <span className="text-amber-800">
+                                  Chỉ xem (khóa 2 lớp)
+                                  {customPages > 0 ? ` · ${customPages} trang tùy chỉnh` : ""}
+                                </span>
+                              );
+                            }
+                            return (
+                              <span className="tabular-nums">
+                                {u.permission_flags.length}/7 cờ ·{" "}
+                                {u.scoped_permissions.iso2429_chapters.length}/12 ngăn
+                                2429 · {(u.scoped_permissions.hiv_drawers ?? []).length}/8 ngăn HIV ·{" "}
+                                {u.scoped_permissions.knowledge_mods.length} Tri thức
+                                {customPages > 0 ? ` · ${customPages} trang tùy chỉnh` : ""}
+                              </span>
+                            );
+                          })()}
                         </td>
                         <td>
                           <Badge
@@ -1325,7 +1365,7 @@ export function SystemAdminPage() {
           <CardHeader>
             <div className="flex items-center justify-between gap-2">
               <CardTitle>Chính sách Sao lưu Tự động & Restore Drill</CardTitle>
-              <Badge variant="secondary">Giai đoạn 4–5 (vietqora-worker)</Badge>
+              <Badge variant="secondary">Tự động 02:00 hằng ngày</Badge>
             </div>
             <CardDescription>
               Lịch trình sao lưu mã hóa AES-256-GCM + kiểm chứng SHA-256 toàn bộ
@@ -1527,12 +1567,23 @@ export function SystemAdminPage() {
               <Lock aria-hidden="true" />
               <AlertTitle>Khóa chỉ đọc 2 lớp cho vai trò VIEWER</AlertTitle>
               <AlertDescription>
-                Vai trò VIEWER tự động xóa và khóa toàn bộ 7 cờ quyền nhạy cảm
-                cùng quyền soạn thảo phạm vi (đồng bộ cưỡng chế ở Backend 403 &
-                PostgreSQL RLS).
+                Vai trò VIEWER tự động khóa toàn bộ 7 cờ quyền nhạy cảm và quyền
+                soạn thảo; bạn vẫn có thể chọn Ẩn hoặc Chỉ xem cho từng trang con
+                bên dưới.
               </AlertDescription>
             </Alert>
           ) : null}
+
+          {/* Ma trận phân quyền chi tiết 20 trang con (hỗ trợ cả VIEWER cho Ẩn/Xem) */}
+          <PagePermissionsMatrix
+            value={uScoped.page_permissions ?? {}}
+            onChange={(nextPages) =>
+              setUScoped((prev) => ({ ...prev, page_permissions: nextPages }))
+            }
+            isViewer={isViewerSelected}
+            isLabAdminRole={uRole === "LAB_ADMIN"}
+            disabled={userMutating}
+          />
 
           {/* Lớp 2: 7 Cờ Quyền Nhạy cảm */}
           <fieldset

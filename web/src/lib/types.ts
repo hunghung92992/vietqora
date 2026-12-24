@@ -48,12 +48,15 @@ export type PermissionFlag =
   | "EXPORT_RAW_BI_DATA"
   | "VIEW_EXPORT_AUDIT_LOGS";
 
+export type PageAccessLevel = "NONE" | "VIEW" | "EDIT";
+
 export interface ScopedPermissions {
   iso2429_chapters: number[];
   hiv_drawers?: number[];
   knowledge_mods: string[];
   documents_editor: boolean;
   validation_guide_editor?: boolean;
+  page_permissions?: Record<string, PageAccessLevel>;
 }
 
 export interface HealthResponse {

@@ -2,7 +2,61 @@
 //! 7 cờ quyền nhạy cảm (`PermissionFlag`) và phân quyền theo phạm vi (`ScopedPermissions`)
 //! chuẩn `WEB_SPEC.md v3.0-RS §1.4`.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
+
+/// 3 mức phân quyền chi tiết cho từng trang con (`public.users.scoped_permissions.page_permissions`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PageAccessLevel {
+    /// Ẩn khỏi thanh điều hướng và chặn `403` mọi yêu cầu API của trang.
+    None,
+    /// Chỉ cho phép xem dữ liệu (`GET`/`HEAD`), chặn `403` mọi thao tác ghi/sửa/xóa.
+    View,
+    /// Cho phép xem và thao tác ghi/sửa trong phạm vi vai trò (không áp dụng cho `VIEWER`).
+    Edit,
+}
+
+/// Danh mục 20 mã trang con chuẩn mà Quản trị Lab có thể phân quyền chi tiết.
+pub const ALLOWED_PAGE_KEYS: [&str; 20] = [
+    "dashboard",
+    "catalogs",
+    "iqc",
+    "eqa",
+    "validation",
+    "capa",
+    "iso-2429",
+    "hiv-dossier",
+    "documents",
+    "equipment-inventory",
+    "lis-bridge",
+    "calendar",
+    "reports",
+    "audit-logs",
+    "slides",
+    "test-library",
+    "3d-simulation",
+    "regulations",
+    "news",
+    "articles",
+];
+
+pub fn is_valid_page_key(key: &str) -> bool {
+    ALLOWED_PAGE_KEYS.contains(&key)
+}
+
+pub fn knowledge_mod_to_page_key(module_code: &str) -> Option<&'static str> {
+    match module_code {
+        "MOD-005" => Some("slides"),
+        "MOD-006" => Some("test-library"),
+        "MOD-007" => Some("3d-simulation"),
+        "MOD-008" => Some("regulations"),
+        "MOD-009" => Some("news"),
+        "MOD-010" => Some("articles"),
+        _ => None,
+    }
+}
 
 /// Loại tài khoản `ACC-001`..`ACC-003`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -149,9 +203,17 @@ pub struct ScopedPermissions {
     /// Scoped right to edit protocol validation guides.
     #[serde(default)]
     pub validation_guide_editor: bool,
+    /// Ma trận phân quyền chi tiết theo từng trang con (`page_key -> NONE | VIEW | EDIT`).
+    /// Trang không có trong bản đồ này giữ nguyên quyền mặc định theo vai trò.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub page_permissions: BTreeMap<String, PageAccessLevel>,
 }
 
 impl ScopedPermissions {
+    /// Mức quyền ghi đè cho một trang con (nếu Quản trị Lab đã cấu hình).
+    pub fn page_access(&self, page_key: &str) -> Option<PageAccessLevel> {
+        self.page_permissions.get(page_key).copied()
+    }
     /// Kiểm tra thành viên có được chỉ định chỉnh sửa ngăn chương 2429 (1..=12).
     pub fn can_edit_iso2429_chapter(&self, chapter: u8) -> bool {
         (1..=12).contains(&chapter) && self.iso2429_chapters.contains(&chapter)
@@ -240,5 +302,27 @@ mod tests {
         assert!(!perms.can_edit_hiv_drawer(0));
         assert!(!perms.can_edit_hiv_drawer(9));
         assert!(!perms.can_edit_hiv_drawer(2));
+    }
+
+    #[test]
+    fn page_permissions_roundtrip_and_knowledge_map() {
+        assert_eq!(ALLOWED_PAGE_KEYS.len(), 20);
+        assert!(is_valid_page_key("hiv-dossier"));
+        assert!(!is_valid_page_key("system-admin"));
+        assert_eq!(knowledge_mod_to_page_key("MOD-005"), Some("slides"));
+        assert_eq!(knowledge_mod_to_page_key("MOD-010"), Some("articles"));
+        assert_eq!(knowledge_mod_to_page_key("MOD-001"), None);
+
+        let perms: ScopedPermissions = serde_json::from_str(
+            r#"{"page_permissions":{"iqc":"VIEW","hiv-dossier":"NONE","capa":"EDIT"}}"#,
+        )
+        .unwrap();
+        assert_eq!(perms.page_access("iqc"), Some(PageAccessLevel::View));
+        assert_eq!(
+            perms.page_access("hiv-dossier"),
+            Some(PageAccessLevel::None)
+        );
+        assert_eq!(perms.page_access("capa"), Some(PageAccessLevel::Edit));
+        assert_eq!(perms.page_access("eqa"), None);
     }
 }

@@ -173,6 +173,9 @@ async fn authenticate_and_authorize(
         return Err(ApiError::forbidden());
     }
 
+    // Cưỡng chế ma trận phân quyền chi tiết theo từng trang con (NONE / VIEW)
+    crate::auth::page_access::enforce_page_permission(&loaded.ctx, method, path)?;
+
     let meta = RequestAuthMeta {
         email: loaded.email,
         session_locked: loaded.session_locked,

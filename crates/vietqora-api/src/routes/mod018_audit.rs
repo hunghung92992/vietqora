@@ -15,7 +15,9 @@ use uuid::Uuid;
 use vietqora_db::{
     AuditLogFilter, AuditLogRecord, TenantTx, query_audit_logs, verify_tenant_chain,
 };
-use vietqora_domain::{ApiError, ApiResponse, PermissionFlag, RoleCode, TenantContext};
+use vietqora_domain::{
+    ApiError, ApiResponse, PageAccessLevel, PermissionFlag, RoleCode, TenantContext,
+};
 
 use crate::state::AppState;
 
@@ -30,7 +32,8 @@ pub fn router() -> Router<AppState> {
 }
 
 /// Kiểm tra quyền truy cập Nhật ký Kiểm toán (`MOD-018`):
-/// `SUPER_ADMIN`, `LAB_ADMIN`, hoặc thành viên có cờ `VIEW_EXPORT_AUDIT_LOGS`.
+/// `SUPER_ADMIN`, `LAB_ADMIN`, thành viên được cấp `page_permissions["audit-logs"] = VIEW|EDIT`,
+/// hoặc thành viên có cờ `VIEW_EXPORT_AUDIT_LOGS` (và không bị chặn `NONE`).
 fn require_audit_access(ctx: &TenantContext) -> Result<(), ApiError> {
     ctx.ensure_user_active()?;
     if ctx.is_viewer() {
@@ -39,7 +42,11 @@ fn require_audit_access(ctx: &TenantContext) -> Result<(), ApiError> {
     if ctx.role == RoleCode::SuperAdmin {
         return Ok(());
     }
-    ctx.require_flag(PermissionFlag::ViewExportAuditLogs)
+    match ctx.effective_page_access("audit-logs") {
+        Some(PageAccessLevel::None) => Err(ApiError::forbidden()),
+        Some(PageAccessLevel::View | PageAccessLevel::Edit) => ctx.ensure_lab_active(),
+        None => ctx.require_flag(PermissionFlag::ViewExportAuditLogs),
+    }
 }
 
 #[derive(Debug, Deserialize)]

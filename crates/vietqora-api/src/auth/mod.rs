@@ -6,6 +6,7 @@ pub mod edge_auth;
 pub mod gotrue;
 pub mod jwks;
 pub mod middleware;
+pub(crate) mod page_access;
 pub(crate) mod pre_auth;
 pub mod rbac;
 pub mod security_store;

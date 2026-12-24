@@ -2,6 +2,7 @@ import { Suspense, lazy } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
+import { PagePermissionGuard } from "@/components/auth/PagePermissionGuard";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 
 import { AuthProvider } from "@/contexts/auth-context";
@@ -136,22 +137,24 @@ export function App() {
               {/* Khung AppShell được bảo vệ xác thực */}
               <Route element={<AppShell />}>
                 <Route index element={<Navigate to="/dashboard" replace />} />
-                <Route path="/dashboard" element={<DashboardPage />} />
+                <Route path="/dashboard" element={<PagePermissionGuard pageKey="dashboard"><DashboardPage /></PagePermissionGuard>} />
 
                 {/* Giai đoạn 1 — Quản trị Đa Lab, Hệ thống & Kiểm toán */}
                 <Route path="/super/labs" element={<SuperLabsPage />} />
                 <Route path="/system-admin" element={<ErrorBoundary><SystemAdminPage /></ErrorBoundary>} />
-                <Route path="/audit-logs" element={<ErrorBoundary><AuditLogsPage /></ErrorBoundary>} />
+                <Route path="/audit-logs" element={<ErrorBoundary><PagePermissionGuard pageKey="audit-logs"><AuditLogsPage /></PagePermissionGuard></ErrorBoundary>} />
 
                 {/* Giai đoạn 2 — Thiết bị/Kho FEFO, Danh mục, IQC & Cầu nối LIS */}
-                <Route path="/equipment-inventory" element={<ErrorBoundary><EquipmentInventoryPage /></ErrorBoundary>} />
-                <Route path="/catalogs" element={<ErrorBoundary><CatalogsPage /></ErrorBoundary>} />
-                <Route path="/iqc" element={<ErrorBoundary><IqcPage /></ErrorBoundary>} />
+                <Route path="/equipment-inventory" element={<ErrorBoundary><PagePermissionGuard pageKey="equipment-inventory"><EquipmentInventoryPage /></PagePermissionGuard></ErrorBoundary>} />
+                <Route path="/catalogs" element={<ErrorBoundary><PagePermissionGuard pageKey="catalogs"><CatalogsPage /></PagePermissionGuard></ErrorBoundary>} />
+                <Route path="/iqc" element={<ErrorBoundary><PagePermissionGuard pageKey="iqc"><IqcPage /></PagePermissionGuard></ErrorBoundary>} />
                 <Route
                   path="/lis-bridge"
                   element={
                     <ErrorBoundary>
-                      <LisBridgePage />
+                      <PagePermissionGuard pageKey="lis-bridge">
+                        <LisBridgePage />
+                      </PagePermissionGuard>
                     </ErrorBoundary>
                   }
                 />
@@ -161,16 +164,20 @@ export function App() {
                   path="/eqa"
                   element={
                     <ErrorBoundary>
-                      <EqaPage />
+                      <PagePermissionGuard pageKey="eqa">
+                        <EqaPage />
+                      </PagePermissionGuard>
                     </ErrorBoundary>
                   }
                 />
-                <Route path="/capa" element={<ErrorBoundary><CapaPage /></ErrorBoundary>} />
+                <Route path="/capa" element={<ErrorBoundary><PagePermissionGuard pageKey="capa"><CapaPage /></PagePermissionGuard></ErrorBoundary>} />
                 <Route
                   path="/validation"
                   element={
                     <ErrorBoundary>
-                      <ValidationPage />
+                      <PagePermissionGuard pageKey="validation">
+                        <ValidationPage />
+                      </PagePermissionGuard>
                     </ErrorBoundary>
                   }
                 />
@@ -180,34 +187,36 @@ export function App() {
                   path="/calendar"
                   element={
                     <ErrorBoundary>
-                      <CalendarPage />
+                      <PagePermissionGuard pageKey="calendar">
+                        <CalendarPage />
+                      </PagePermissionGuard>
                     </ErrorBoundary>
                   }
                 />
-                <Route path="/reports" element={<ErrorBoundary><ReportsPage /></ErrorBoundary>} />
+                <Route path="/reports" element={<ErrorBoundary><PagePermissionGuard pageKey="reports"><ReportsPage /></PagePermissionGuard></ErrorBoundary>} />
                 <Route
                   path="/slides"
-                  element={<ErrorBoundary><SlidesPage /></ErrorBoundary>}
+                  element={<ErrorBoundary><PagePermissionGuard pageKey="slides"><SlidesPage /></PagePermissionGuard></ErrorBoundary>}
                 />
                 <Route
                   path="/test-library"
-                  element={<ErrorBoundary><TestLibraryPage /></ErrorBoundary>}
+                  element={<ErrorBoundary><PagePermissionGuard pageKey="test-library"><TestLibraryPage /></PagePermissionGuard></ErrorBoundary>}
                 />
                 <Route
                   path="/3d-simulation"
-                  element={<ErrorBoundary><Simulation3dPage /></ErrorBoundary>}
+                  element={<ErrorBoundary><PagePermissionGuard pageKey="3d-simulation"><Simulation3dPage /></PagePermissionGuard></ErrorBoundary>}
                 />
                 <Route
                   path="/regulations"
-                  element={<ErrorBoundary><RegulationsPage /></ErrorBoundary>}
+                  element={<ErrorBoundary><PagePermissionGuard pageKey="regulations"><RegulationsPage /></PagePermissionGuard></ErrorBoundary>}
                 />
                 <Route
                   path="/news"
-                  element={<ErrorBoundary><NewsPage /></ErrorBoundary>}
+                  element={<ErrorBoundary><PagePermissionGuard pageKey="news"><NewsPage /></PagePermissionGuard></ErrorBoundary>}
                 />
                 <Route
                   path="/articles"
-                  element={<ErrorBoundary><ArticlesPage /></ErrorBoundary>}
+                  element={<ErrorBoundary><PagePermissionGuard pageKey="articles"><ArticlesPage /></PagePermissionGuard></ErrorBoundary>}
                 />
 
                 {/* Giai đoạn 5 — Tủ Hồ sơ 2429-BYT & Quản lý SOP */}
@@ -215,7 +224,9 @@ export function App() {
                   path="/iso-2429"
                   element={
                     <ErrorBoundary>
-                      <Iso2429Page />
+                      <PagePermissionGuard pageKey="iso-2429">
+                        <Iso2429Page />
+                      </PagePermissionGuard>
                     </ErrorBoundary>
                   }
                 />
@@ -223,7 +234,9 @@ export function App() {
                   path="/hiv-dossier"
                   element={
                     <ErrorBoundary>
-                      <HivDossierPage />
+                      <PagePermissionGuard pageKey="hiv-dossier">
+                        <HivDossierPage />
+                      </PagePermissionGuard>
                     </ErrorBoundary>
                   }
                 />
@@ -231,7 +244,9 @@ export function App() {
                   path="/documents"
                   element={
                     <ErrorBoundary>
-                      <DocumentsPage />
+                      <PagePermissionGuard pageKey="documents">
+                        <DocumentsPage />
+                      </PagePermissionGuard>
                     </ErrorBoundary>
                   }
                 />

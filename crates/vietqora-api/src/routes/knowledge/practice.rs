@@ -11,7 +11,7 @@ use serde_json::Value;
 use sqlx::FromRow;
 use uuid::Uuid;
 use vietqora_db::TenantTx;
-use vietqora_domain::{ApiError, ApiResponse, RoleCode, TenantContext};
+use vietqora_domain::{ApiError, ApiResponse, RoleCode, TenantContext, knowledge_mod_to_page_key};
 
 pub(super) fn router() -> Router<AppState> {
     Router::new()
@@ -69,6 +69,11 @@ async fn submit_practice(
         ));
     }
     if !MODULES.contains(&item.module_code.as_str()) {
+        return Err(ApiError::forbidden());
+    }
+    if let Some(page_key) = knowledge_mod_to_page_key(&item.module_code)
+        && !ctx.can_view_page(page_key)
+    {
         return Err(ApiError::forbidden());
     }
     ensure_module_enabled(&mut tx, &ctx, &item.module_code).await?;

@@ -6,6 +6,7 @@ import { Link } from "react-router-dom";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/auth-context";
+import { canEditPage, canViewPage } from "@/lib/page-permissions";
 import { calendarApi } from "./api";
 import { formatDateTime, SOURCE_META } from "./utils";
 
@@ -15,8 +16,14 @@ export function AlertBellMenu({ isLocked }: { isLocked: boolean }) {
   const [open, setOpen] = React.useState(false);
   const ref = React.useRef<HTMLDivElement | null>(null);
   const tenantId = me?.tenant.id ?? "";
+  const canSeeCalendar = canViewPage(me, "calendar");
+  const canWriteCalendar = canWrite && canEditPage(me, "calendar");
   const enabled = Boolean(
-    me && tenantId && !isLocked && me.tenant.enabled_modules.includes("MOD-015"),
+    me &&
+      tenantId &&
+      !isLocked &&
+      canSeeCalendar &&
+      me.tenant.enabled_modules.includes("MOD-015"),
   );
 
   const query = useQuery({
@@ -119,7 +126,7 @@ export function AlertBellMenu({ isLocked }: { isLocked: boolean }) {
                       <LockKeyhole className="size-3.5 shrink-0 text-destructive" aria-label="Bắt buộc xử lý" />
                     ) : null}
                   </div>
-                  {canWrite && !item.acknowledged_by ? (
+                  {canWriteCalendar && !item.acknowledged_by ? (
                     <Button
                       variant="link"
                       size="sm"

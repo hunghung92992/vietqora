@@ -49,7 +49,10 @@ pub use lis_bridge::{
     UpdateMappingRequest,
 };
 pub use pii::{ZeroPiiString, assert_no_patient_segments};
-pub use rbac::{AccountTier, PermissionFlag, RoleCode, ScopedPermissions};
+pub use rbac::{
+    ALLOWED_PAGE_KEYS, AccountTier, PageAccessLevel, PermissionFlag, RoleCode, ScopedPermissions,
+    is_valid_page_key, knowledge_mod_to_page_key,
+};
 pub use response::ApiResponse;
 pub use sources::{AlertSource, CapaSource};
 pub use tenant::TenantContext;

@@ -1,13 +1,17 @@
+import { getEffectivePageAccess } from "../../lib/page-permissions.ts";
 import type { MeResponse } from "@/lib/types";
 
 export function isIso2429Enabled(me: MeResponse | null): boolean {
   if (!me) return false;
   if (me.role === "SUPER_ADMIN") return true;
+  if (getEffectivePageAccess(me, "iso-2429") === "NONE") return false;
   return me.tenant.enabled_modules.includes("MOD-004");
 }
 
 export function isLevel1Manager(me: MeResponse | null): boolean {
   if (!me) return false;
+  const pageAccess = getEffectivePageAccess(me, "iso-2429");
+  if (pageAccess === "NONE" || pageAccess === "VIEW") return false;
   return (
     me.role === "SUPER_ADMIN" ||
     me.role === "LAB_ADMIN" ||
@@ -17,7 +21,7 @@ export function isLevel1Manager(me: MeResponse | null): boolean {
 }
 
 export function isForcedInspectorView(me: MeResponse | null): boolean {
-  return !me || me.role === "VIEWER";
+  return !me || me.role === "VIEWER" || getEffectivePageAccess(me, "iso-2429") === "VIEW";
 }
 
 export function canEditChapter(
@@ -29,6 +33,9 @@ export function canEditChapter(
   if (!me || inspectorView || cabinetStatus === "LOCKED" || me.role === "VIEWER") {
     return false;
   }
+  const pageAccess = getEffectivePageAccess(me, "iso-2429");
+  if (pageAccess === "NONE" || pageAccess === "VIEW") return false;
+  if (pageAccess === "EDIT") return true;
   if (isLevel1Manager(me)) return true;
   return me.scoped_permissions.iso2429_chapters.includes(chapterNo);
 }

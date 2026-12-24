@@ -24,6 +24,7 @@ import {
   ShieldPlus,
 } from "lucide-react";
 
+import { canViewPage, type PageKey } from "@/lib/page-permissions";
 import type { MeResponse, RoleCode } from "@/lib/types";
 
 export function isSimplifiedRole(role: RoleCode | null | undefined): boolean {
@@ -34,6 +35,7 @@ export interface NavItemDef {
   to: string;
   label: string;
   moduleCode: string;
+  pageKey?: PageKey;
   icon: ComponentType<{ className?: string }>;
   phase?: string;
   end?: boolean;
@@ -56,12 +58,7 @@ export function canAccessSystemAdmin(me: MeResponse | null): boolean {
 }
 
 export function canAccessAuditLogs(me: MeResponse | null): boolean {
-  if (!me || me.role === "VIEWER") return false;
-  return (
-    me.role === "SUPER_ADMIN" ||
-    me.role === "LAB_ADMIN" ||
-    me.permission_flags.includes("VIEW_EXPORT_AUDIT_LOGS")
-  );
+  return canViewPage(me, "audit-logs");
 }
 
 export function canAccessSuperLabs(me: MeResponse | null): boolean {
@@ -80,6 +77,7 @@ export const NAV_GROUPS: NavGroupDef[] = [
         to: "/dashboard",
         label: "Tổng quan vận hành",
         moduleCode: "MOD-001",
+        pageKey: "dashboard",
         icon: LayoutDashboard,
         end: true,
       },
@@ -93,18 +91,21 @@ export const NAV_GROUPS: NavGroupDef[] = [
         to: "/catalogs",
         label: "Danh mục XN & Lô QC",
         moduleCode: "MOD-003-CAT",
+        pageKey: "catalogs",
         icon: ListChecks,
       },
       {
         to: "/iqc",
         label: "Nội kiểm IQC",
         moduleCode: "MOD-003",
+        pageKey: "iqc",
         icon: Activity,
       },
       {
         to: "/eqa",
         label: "Ngoại kiểm EQA",
         moduleCode: "MOD-011",
+        pageKey: "eqa",
         icon: Award,
       },
     ],
@@ -117,30 +118,35 @@ export const NAV_GROUPS: NavGroupDef[] = [
         to: "/validation",
         label: "Xác nhận Phương pháp",
         moduleCode: "MOD-002",
+        pageKey: "validation",
         icon: FlaskConical,
       },
       {
         to: "/capa",
         label: "Sự cố & SKPH / CAPA",
         moduleCode: "MOD-011",
+        pageKey: "capa",
         icon: ShieldAlert,
       },
       {
         to: "/iso-2429",
         label: "Tủ Hồ sơ 2429-BYT",
         moduleCode: "MOD-004",
+        pageKey: "iso-2429",
         icon: FolderArchive,
       },
       {
         to: "/hiv-dossier",
         label: "Tủ Hồ sơ Khẳng định HIV",
         moduleCode: "MOD-004-HIV",
+        pageKey: "hiv-dossier",
         icon: ShieldPlus,
       },
       {
         to: "/documents",
         label: "Tài liệu & SOP",
         moduleCode: "DOC",
+        pageKey: "documents",
         icon: FileCheck2,
       },
     ],
@@ -153,18 +159,21 @@ export const NAV_GROUPS: NavGroupDef[] = [
         to: "/equipment-inventory",
         label: "Thiết Bị & Kho Vật Tư",
         moduleCode: "MOD-014",
+        pageKey: "equipment-inventory",
         icon: Package,
       },
       {
         to: "/lis-bridge",
         label: "Kết Nối Thiết Bị - LIS",
         moduleCode: "MOD-013",
+        pageKey: "lis-bridge",
         icon: Cable,
       },
       {
         to: "/calendar",
         label: "Lịch và Cảnh Báo",
         moduleCode: "MOD-015",
+        pageKey: "calendar",
         icon: CalendarClock,
       },
     ],
@@ -184,6 +193,7 @@ export const NAV_GROUPS: NavGroupDef[] = [
         to: "/reports",
         label: "Báo cáo & Phân Tích",
         moduleCode: "MOD-016",
+        pageKey: "reports",
         icon: BarChart3,
       },
       {
@@ -197,6 +207,7 @@ export const NAV_GROUPS: NavGroupDef[] = [
         to: "/audit-logs",
         label: "Nhật ký sử dụng",
         moduleCode: "MOD-018",
+        pageKey: "audit-logs",
         icon: ShieldCheck,
         isVisible: (me) => canAccessAuditLogs(me),
       },
@@ -210,36 +221,42 @@ export const NAV_GROUPS: NavGroupDef[] = [
         to: "/slides",
         label: "Tiêu Bản Và Hình Ảnh",
         moduleCode: "MOD-005",
+        pageKey: "slides",
         icon: Microscope,
       },
       {
         to: "/test-library",
         label: "Thư viện Xét nghiệm",
         moduleCode: "MOD-006",
+        pageKey: "test-library",
         icon: BookOpen,
       },
       {
         to: "/3d-simulation",
         label: "Mô Phỏng 3D & Video",
         moduleCode: "MOD-007",
+        pageKey: "3d-simulation",
         icon: Box,
       },
       {
         to: "/regulations",
         label: "Văn bản Pháp Luật",
         moduleCode: "MOD-008",
+        pageKey: "regulations",
         icon: Scale,
       },
       {
         to: "/news",
         label: "Tin tức chuyên ngành",
         moduleCode: "MOD-009",
+        pageKey: "news",
         icon: Newspaper,
       },
       {
         to: "/articles",
         label: "Bài viết chuyên môn",
         moduleCode: "MOD-010",
+        pageKey: "articles",
         icon: FileText,
       },
     ],
@@ -253,6 +270,7 @@ export function filterNavGroups(me: MeResponse | null): NavGroupDef[] {
     ...group,
     items: group.items.filter((item) => {
       if (simplified && item.phase) return false;
+      if (item.pageKey && !canViewPage(me, item.pageKey)) return false;
       return item.isVisible ? item.isVisible(me) : true;
     }),
   })).filter((g) => g.items.length > 0);

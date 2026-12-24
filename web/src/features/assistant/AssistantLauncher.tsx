@@ -85,6 +85,7 @@ export function AssistantLauncher({
               onClose={() => setOpen(false)}
               currentRoute={currentRoute}
               status={statusQuery.data}
+              hasLockWarning={hasLockWarning}
             />
           </React.Suspense>
         </ErrorBoundary>

@@ -14,8 +14,8 @@ use uuid::Uuid;
 
 use vietqora_db::{TenantTx, append_audit_log};
 use vietqora_domain::{
-    AccountTier, ApiError, ApiResponse, AuditRecordInput, ErrorCode, LabStatus, PermissionFlag,
-    RoleCode, ScopedPermissions, TenantContext,
+    AccountTier, ApiError, ApiResponse, AuditRecordInput, ErrorCode, LabStatus, PageAccessLevel,
+    PermissionFlag, RoleCode, ScopedPermissions, TenantContext, is_valid_page_key,
 };
 
 use crate::auth::require_lab_admin;
@@ -1065,6 +1065,14 @@ fn validate_and_normalize_scoped_permissions(
     }
     sp.knowledge_mods.sort();
     sp.knowledge_mods.dedup();
+
+    for page_key in sp.page_permissions.keys() {
+        if !is_valid_page_key(page_key) {
+            return Err(ApiError::validation(format!(
+                "Mã trang phân quyền `{page_key}` không hợp lệ."
+            )));
+        }
+    }
     Ok(sp)
 }
 
@@ -1073,17 +1081,27 @@ fn validate_viewer_permission_constraints(
     flags: &[PermissionFlag],
     scoped: &ScopedPermissions,
 ) -> Result<(), ApiError> {
-    if role == RoleCode::Viewer
-        && (!flags.is_empty()
+    if role == RoleCode::Viewer {
+        if !flags.is_empty()
             || !scoped.iso2429_chapters.is_empty()
             || !scoped.hiv_drawers.is_empty()
             || !scoped.knowledge_mods.is_empty()
             || scoped.documents_editor
-            || scoped.validation_guide_editor)
-    {
-        return Err(ApiError::validation(
-            "Vai trò chỉ đọc (VIEWER) không được cấp cờ quyền nhạy cảm hoặc quyền soạn thảo phạm vi.",
-        ));
+            || scoped.validation_guide_editor
+        {
+            return Err(ApiError::validation(
+                "Vai trò chỉ đọc (VIEWER) không được cấp cờ quyền nhạy cảm hoặc quyền soạn thảo phạm vi.",
+            ));
+        }
+        if scoped
+            .page_permissions
+            .values()
+            .any(|&level| level == PageAccessLevel::Edit)
+        {
+            return Err(ApiError::validation(
+                "Vai trò chỉ đọc (VIEWER) chỉ được cấu hình mức Ẩn (NONE) hoặc Chỉ xem (VIEW), không được cấp Xem & Sửa (EDIT).",
+            ));
+        }
     }
     Ok(())
 }

@@ -107,7 +107,7 @@ export function MessageItem({ message, isStreaming = false }: MessageItemProps) 
   if (message.role === "USER") {
     return (
       <div className="flex justify-end" data-testid="assistant-message-user">
-        <div className="max-w-[88%] rounded-xl rounded-br-sm bg-primary px-3.5 py-2.5 text-[13px] leading-[1.5] text-primary-foreground">
+        <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-primary px-3 py-2 text-[12.5px] leading-[1.48] text-primary-foreground">
           <p className="whitespace-pre-wrap break-words">{message.content}</p>
         </div>
       </div>
@@ -116,7 +116,7 @@ export function MessageItem({ message, isStreaming = false }: MessageItemProps) 
 
   return (
     <div className="flex justify-start" data-testid="assistant-message-assistant">
-      <div className="min-w-0 w-full rounded-xl rounded-bl-sm border border-border bg-card px-3.5 py-2.5">
+      <div className="min-w-0 w-full rounded-2xl rounded-bl-sm border border-border bg-card px-3 py-2 text-[12.5px]">
         <div className="mb-1.5 flex items-center justify-between gap-2">
           <span className="text-[11px] font-semibold text-primary">Trợ lý AI VIETQORA</span>
           {!isStreaming && message.content.trim().length > 0 ? (

@@ -1,3 +1,4 @@
+import { canEditPage } from "../../lib/page-permissions.ts";
 import type { MeResponse, RoleCode } from "@/lib/types";
 import type { CalendarPermissions } from "./types";
 
@@ -8,7 +9,7 @@ export function getCalendarPermissions(me: MeResponse | null): CalendarPermissio
   const role = me?.role ?? "VIEWER";
   const active = Boolean(me?.user.is_active);
   const isViewer = role === "VIEWER";
-  const canWrite = Boolean(me && active && !isViewer);
+  const canWrite = Boolean(me && active && !isViewer && canEditPage(me, "calendar"));
   return {
     role,
     canWrite,

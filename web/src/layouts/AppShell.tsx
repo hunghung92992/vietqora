@@ -409,15 +409,6 @@ export function AppShell() {
             </div>
           </nav>
 
-          {/* Compact footer — chỉ hiển thị cho vai trò quản trị / kỹ thuật */}
-          {!simplified ? (
-            <div className="border-t border-border bg-background px-3.5 py-2.5 text-[11px] text-muted-foreground">
-              <div className="flex items-center justify-between">
-                <span>RLS 96 bảng</span>
-                <span className="font-mono text-primary">GĐ 3</span>
-              </div>
-            </div>
-          ) : null}
         </aside>
 
         {/* Main workspace column */}
