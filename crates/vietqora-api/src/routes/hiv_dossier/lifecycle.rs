@@ -16,7 +16,9 @@ use crate::state::AppState;
 
 use super::cabinet::{HivCabinetDto, ensure_cabinet_row, map_cabinet_row, validate_year};
 use super::catalog::HIV_CHECKLIST_ITEMS;
-use super::support::{audit, begin_hiv_tx, db_error, edit_gate, ensure_zero_pii};
+use super::support::{
+    audit, begin_hiv_tx, db_error, edit_any_drawer_gate, ensure_zero_pii, lock_cabinet_gate,
+};
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
@@ -44,7 +46,7 @@ async fn inherit_multi_year(
     Path(year): Path<i32>,
     headers: HeaderMap,
 ) -> Result<ApiResponse<Value>, ApiError> {
-    edit_gate(&ctx)?;
+    edit_any_drawer_gate(&ctx)?;
     let year = validate_year(year)?;
     let mut tx = begin_hiv_tx(&state.db, &ctx).await?;
     let cab = ensure_cabinet_row(&mut tx, year, true).await?;
@@ -122,7 +124,7 @@ async fn lock_cabinet(
     Path(year): Path<i32>,
     headers: HeaderMap,
 ) -> Result<ApiResponse<HivCabinetDto>, ApiError> {
-    edit_gate(&ctx)?;
+    lock_cabinet_gate(&ctx)?;
     let year = validate_year(year)?;
     let mut tx = begin_hiv_tx(&state.db, &ctx).await?;
     let cab = ensure_cabinet_row(&mut tx, year, true).await?;

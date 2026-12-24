@@ -46,6 +46,7 @@ import { ApiError, apiClient } from "@/lib/api";
 import { uploadLabLogoTwoStep, validateLabLogoFile } from "@/lib/file-upload";
 import { canAccessSystemAdmin } from "@/lib/navigation";
 import {
+  HIV_DOSSIER_DRAWERS,
   ISO_2429_CHAPTERS,
   KNOWLEDGE_MODULES,
   LAB_MEMBER_ROLES,
@@ -66,6 +67,7 @@ type EditableLabRole = Exclude<RoleCode, "SUPER_ADMIN">;
 
 const EMPTY_SCOPED: ScopedPermissions = {
   iso2429_chapters: [],
+  hiv_drawers: [],
   knowledge_mods: [],
   documents_editor: false,
   validation_guide_editor: false,
@@ -448,6 +450,7 @@ export function SystemAdminPage() {
         ? { ...EMPTY_SCOPED }
         : {
             iso2429_chapters: [...u.scoped_permissions.iso2429_chapters],
+            hiv_drawers: [...(u.scoped_permissions.hiv_drawers ?? [])],
             knowledge_mods: [...u.scoped_permissions.knowledge_mods],
             documents_editor: Boolean(u.scoped_permissions.documents_editor),
             validation_guide_editor: Boolean(
@@ -482,6 +485,19 @@ export function SystemAdminPage() {
         ? prev.iso2429_chapters.filter((c) => c !== ch)
         : [...prev.iso2429_chapters, ch].sort((a, b) => a - b),
     }));
+  };
+
+  const toggleHivDrawer = (drawerNo: number) => {
+    if (uRole === "VIEWER") return;
+    setUScoped((prev) => {
+      const cur = prev.hiv_drawers ?? [];
+      return {
+        ...prev,
+        hiv_drawers: cur.includes(drawerNo)
+          ? cur.filter((d) => d !== drawerNo)
+          : [...cur, drawerNo].sort((a, b) => a - b),
+      };
+    });
   };
 
   const toggleKnowledgeMod = (code: string) => {
@@ -799,7 +815,8 @@ export function SystemAdminPage() {
                             <span className="tabular-nums">
                               {u.permission_flags.length}/7 cờ ·{" "}
                               {u.scoped_permissions.iso2429_chapters.length}/12 ngăn
-                              2429 · {u.scoped_permissions.knowledge_mods.length} Tri thức
+                              2429 · {(u.scoped_permissions.hiv_drawers ?? []).length}/8 ngăn HIV ·{" "}
+                              {u.scoped_permissions.knowledge_mods.length} Tri thức
                             </span>
                           )}
                         </td>
@@ -1615,6 +1632,61 @@ export function SystemAdminPage() {
                       )}
                     >
                       C{ch}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* 8 ngăn Tủ Hồ sơ Khẳng định HIV */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-foreground">
+                  Tủ Hồ sơ Khẳng định HIV (Cấp 1 — Cập nhật 8 ngăn hồ sơ)
+                </span>
+                <div className="flex items-center gap-2 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setUScoped((prev) => ({
+                        ...prev,
+                        hiv_drawers: HIV_DOSSIER_DRAWERS.map((d) => d.no),
+                      }))
+                    }
+                    className="font-medium text-primary hover:underline"
+                  >
+                    Chọn cả 8
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setUScoped((prev) => ({ ...prev, hiv_drawers: [] }))
+                    }
+                    className="text-muted-foreground hover:text-foreground hover:underline"
+                  >
+                    Bỏ chọn
+                  </button>
+                </div>
+              </div>
+              <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-8">
+                {HIV_DOSSIER_DRAWERS.map((dr) => {
+                  const active = (uScoped.hiv_drawers ?? []).includes(dr.no);
+                  return (
+                    <button
+                      key={dr.no}
+                      type="button"
+                      title={dr.label}
+                      data-testid={`hiv-drawer-perm-${dr.no}`}
+                      onClick={() => toggleHivDrawer(dr.no)}
+                      aria-pressed={active}
+                      className={cn(
+                        "h-8 rounded border font-mono text-xs font-semibold tabular-nums transition-colors",
+                        active
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-border bg-card text-muted-foreground hover:bg-secondary",
+                      )}
+                    >
+                      N{dr.no}
                     </button>
                   );
                 })}

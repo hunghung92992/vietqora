@@ -35,15 +35,31 @@ pub(crate) async fn begin_hiv_tx<'a>(
     Ok(tx)
 }
 
-pub(crate) fn edit_gate(ctx: &TenantContext) -> Result<(), ApiError> {
-    if ctx.is_viewer() {
+pub(crate) fn edit_drawer_gate(ctx: &TenantContext, drawer_no: i16) -> Result<(), ApiError> {
+    let Ok(drawer) = u8::try_from(drawer_no) else {
+        return Err(ApiError::forbidden());
+    };
+    if ctx.can_edit_hiv_drawer(drawer) {
+        return Ok(());
+    }
+    Err(ApiError::forbidden())
+}
+
+pub(crate) fn edit_any_drawer_gate(ctx: &TenantContext) -> Result<(), ApiError> {
+    if ctx.is_viewer() || !ctx.is_active {
         return Err(ApiError::forbidden());
     }
-    if matches!(
-        ctx.role,
-        RoleCode::SuperAdmin | RoleCode::LabAdmin | RoleCode::TruongKhoa | RoleCode::Qa
-    ) || !ctx.scoped_permissions.iso2429_chapters.is_empty()
-    {
+    if ctx.role.may_approve() || !ctx.scoped_permissions.hiv_drawers.is_empty() {
+        return Ok(());
+    }
+    Err(ApiError::forbidden())
+}
+
+pub(crate) fn lock_cabinet_gate(ctx: &TenantContext) -> Result<(), ApiError> {
+    if ctx.is_viewer() || !ctx.is_active {
+        return Err(ApiError::forbidden());
+    }
+    if ctx.role.may_approve() {
         return Ok(());
     }
     Err(ApiError::forbidden())

@@ -11,7 +11,13 @@ import {
   getSafeExternalUrl,
   upsertStorageSlot,
 } from "../constants.ts";
-import { canEditHivDossier, canReopenHivCabinet, hasHivDossierAccess } from "../permissions.ts";
+import {
+  canEditHivDossier,
+  canEditHivDrawer,
+  canManageHivCabinet,
+  canReopenHivCabinet,
+  hasHivDossierAccess,
+} from "../permissions.ts";
 import type { MeResponse } from "../../../lib/types.ts";
 
 function fakeMe(
@@ -54,14 +60,34 @@ test("HIV dossier RBAC permissions follow VIEWER read-only & REOPEN flag", () =>
   assert.equal(canEditHivDossier(fakeMe({ role: "QA" })), true);
   assert.equal(canEditHivDossier(fakeMe({ role: "VIEWER" })), false);
   assert.equal(canEditHivDossier(fakeMe({ role: "LAB_STAFF" })), false);
+  const ktvScoped = fakeMe({
+    role: "LAB_STAFF",
+    scoped_permissions: {
+      iso2429_chapters: [1],
+      hiv_drawers: [4, 5],
+      knowledge_mods: [],
+      documents_editor: false,
+    },
+  });
+  assert.equal(canEditHivDossier(ktvScoped), true);
+  assert.equal(canEditHivDrawer(ktvScoped, 4), true);
+  assert.equal(canEditHivDrawer(ktvScoped, 5), true);
+  assert.equal(canEditHivDrawer(ktvScoped, 1), false);
+  assert.equal(canManageHivCabinet(ktvScoped), false);
+  assert.equal(canManageHivCabinet(fakeMe({ role: "QA" })), true);
   assert.equal(
     canEditHivDossier(
       fakeMe({
         role: "LAB_STAFF",
-        scoped_permissions: { iso2429_chapters: [1], knowledge_mods: [], documents_editor: false },
+        scoped_permissions: {
+          iso2429_chapters: [1],
+          hiv_drawers: [],
+          knowledge_mods: [],
+          documents_editor: false,
+        },
       }),
     ),
-    true,
+    false,
   );
   assert.equal(canReopenHivCabinet(fakeMe({ role: "LAB_ADMIN", permission_flags: [] })), false);
   assert.equal(canReopenHivCabinet(fakeMe({ role: "LAB_ADMIN", permission_flags: ["REOPEN_LOCKED_PERIOD"] })), true);

@@ -15,7 +15,7 @@ use vietqora_domain::{ApiError, ApiResponse, TenantContext};
 
 use crate::state::AppState;
 
-use super::support::{audit, begin_hiv_tx, db_error, edit_gate, ensure_zero_pii};
+use super::support::{audit, begin_hiv_tx, db_error, edit_drawer_gate, ensure_zero_pii};
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new().route(
@@ -102,13 +102,14 @@ async fn create_specimen_log(
     headers: HeaderMap,
     Json(req): Json<CreateLogReq>,
 ) -> Result<ApiResponse<HivSpecimenLogDto>, ApiError> {
-    edit_gate(&ctx)?;
     if !matches!(
         req.log_type.as_str(),
         "SEND_RECEIVE" | "REJECT" | "DISCARD" | "IQC_CT"
     ) {
         return Err(ApiError::validation("Loại nhật ký không hợp lệ."));
     }
+    let target_drawer = if req.log_type == "IQC_CT" { 8 } else { 5 };
+    edit_drawer_gate(&ctx, target_drawer)?;
     let code = req.anonymous_code.trim();
     if code.is_empty() || code.chars().count() > 64 {
         return Err(ApiError::validation(

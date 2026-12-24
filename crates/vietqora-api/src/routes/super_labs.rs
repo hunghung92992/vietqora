@@ -434,6 +434,7 @@ async fn create_lab(
     let all_flags: Vec<&str> = PermissionFlag::ALL.iter().map(|f| f.as_str()).collect();
     let full_scoped = serde_json::json!({
         "iso2429_chapters": [1,2,3,4,5,6,7,8,9,10,11,12],
+        "hiv_drawers": [1,2,3,4,5,6,7,8],
         "knowledge_mods": ["MOD-005","MOD-006","MOD-007","MOD-008","MOD-009","MOD-010"],
         "documents_editor": true
     });

@@ -15,7 +15,7 @@ use vietqora_domain::{ApiError, ApiResponse, TenantContext};
 
 use crate::state::AppState;
 
-use super::support::{audit, begin_hiv_tx, db_error, edit_gate, ensure_zero_pii};
+use super::support::{audit, begin_hiv_tx, db_error, edit_drawer_gate, ensure_zero_pii};
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
@@ -120,7 +120,7 @@ async fn create_storage_box(
     headers: HeaderMap,
     Json(req): Json<CreateBoxReq>,
 ) -> Result<ApiResponse<HivStorageBoxDto>, ApiError> {
-    edit_gate(&ctx)?;
+    edit_drawer_gate(&ctx, 5)?;
     if req.freezer_code.trim().is_empty() || req.box_code.trim().is_empty() {
         return Err(ApiError::validation(
             "Cần nhập mã tủ lạnh và số hộp lưu mẫu.",
@@ -189,7 +189,7 @@ async fn patch_storage_box(
     headers: HeaderMap,
     Json(req): Json<PatchBoxReq>,
 ) -> Result<ApiResponse<HivStorageBoxDto>, ApiError> {
-    edit_gate(&ctx)?;
+    edit_drawer_gate(&ctx, 5)?;
     if let Some(ref st) = req.status
         && !matches!(st.as_str(), "ACTIVE" | "FULL" | "ARCHIVED")
     {

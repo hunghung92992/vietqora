@@ -14,7 +14,7 @@ use vietqora_domain::{ApiError, ApiResponse, TenantContext};
 use crate::state::AppState;
 
 use super::evidence::{HivEvidenceDto, clean_related, map_evidence};
-use super::support::{audit, begin_hiv_tx, db_error, edit_gate, ensure_zero_pii};
+use super::support::{audit, begin_hiv_tx, db_error, edit_drawer_gate, ensure_zero_pii};
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new().route("/api/v1/hiv-dossier/evidence/{id}", patch(patch_evidence))
@@ -39,7 +39,6 @@ async fn patch_evidence(
     headers: HeaderMap,
     Json(req): Json<PatchEvidenceReq>,
 ) -> Result<ApiResponse<HivEvidenceDto>, ApiError> {
-    edit_gate(&ctx)?;
     let mut tx = begin_hiv_tx(&state.db, &ctx).await?;
     let existing = sqlx::query(
         "SELECT id, drawer_no, item_code, related_item_codes, evidence_scope, valid_from_year, \
@@ -54,6 +53,7 @@ async fn patch_evidence(
     .map_err(|e| db_error(e, "load hiv_evidence for patch"))?
     .ok_or_else(|| ApiError::not_found("Không tìm thấy hồ sơ minh chứng HIV."))?;
     let cur = map_evidence(&existing)?;
+    edit_drawer_gate(&ctx, cur.drawer_no)?;
 
     let title = req
         .file_name_snapshot

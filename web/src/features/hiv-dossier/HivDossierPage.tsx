@@ -18,7 +18,13 @@ import { HivHeaderBar } from "./HivHeaderBar";
 import { HivStorageBoxTab } from "./HivStorageBoxTab";
 import { HivStrategyPanelTab } from "./HivStrategyPanelTab";
 import { HivTemplatesTab } from "./HivTemplatesTab";
-import { canEditHivDossier, canReopenHivCabinet, hasHivDossierAccess } from "./permissions";
+import {
+  canEditHivDossier,
+  canEditHivDrawer,
+  canManageHivCabinet,
+  canReopenHivCabinet,
+  hasHivDossierAccess,
+} from "./permissions";
 import type { HivEvidenceDto } from "./types";
 import { useHivMutations } from "./useHivMutations";
 
@@ -43,7 +49,11 @@ export function HivDossierPage() {
   const [reopenReason, setReopenReason] = React.useState("");
 
   const allowed = hasHivDossierAccess(me);
-  const canEdit = canEditHivDossier(me) && !inspectorMode;
+  const canEditAny = canEditHivDossier(me) && !inspectorMode;
+  const canLock = canManageHivCabinet(me) && !inspectorMode;
+  const canEditSelectedDrawer = canEditHivDrawer(me, selectedDrawer) && !inspectorMode;
+  const canEditStrategy = canEditHivDrawer(me, 4) && !inspectorMode;
+  const canEditStorage = canEditHivDrawer(me, 5) && !inspectorMode;
   const canReopen = canReopenHivCabinet(me) && !inspectorMode;
 
   const cabQuery = useQuery({ queryKey: ["hiv-cabinet", tenantId, year], queryFn: () => hivDossierApi.getCabinet(year), enabled: Boolean(tenantId && allowed) });
@@ -85,7 +95,8 @@ export function HivDossierPage() {
         evidenceCount={(evQuery.data ?? []).length}
         isLocked={Boolean(isLocked)}
         inspectorMode={inspectorMode}
-        canEdit={canEdit}
+        canEdit={canEditAny}
+        canLock={canLock}
         canReopen={canReopen}
         inheritBusy={mut.inheritMut.isPending}
         xlsxBusy={mut.exportXlsxMut.isPending}
@@ -170,7 +181,7 @@ export function HivDossierPage() {
                 allItems={data.evaluations}
                 evidences={evQuery.data ?? []}
                 selectedItemCode={selectedItemCode}
-                canEdit={canEdit}
+                canEdit={canEditSelectedDrawer}
                 isLocked={Boolean(isLocked)}
                 busy={mut.evalMut.isPending || mut.patchEvMut.isPending}
                 onSelectItem={setSelectedItemCode}
@@ -185,7 +196,7 @@ export function HivDossierPage() {
             {activeTab === "strategy" && (
               <HivStrategyPanelTab
                 panels={panelsQuery.data ?? []}
-                canEdit={canEdit}
+                canEdit={canEditStrategy}
                 busy={mut.createPanelMut.isPending || mut.patchPanelMut.isPending}
                 onCreate={(p) => mut.createPanelMut.mutateAsync(p)}
                 onToggleStatus={(id, status) => mut.patchPanelMut.mutateAsync({ id, payload: { status } })}
@@ -196,7 +207,7 @@ export function HivDossierPage() {
               <HivStorageBoxTab
                 boxes={boxesQuery.data ?? []}
                 logs={logsQuery.data ?? []}
-                canEdit={canEdit}
+                canEdit={canEditStorage}
                 busy={mut.createBoxMut.isPending || mut.patchBoxMut.isPending || mut.createLogMut.isPending}
                 onCreateBox={(p) => mut.createBoxMut.mutateAsync(p)}
                 onUpdateBoxSlots={(id, slots_json) => mut.patchBoxMut.mutateAsync({ id, slots_json })}

@@ -15,7 +15,7 @@ use vietqora_domain::{ApiError, ApiResponse, TenantContext};
 
 use crate::state::AppState;
 
-use super::support::{audit, begin_hiv_tx, db_error, edit_gate, ensure_zero_pii};
+use super::support::{audit, begin_hiv_tx, db_error, edit_drawer_gate, ensure_zero_pii};
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
@@ -131,7 +131,7 @@ async fn create_strategy_panel(
     headers: HeaderMap,
     Json(req): Json<CreatePanelReq>,
 ) -> Result<ApiResponse<HivStrategyPanelDto>, ApiError> {
-    edit_gate(&ctx)?;
+    edit_drawer_gate(&ctx, 4)?;
     let code = req.panel_code.trim();
     if code.is_empty()
         || req.sp1_name.trim().is_empty()
@@ -200,7 +200,7 @@ async fn patch_strategy_panel(
     headers: HeaderMap,
     Json(req): Json<PatchPanelReq>,
 ) -> Result<ApiResponse<HivStrategyPanelDto>, ApiError> {
-    edit_gate(&ctx)?;
+    edit_drawer_gate(&ctx, 4)?;
     if let Some(ref st) = req.status
         && !matches!(st.as_str(), "ACTIVE" | "RETIRED")
     {

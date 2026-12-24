@@ -55,17 +55,21 @@ export function AiSettingsTab() {
   }, [data]);
 
   const save = useMutation({
-    mutationFn: () =>
-      aiSettingsApi.update({
+    mutationFn: () => {
+      const activeKeyMode = mode === "LAB_API_KEY" || mode === "OPENROUTER_OAUTH";
+      const safeQuota = Number.isFinite(Number(quota)) && Number(quota) >= 1 && Number(quota) <= 100000 ? Number(quota) : 100;
+      const safeModel = model.trim() || PRESET_DEFAULTS[preset]?.model || "gemini-2.5-flash";
+      return aiSettingsApi.update({
         mode,
         provider_preset: preset,
         provider_kind: providerKind(preset),
-        base_url: baseUrl.trim() || null,
-        model: model.trim(),
+        base_url: activeKeyMode ? baseUrl.trim() || null : null,
+        model: activeKeyMode ? model.trim() : safeModel,
         api_key: key.trim() || undefined,
         clear_api_key: clearKey,
-        daily_quota: Number(quota),
-      }),
+        daily_quota: safeQuota,
+      });
+    },
     onSuccess: async (saved) => {
       client.setQueryData(["lab-ai-settings", tenantId], saved);
       await client.invalidateQueries({ queryKey: ["assistant-status"] });

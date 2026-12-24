@@ -35,8 +35,8 @@ use vietqora_storage::{
 };
 
 use crate::auth::{
-    require_documents_edit, require_flag, require_iso2429_chapter_edit, require_knowledge_mod_edit,
-    require_lab_admin, require_validation_guide_edit, require_write,
+    require_documents_edit, require_flag, require_hiv_drawer_edit, require_iso2429_chapter_edit,
+    require_knowledge_mod_edit, require_lab_admin, require_validation_guide_edit, require_write,
 };
 use crate::routes::auth::extract_client_ip;
 use crate::routes::mod011_capa::ensure_capa_zero_pii_text;
@@ -623,6 +623,17 @@ fn parse_iso2429_chapter_from_slot(slot_code: Option<&str>) -> Option<u8> {
     (1..=12).contains(&ch).then_some(ch)
 }
 
+/// Tách số ngăn Tủ hồ sơ HIV (`1..=8`) nếu `slot_code` có tiền tố `HIV01`..`HIV08` hoặc `HIV_1`.
+fn parse_hiv_drawer_from_slot(slot_code: Option<&str>) -> Option<u8> {
+    let raw = slot_code?.trim().to_ascii_uppercase();
+    let digits = raw
+        .strip_prefix("HIV_")
+        .or_else(|| raw.strip_prefix("HIV"))?;
+    let num_str: String = digits.chars().take_while(|c| c.is_ascii_digit()).collect();
+    let dr: u8 = num_str.parse().ok()?;
+    (1..=8).contains(&dr).then_some(dr)
+}
+
 fn require_module_upload_permission(
     ctx: &TenantContext,
     owner_module: &str,
@@ -632,10 +643,13 @@ fn require_module_upload_permission(
     match owner_module {
         "DOCUMENTS" => require_documents_edit(ctx),
         "MOD-004" => {
-            if let Some(ch) = parse_iso2429_chapter_from_slot(slot_code) {
+            if let Some(dr) = parse_hiv_drawer_from_slot(slot_code) {
+                require_hiv_drawer_edit(ctx, dr)
+            } else if let Some(ch) = parse_iso2429_chapter_from_slot(slot_code) {
                 require_iso2429_chapter_edit(ctx, ch)
             } else if ctx.role.is_lab_admin_or_super()
                 || !ctx.scoped_permissions.iso2429_chapters.is_empty()
+                || !ctx.scoped_permissions.hiv_drawers.is_empty()
             {
                 Ok(())
             } else {

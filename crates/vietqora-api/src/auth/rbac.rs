@@ -42,6 +42,16 @@ pub fn require_iso2429_chapter_edit(ctx: &TenantContext, chapter: u8) -> Result<
     }
 }
 
+/// Kiểm tra quyền cập nhật Cấp 1 cho 1 ngăn Tủ Hồ sơ Khẳng định HIV (`1..=8`).
+pub fn require_hiv_drawer_edit(ctx: &TenantContext, drawer: u8) -> Result<(), ApiError> {
+    ctx.ensure_lab_active()?;
+    if ctx.can_edit_hiv_drawer(drawer) {
+        Ok(())
+    } else {
+        Err(ApiError::forbidden())
+    }
+}
+
 /// Kiểm tra quyền mở Content Studio cho phân hệ Tri thức (`MOD-005`..`MOD-010`).
 pub fn require_knowledge_mod_edit(ctx: &TenantContext, module_code: &str) -> Result<(), ApiError> {
     ctx.ensure_lab_active()?;
@@ -95,6 +105,7 @@ mod tests {
         let viewer = make_ctx(RoleCode::Viewer);
         assert!(require_write(&viewer).is_err());
         assert!(require_iso2429_chapter_edit(&viewer, 1).is_err());
+        assert!(require_hiv_drawer_edit(&viewer, 1).is_err());
         assert!(require_knowledge_mod_edit(&viewer, "MOD-005").is_err());
         assert!(require_documents_edit(&viewer).is_err());
     }

@@ -109,18 +109,27 @@ pub async fn put_settings(
     {
         return Err(ApiError::validation("Cấu hình Trợ lý AI không hợp lệ."));
     }
-    let base = req
-        .base_url
-        .as_deref()
-        .filter(|u| !u.trim().is_empty())
-        .map(|u| {
-            crate::config_ai::validate_base_url(u, s.ai_allow_local_base_url)
-                .map_err(|_| ApiError::validation("Base URL không an toàn."))
-        })
-        .transpose()?;
+    let is_active_key_mode = matches!(req.mode.as_str(), "LAB_API_KEY" | "OPENROUTER_OAUTH");
+    let base = if is_active_key_mode {
+        req.base_url
+            .as_deref()
+            .filter(|u| !u.trim().is_empty())
+            .map(|u| {
+                crate::config_ai::validate_base_url(u, s.ai_allow_local_base_url)
+                    .map_err(|_| ApiError::validation("Base URL không an toàn."))
+            })
+            .transpose()?
+    } else {
+        None
+    };
     let kind = parse_kind(&req.provider_kind)?;
-    let model = crate::config_ai::validate_model(&req.model, kind)
-        .map_err(|_| ApiError::validation("Model AI không hợp lệ."))?;
+    let raw_model = req.model.trim();
+    let model = if is_active_key_mode || !raw_model.is_empty() {
+        crate::config_ai::validate_model(raw_model, kind)
+            .map_err(|_| ApiError::validation("Model AI không hợp lệ."))?
+    } else {
+        "gemini-2.5-flash".to_owned()
+    };
     let mut tx = TenantTx::begin(&s.db, &ctx).await?;
     let old: Option<String> =
         sqlx::query_scalar("SELECT api_key_enc FROM public.tenant_ai_settings WHERE tenant_id=$1")

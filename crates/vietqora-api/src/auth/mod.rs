@@ -15,8 +15,9 @@ pub use gotrue::{GoTrueClient, GoTrueError, GoTrueSession};
 pub use jwks::{Jwk, Jwks, JwksVerifier, JwtError, VerifiedClaims};
 pub use middleware::{RequestAuthMeta, auth_middleware};
 pub use rbac::{
-    require_documents_edit, require_flag, require_iso2429_chapter_edit, require_knowledge_mod_edit,
-    require_lab_admin, require_super_admin, require_validation_guide_edit, require_write,
+    require_documents_edit, require_flag, require_hiv_drawer_edit, require_iso2429_chapter_edit,
+    require_knowledge_mod_edit, require_lab_admin, require_super_admin,
+    require_validation_guide_edit, require_write,
 };
 pub use security_store::AuthSecurityStore;
 pub use totp::{

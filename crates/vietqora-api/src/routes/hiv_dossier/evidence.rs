@@ -17,7 +17,7 @@ use vietqora_domain::{ApiError, ApiResponse, TenantContext};
 use crate::state::AppState;
 
 use super::catalog::find_item;
-use super::support::{audit, begin_hiv_tx, db_error, edit_gate, ensure_zero_pii};
+use super::support::{audit, begin_hiv_tx, db_error, edit_drawer_gate, ensure_zero_pii};
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new().route(
@@ -168,9 +168,9 @@ async fn create_evidence(
     headers: HeaderMap,
     Json(req): Json<CreateEvidenceReq>,
 ) -> Result<ApiResponse<HivEvidenceDto>, ApiError> {
-    edit_gate(&ctx)?;
     let def = find_item(&req.item_code)
         .ok_or_else(|| ApiError::validation("Mã mục hồ sơ HIV không hợp lệ."))?;
+    edit_drawer_gate(&ctx, def.drawer_no)?;
     if !matches!(req.evidence_scope.as_str(), "MULTI_YEAR" | "ANNUAL")
         || !matches!(req.source_kind.as_str(), "EVIDENCE_FILE" | "LIVE_LINK")
     {

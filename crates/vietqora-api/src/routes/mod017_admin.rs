@@ -1046,6 +1046,16 @@ fn validate_and_normalize_scoped_permissions(
     sp.iso2429_chapters.sort_unstable();
     sp.iso2429_chapters.dedup();
 
+    for &dr in &sp.hiv_drawers {
+        if !(1..=8).contains(&dr) {
+            return Err(ApiError::validation(
+                "Các ngăn Tủ hồ sơ HIV (`hiv_drawers`) chỉ nằm trong khoảng 1..=8.",
+            ));
+        }
+    }
+    sp.hiv_drawers.sort_unstable();
+    sp.hiv_drawers.dedup();
+
     for m in &sp.knowledge_mods {
         if !ALLOWED_KNOWLEDGE_MODS.contains(&m.as_str()) {
             return Err(ApiError::validation(format!(
@@ -1066,8 +1076,10 @@ fn validate_viewer_permission_constraints(
     if role == RoleCode::Viewer
         && (!flags.is_empty()
             || !scoped.iso2429_chapters.is_empty()
+            || !scoped.hiv_drawers.is_empty()
             || !scoped.knowledge_mods.is_empty()
-            || scoped.documents_editor)
+            || scoped.documents_editor
+            || scoped.validation_guide_editor)
     {
         return Err(ApiError::validation(
             "Vai trò chỉ đọc (VIEWER) không được cấp cờ quyền nhạy cảm hoặc quyền soạn thảo phạm vi.",

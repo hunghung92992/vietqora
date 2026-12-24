@@ -186,11 +186,10 @@ async fn lab_ai_settings_rbac_encryption_disabled_and_tenant_isolation() {
     assert_eq!(s, StatusCode::OK);
     assert_ne!(b_cfg["data"]["api_key_hint"], "sk-l…3210");
 
-    // 6. DISABLED mode disables /status and rejects /chat even when Lab has saved key.
+    // 6. DISABLED mode disables /status and rejects /chat even with empty model/base_url (custom_openai).
     let (s, dis, _) = req(&app, Method::PUT, "/api/v1/assistant/settings", Some(&adm_a), Some(json!({
-        "mode": "DISABLED", "provider_preset": "openrouter", "provider_kind": "openai_compatible",
-        "base_url": "https://openrouter.ai/api/v1", "model": "google/gemini-2.5-flash",
-        "clear_api_key": false, "daily_quota": 250
+        "mode": "DISABLED", "provider_preset": "custom_openai", "provider_kind": "openai_compatible",
+        "base_url": "", "model": "", "clear_api_key": false, "daily_quota": 250
     }))).await;
     assert_eq!(s, StatusCode::OK, "disable: {dis}");
     let (s, st_off, _) = req(

@@ -137,6 +137,9 @@ pub struct ScopedPermissions {
     /// Các ngăn chương 2429-BYT (1..=12) mà thành viên được phép cập nhật (Cấp 1).
     #[serde(default)]
     pub iso2429_chapters: Vec<u8>,
+    /// Các ngăn Tủ Hồ sơ Khẳng định HIV (1..=8) mà thành viên được phép cập nhật (Cấp 1).
+    #[serde(default)]
+    pub hiv_drawers: Vec<u8>,
     /// Các phân hệ Tri thức (`MOD-005`..`MOD-010`) mà thành viên được mở Content Studio.
     #[serde(default)]
     pub knowledge_mods: Vec<String>,
@@ -152,6 +155,11 @@ impl ScopedPermissions {
     /// Kiểm tra thành viên có được chỉ định chỉnh sửa ngăn chương 2429 (1..=12).
     pub fn can_edit_iso2429_chapter(&self, chapter: u8) -> bool {
         (1..=12).contains(&chapter) && self.iso2429_chapters.contains(&chapter)
+    }
+
+    /// Kiểm tra thành viên có được chỉ định chỉnh sửa ngăn Tủ hồ sơ HIV (1..=8).
+    pub fn can_edit_hiv_drawer(&self, drawer: u8) -> bool {
+        (1..=8).contains(&drawer) && self.hiv_drawers.contains(&drawer)
     }
 
     /// Kiểm tra thành viên có được chỉ định mở Content Studio cho phân hệ tri thức (`MOD-005`..`MOD-010`).
@@ -221,8 +229,16 @@ mod tests {
     fn scoped_validation_guide_editor_defaults_to_false() {
         let perms: ScopedPermissions = serde_json::from_str(r#"{}"#).unwrap();
         assert!(!perms.can_edit_validation_guides());
+        assert!(!perms.can_edit_hiv_drawer(1));
         let perms: ScopedPermissions =
-            serde_json::from_str(r#"{"validation_guide_editor":true}"#).unwrap();
+            serde_json::from_str(r#"{"validation_guide_editor":true,"hiv_drawers":[1,4,8]}"#)
+                .unwrap();
         assert!(perms.can_edit_validation_guides());
+        assert!(perms.can_edit_hiv_drawer(1));
+        assert!(perms.can_edit_hiv_drawer(4));
+        assert!(perms.can_edit_hiv_drawer(8));
+        assert!(!perms.can_edit_hiv_drawer(0));
+        assert!(!perms.can_edit_hiv_drawer(9));
+        assert!(!perms.can_edit_hiv_drawer(2));
     }
 }

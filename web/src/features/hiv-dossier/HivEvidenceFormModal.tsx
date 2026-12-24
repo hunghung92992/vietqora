@@ -130,7 +130,7 @@ export function HivEvidenceFormModal({
             file: selectedFile,
             ownerModule: "MOD-004",
             ownerId: tenantId,
-            slotCode: `CH0${drawerNo}`,
+            slotCode: `HIV0${drawerNo}`,
           });
           fileId = uploaded.file_id;
         }

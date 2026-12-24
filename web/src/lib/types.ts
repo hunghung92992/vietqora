@@ -50,6 +50,7 @@ export type PermissionFlag =
 
 export interface ScopedPermissions {
   iso2429_chapters: number[];
+  hiv_drawers?: number[];
   knowledge_mods: string[];
   documents_editor: boolean;
   validation_guide_editor?: boolean;
@@ -522,6 +523,17 @@ export const KNOWLEDGE_MODULES: { code: string; label: string }[] = [
 ];
 
 export const ISO_2429_CHAPTERS: number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+
+export const HIV_DOSSIER_DRAWERS: { no: number; label: string }[] = [
+  { no: 1, label: "N1 · Pháp lý & Thẩm định" },
+  { no: 2, label: "N2 · Tư vấn XN HIV" },
+  { no: 3, label: "N3 · Sàng lọc HIV (SP1)" },
+  { no: 4, label: "N4 · Khẳng định Chiến Lược III" },
+  { no: 5, label: "N5 · Quản lý Mẫu & Lưu -20°C" },
+  { no: 6, label: "N6 · Nhân sự & Đào tạo HIV" },
+  { no: 7, label: "N7 · CSVC, ATSH Cấp II & Thiết bị" },
+  { no: 8, label: "N8 · Nội kiểm, Ngoại kiểm & BC" },
+];
 
 export const PLAN_OPTIONS: { code: string; label: string }[] = [
   { code: "FREE", label: "Miễn phí (FREE)" },

@@ -17,7 +17,7 @@ use vietqora_reports::HIV_TEMPLATES;
 use crate::state::AppState;
 
 use super::catalog::{HIV_CHECKLIST_ITEMS, HIV_DRAWERS, find_item};
-use super::support::{audit, begin_hiv_tx, db_error, edit_gate, ensure_zero_pii};
+use super::support::{audit, begin_hiv_tx, db_error, edit_drawer_gate, ensure_zero_pii};
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
@@ -228,10 +228,10 @@ async fn patch_evaluation(
     headers: HeaderMap,
     Json(req): Json<PatchEvalReq>,
 ) -> Result<ApiResponse<HivCabinetDto>, ApiError> {
-    edit_gate(&ctx)?;
     let year = validate_year(year)?;
     let def = find_item(&item_code)
         .ok_or_else(|| ApiError::validation(format!("Mã mục HIV không hợp lệ: {item_code}")))?;
+    edit_drawer_gate(&ctx, def.drawer_no)?;
     if let Some(ref st) = req.status
         && !matches!(st.as_str(), "D" | "K" | "KAD")
     {

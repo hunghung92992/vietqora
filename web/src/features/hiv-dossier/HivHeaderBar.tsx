@@ -13,6 +13,7 @@ interface HivHeaderBarProps {
   isLocked: boolean;
   inspectorMode: boolean;
   canEdit: boolean;
+  canLock: boolean;
   canReopen: boolean;
   inheritBusy: boolean;
   xlsxBusy: boolean;
@@ -35,6 +36,7 @@ export function HivHeaderBar({
   isLocked,
   inspectorMode,
   canEdit,
+  canLock,
   canReopen,
   inheritBusy,
   xlsxBusy,
@@ -103,7 +105,7 @@ export function HivHeaderBar({
               )}
             </>
           ) : (
-            canEdit && (
+            canLock && (
               <Button size="sm" onClick={onOpenLock}>
                 <Lock className="size-3.5" /> Chốt khóa năm {year}
               </Button>

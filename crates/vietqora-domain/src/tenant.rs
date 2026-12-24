@@ -99,6 +99,14 @@ impl TenantContext {
             || self.scoped_permissions.can_edit_iso2429_chapter(chapter)
     }
 
+    /// Quyền cập nhật ngăn Tủ Hồ sơ Khẳng định HIV (1..=8).
+    pub fn can_edit_hiv_drawer(&self, drawer: u8) -> bool {
+        if self.is_viewer() || !self.is_active || !self.lab_status.allows_business_access() {
+            return false;
+        }
+        self.role.may_approve() || self.scoped_permissions.can_edit_hiv_drawer(drawer)
+    }
+
     /// Quyền mở Content Studio phân hệ Tri thức (`MOD-005`..`MOD-010`).
     pub fn can_edit_knowledge_mod(&self, module_code: &str) -> bool {
         if self.is_viewer() || !self.is_active || !self.lab_status.allows_business_access() {

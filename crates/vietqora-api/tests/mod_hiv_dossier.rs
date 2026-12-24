@@ -319,4 +319,89 @@ async fn hiv_dossier_end_to_end_strategy3_storage_lock_exports_and_isolation() {
             assert!(bytes.starts_with(b"PK\x03\x04"));
         }
     }
+
+    // 8. Scoped HIV drawer permissions (hiv_drawers: [4]) for LAB_STAFF.
+    let ktv_a = login(&app, "LABA-KTV").await;
+    let (_, users_body) = req(
+        &app,
+        Method::GET,
+        "/api/v1/system-admin/users",
+        Some(&adm_a),
+        None,
+    )
+    .await;
+    let ktv_user = users_body["data"]["users"]
+        .as_array()
+        .expect("users")
+        .iter()
+        .find(|u| u["employee_code"] == "LABA-KTV")
+        .expect("LABA-KTV");
+    let ktv_id = ktv_user["id"].as_str().expect("ktv id");
+    let orig_scoped = ktv_user["scoped_permissions"].clone();
+
+    let mut grant_scoped = orig_scoped.clone();
+    grant_scoped["hiv_drawers"] = json!([4]);
+    assert_eq!(
+        req(
+            &app,
+            Method::PATCH,
+            &format!("/api/v1/system-admin/users/{ktv_id}"),
+            Some(&adm_a),
+            Some(json!({"scoped_permissions": grant_scoped}))
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+
+    // KTV can edit Drawer 4 (item 4.1) but is forbidden on Drawer 1 (item 1.1) and cabinet lock.
+    assert_eq!(
+        req(
+            &app,
+            Method::PATCH,
+            &eval_url,
+            Some(&ktv_a),
+            Some(json!({"status": "D", "comment": "KTV phân quyền Ngăn 4"}))
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    assert_eq!(
+        req(
+            &app,
+            Method::PATCH,
+            &format!("/api/v1/hiv-dossier/cabinets/{year}/evaluations/1.1"),
+            Some(&ktv_a),
+            Some(json!({"status": "D"}))
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        req(
+            &app,
+            Method::POST,
+            &format!("/api/v1/hiv-dossier/cabinets/{year}/lock"),
+            Some(&ktv_a),
+            None
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+    // Restore original LABA-KTV scoped permissions.
+    assert_eq!(
+        req(
+            &app,
+            Method::PATCH,
+            &format!("/api/v1/system-admin/users/{ktv_id}"),
+            Some(&adm_a),
+            Some(json!({"scoped_permissions": orig_scoped}))
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
 }
