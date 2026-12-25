@@ -80,7 +80,7 @@ impl GoTrueClient {
         let http = reqwest::Client::builder()
             .timeout(Duration::from_secs(10))
             .build()
-            .expect("reqwest client build");
+            .unwrap_or_else(|_| reqwest::Client::new());
         Self {
             base_url,
             publishable_key,

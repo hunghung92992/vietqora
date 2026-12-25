@@ -137,8 +137,10 @@ fn extract_shift_times(rule: &Value) -> Vec<NaiveTime> {
                 .collect()
         })
         .unwrap_or_default();
-    if times.is_empty() {
-        times.push(NaiveTime::from_hms_opt(8, 0, 0).expect("valid 08:00"));
+    if times.is_empty()
+        && let Some(default_time) = NaiveTime::from_hms_opt(8, 0, 0)
+    {
+        times.push(default_time);
     }
     times.sort_unstable();
     times.dedup();
@@ -1135,7 +1137,7 @@ fn evaluate_schedule_compliance(
         let base_time = extract_shift_times(&s.shift_rule)
             .into_iter()
             .last()
-            .unwrap_or_else(|| NaiveTime::from_hms_opt(17, 0, 0).expect("valid 17:00"));
+            .unwrap_or_else(|| NaiveTime::from_hms_opt(17, 0, 0).unwrap_or(NaiveTime::MIN));
         let deadline_vn =
             week_end.and_time(base_time) + Duration::minutes(i64::from(s.grace_minutes));
         let deadline_utc = deadline_vn.and_utc() - Duration::hours(7);
@@ -1255,19 +1257,11 @@ async fn load_active_schedules_and_runs(
     let chain_ids: Vec<Uuid> = schedules.iter().map(|s| s.chain_id).collect();
     let week_start = on - Duration::days(i64::from(on.weekday().num_days_from_monday()));
     let week_end_excl = week_start + Duration::days(7);
-    let day_start_utc = on.and_hms_opt(0, 0, 0).expect("midnight").and_utc() - Duration::hours(7);
-    let day_end_utc = (on + Duration::days(1))
-        .and_hms_opt(0, 0, 0)
-        .expect("midnight")
-        .and_utc()
-        - Duration::hours(7);
-    let week_start_utc =
-        week_start.and_hms_opt(0, 0, 0).expect("midnight").and_utc() - Duration::hours(7);
-    let week_end_utc = week_end_excl
-        .and_hms_opt(0, 0, 0)
-        .expect("midnight")
-        .and_utc()
-        - Duration::hours(7);
+    let day_start_utc = on.and_time(NaiveTime::MIN).and_utc() - Duration::hours(7);
+    let day_end_utc =
+        (on + Duration::days(1)).and_time(NaiveTime::MIN).and_utc() - Duration::hours(7);
+    let week_start_utc = week_start.and_time(NaiveTime::MIN).and_utc() - Duration::hours(7);
+    let week_end_utc = week_end_excl.and_time(NaiveTime::MIN).and_utc() - Duration::hours(7);
 
     let run_rows: Vec<(Uuid, Uuid, String, DateTime<Utc>)> = sqlx::query_as(
         "SELECT id, chain_id, status, measured_at
@@ -1588,6 +1582,9 @@ pub(super) async fn manual_lock(
         .await
         .map_err(database_error)?
     } else {
+        let chain_id = req
+            .chain_id
+            .ok_or_else(|| ApiError::validation("Cần cung cấp schedule_id hoặc chain_id."))?;
         sqlx::query_as(
             "SELECT s.id, s.equipment_id, s.chain_id, s.is_active, s.hard_lock_active
              FROM public.iqc_schedules s
@@ -1595,7 +1592,7 @@ pub(super) async fn manual_lock(
              WHERE s.tenant_id = $1 AND s.chain_id = $2 AND NOT c.is_deleted FOR UPDATE OF s",
         )
         .bind(tenant_id)
-        .bind(req.chain_id.expect("checked xor"))
+        .bind(chain_id)
         .fetch_optional(tx.tx_mut().as_mut())
         .await
         .map_err(database_error)?

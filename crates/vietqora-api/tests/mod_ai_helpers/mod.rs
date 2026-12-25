@@ -275,6 +275,47 @@ pub async fn seed_viewer_security_fixture(
     }
 }
 
+pub struct SavedTenantAiModes(Vec<(Uuid, String)>);
+
+/// Tạm chuyển các tenant chỉ định về `SYSTEM_DEFAULT` để test mock LLM không bị ảnh hưởng bởi
+/// khóa BYOK thật trên DB local, đồng thời bảo toàn nguyên vẹn `api_key_enc` và khôi phục lại sau test.
+pub async fn isolate_tenant_ai_default(db: &sqlx::PgPool, tenants: &[Uuid]) -> SavedTenantAiModes {
+    let mut saved = Vec::new();
+    for &tenant_id in tenants {
+        let prev: Option<String> =
+            sqlx::query_scalar("SELECT mode FROM public.tenant_ai_settings WHERE tenant_id = $1")
+                .bind(tenant_id)
+                .fetch_optional(db)
+                .await
+                .unwrap_or(None);
+        if let Some(mode) = prev
+            && mode != "SYSTEM_DEFAULT"
+        {
+            let _ = sqlx::query(
+                "UPDATE public.tenant_ai_settings SET mode = 'SYSTEM_DEFAULT' WHERE tenant_id = $1",
+            )
+            .bind(tenant_id)
+            .execute(db)
+            .await;
+            saved.push((tenant_id, mode));
+        }
+    }
+    SavedTenantAiModes(saved)
+}
+
+impl SavedTenantAiModes {
+    pub async fn restore(self, db: &sqlx::PgPool) {
+        for (tenant_id, mode) in self.0 {
+            let _ =
+                sqlx::query("UPDATE public.tenant_ai_settings SET mode = $2 WHERE tenant_id = $1")
+                    .bind(tenant_id)
+                    .bind(mode)
+                    .execute(db)
+                    .await;
+        }
+    }
+}
+
 pub async fn cleanup_viewer_security_fixture(db: &sqlx::PgPool, f: &ViewerSecurityFixture) {
     let _ = sqlx::query("DELETE FROM public.sop_documents WHERE id = ANY($1)")
         .bind(f.sop_ids.as_slice())

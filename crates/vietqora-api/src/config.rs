@@ -2,11 +2,12 @@
 //!
 //! Chỉ đọc theo tên biến chuẩn trong `.env.example`, tuyệt đối không hardcode bí mật.
 
-use std::net::{IpAddr, SocketAddr};
+use std::net::SocketAddr;
 
 use vietqora_storage::StorageConfig;
 
 pub use crate::config_ai::{AiConfig, AiProviderKind, DEFAULT_AI_DAILY_QUOTA};
+use crate::trusted_proxy::TrustedProxyNet;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum ConfigError {
@@ -29,7 +30,7 @@ pub struct Config {
     pub storage: Option<StorageConfig>,
     pub ai: Option<AiConfig>,
     pub cors_allowed_origins: Vec<String>,
-    pub trusted_proxy_ips: Vec<IpAddr>,
+    pub trusted_proxy_ips: Vec<TrustedProxyNet>,
     pub rate_limit_max_per_min: Option<usize>,
     pub database_max_connections: u32,
     pub rust_log: String,
@@ -141,6 +142,25 @@ impl Config {
                 if let Some(bucket) = var("S3_BUCKET") {
                     cfg.bucket = bucket;
                 }
+                if let Some(public_endpoint) = var("S3_PUBLIC_ENDPOINT") {
+                    let trimmed = public_endpoint.trim();
+                    let valid_scheme = if is_dev_or_test {
+                        trimmed.starts_with("https://") || trimmed.starts_with("http://")
+                    } else {
+                        trimmed.starts_with("https://")
+                    };
+                    if !valid_scheme {
+                        return Err(ConfigError::Invalid {
+                            name: "S3_PUBLIC_ENDPOINT",
+                            reason: if is_dev_or_test {
+                                "phải bắt đầu bằng http:// hoặc https://".to_owned()
+                            } else {
+                                "ở môi trường production bắt buộc phải dùng https://".to_owned()
+                            },
+                        });
+                    }
+                    cfg = cfg.with_public_endpoint(trimmed);
+                }
                 Some(cfg)
             }
             (None, _, _) => return Err(ConfigError::Missing("S3_ENDPOINT")),
@@ -164,12 +184,10 @@ impl Config {
                 .map(str::trim)
                 .filter(|value| !value.is_empty())
                 .map(|value| {
-                    value
-                        .parse::<IpAddr>()
-                        .map_err(|error| ConfigError::Invalid {
-                            name: "TRUSTED_PROXY_IPS",
-                            reason: error.to_string(),
-                        })
+                    TrustedProxyNet::parse(value).map_err(|reason| ConfigError::Invalid {
+                        name: "TRUSTED_PROXY_IPS",
+                        reason,
+                    })
                 })
                 .collect::<Result<Vec<_>, _>>()?,
         };
@@ -319,5 +337,43 @@ mod tests {
             ("TOTP_ENC_KEY", &"ab".repeat(32)),
         ]));
         assert!(ok.is_ok());
+    }
+
+    #[test]
+    fn trusted_proxy_ips_accepts_cidr_and_s3_public_endpoint_requires_https_in_prod() {
+        let cfg = Config::from_lookup(lookup(&[
+            ("APP_ENV", "production"),
+            ("DATABASE_URL", "postgres://x"),
+            ("TOTP_ENC_KEY", &"ab".repeat(32)),
+            ("TRUSTED_PROXY_IPS", "172.16.0.0/12, 127.0.0.1, fd00::/8"),
+            ("S3_ENDPOINT", "http://minio:9000"),
+            ("S3_PUBLIC_ENDPOINT", "https://s3.vietqora.example.vn"),
+            ("S3_ACCESS_KEY", "ak"),
+            ("S3_SECRET_KEY", "sk"),
+        ]))
+        .unwrap();
+        assert_eq!(cfg.trusted_proxy_ips.len(), 3);
+        assert_eq!(
+            cfg.storage.as_ref().unwrap().presign_endpoint(),
+            "https://s3.vietqora.example.vn"
+        );
+        assert_eq!(cfg.storage.as_ref().unwrap().endpoint, "http://minio:9000");
+
+        let bad_pub = Config::from_lookup(lookup(&[
+            ("APP_ENV", "production"),
+            ("DATABASE_URL", "postgres://x"),
+            ("TOTP_ENC_KEY", &"ab".repeat(32)),
+            ("S3_ENDPOINT", "http://minio:9000"),
+            ("S3_PUBLIC_ENDPOINT", "http://insecure.example.vn"),
+            ("S3_ACCESS_KEY", "ak"),
+            ("S3_SECRET_KEY", "sk"),
+        ]));
+        assert!(matches!(
+            bad_pub,
+            Err(ConfigError::Invalid {
+                name: "S3_PUBLIC_ENDPOINT",
+                ..
+            })
+        ));
     }
 }

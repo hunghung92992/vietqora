@@ -1,6 +1,5 @@
 //! Trạng thái dùng chung giữa các handler Axum.
 
-use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -14,6 +13,7 @@ use crate::auth::{AuthSecurityStore, GoTrueClient, JwksVerifier, TotpCrypto};
 use crate::config::{Config, DEFAULT_AI_DAILY_QUOTA};
 use crate::routes::assistant::provider::{LlmProvider, build_provider};
 use crate::security_mw::RateLimiter;
+use crate::trusted_proxy::TrustedProxyNet;
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct AlertEvent {
@@ -54,7 +54,7 @@ pub struct AppState {
     pub ai_daily_quota: i32,
     pub ai_allow_local_base_url: bool,
     pub cookie_secure: bool,
-    pub trusted_proxy_ips: Arc<Vec<IpAddr>>,
+    pub trusted_proxy_ips: Arc<Vec<TrustedProxyNet>>,
     pub rate_limiter: Arc<RateLimiter>,
     pub alert_events: AlertEventHub,
 }

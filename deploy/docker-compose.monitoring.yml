@@ -1,10 +1,8 @@
 # VIETQORA v3.0-RS — Monitoring Stack (Prometheus + Blackbox + Alertmanager->Telegram + Loki/Promtail + Grafana)
-# Cách chạy (sau khi chạy docker-compose.prod.yml):
-#   docker compose -f deploy/docker-compose.monitoring.yml --env-file deploy/.env.prod up -d
-#
 # Nguyên tắc bảo mật:
-# - Mọi UI giám sát (Grafana, Prometheus, Alertmanager) CHỈ bind 127.0.0.1 (truy cập qua SSH tunnel / VPN).
-# - Promtail lọc Zero-PII (CCCD/SĐT/HL7 PID|) trước khi đẩy log sang Loki.
+# - Mọi UI giám sát CHỈ bind 127.0.0.1 (truy cập qua SSH tunnel / VPN).
+# - Promtail KHÔNG mount `/var/run/docker.sock` (chỉ đọc tệp log container ở chế độ read-only).
+# - Mọi service đều có giới hạn tài nguyên (RAM/CPU/PIDs), non-root user và healthcheck.
 
 name: vietqora-monitoring
 
@@ -13,6 +11,7 @@ services:
     image: prom/prometheus:v3.2.1
     container_name: vietqora-prometheus
     restart: unless-stopped
+    user: "65534:65534"
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
       - "--storage.tsdb.path=/prometheus"
@@ -23,10 +22,18 @@ services:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
       - prometheus_data:/prometheus
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 128
     cap_drop:
       - ALL
     security_opt:
       - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9090/-/healthy >/dev/null || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
     networks:
       - monitoring
       - vietqora_edge
@@ -35,15 +42,24 @@ services:
     image: prom/blackbox-exporter:v0.25.0
     container_name: vietqora-blackbox
     restart: unless-stopped
+    user: "65534:65534"
     command:
       - "--config.file=/etc/blackbox_exporter/config.yml"
     volumes:
       - ./monitoring/blackbox.yml:/etc/blackbox_exporter/config.yml:ro
     read_only: true
+    mem_limit: 128m
+    cpus: 0.5
+    pids_limit: 64
     cap_drop:
       - ALL
     security_opt:
       - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9115/health >/dev/null || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
     networks:
       - monitoring
       - vietqora_edge
@@ -52,6 +68,7 @@ services:
     image: prom/alertmanager:v0.28.1
     container_name: vietqora-alertmanager
     restart: unless-stopped
+    user: "65534:65534"
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
@@ -69,10 +86,18 @@ services:
     read_only: true
     tmpfs:
       - /tmp
+    mem_limit: 128m
+    cpus: 0.5
+    pids_limit: 64
     cap_drop:
       - ALL
     security_opt:
       - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9093/-/healthy >/dev/null || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 3
     networks:
       - monitoring
 
@@ -80,14 +105,23 @@ services:
     image: grafana/loki:3.4.2
     container_name: vietqora-loki
     restart: unless-stopped
+    user: "10001:10001"
     command: ["-config.file=/etc/loki/loki-config.yml"]
     volumes:
       - ./monitoring/loki-config.yml:/etc/loki/loki-config.yml:ro
       - loki_data:/loki
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 128
     cap_drop:
       - ALL
     security_opt:
       - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3100/ready >/dev/null || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
     networks:
       - monitoring
 
@@ -95,17 +129,30 @@ services:
     image: grafana/promtail:3.4.2
     container_name: vietqora-promtail
     restart: unless-stopped
+    # Không mount /var/run/docker.sock — chỉ đọc tệp JSON log ở chế độ read-only để cô lập quyền host
+    user: "${PROMTAIL_UID_GID:-10001:10001}"
     command: ["-config.file=/etc/promtail/promtail-config.yml"]
     volumes:
       - ./monitoring/promtail-config.yml:/etc/promtail/promtail-config.yml:ro
       - /var/lib/docker/containers:/var/lib/docker/containers:ro
-      - /var/run/docker.sock:/var/run/docker.sock:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
     cap_drop:
       - ALL
     security_opt:
       - no-new-privileges:true
     depends_on:
-      - loki
+      loki:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9080/ready >/dev/null || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
     networks:
       - monitoring
 
@@ -113,6 +160,7 @@ services:
     image: grafana/grafana:11.5.2
     container_name: vietqora-grafana
     restart: unless-stopped
+    user: "472:472"
     ports:
       - "127.0.0.1:3001:3000"
     environment:
@@ -123,13 +171,23 @@ services:
     volumes:
       - ./monitoring/grafana/provisioning/datasources/datasources.yml:/etc/grafana/provisioning/datasources/datasources.yml:ro
       - grafana_data:/var/lib/grafana
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 128
     cap_drop:
       - ALL
     security_opt:
       - no-new-privileges:true
     depends_on:
-      - prometheus
-      - loki
+      prometheus:
+        condition: service_healthy
+      loki:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health >/dev/null || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
     networks:
       - monitoring
 

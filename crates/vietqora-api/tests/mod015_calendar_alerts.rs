@@ -290,7 +290,23 @@ async fn mod015_cross_lab_viewer_rbac_handover_plan_ics_and_zero_pii() {
     );
 
     // Annual plan LOCKED SHA-256 + block edit after lock
-    let year = 2032 + i16::from(Uuid::new_v4().as_bytes()[0] % 80);
+    let (_, existing_plans) = req(
+        &app,
+        Method::GET,
+        "/api/v1/calendar/annual-plans",
+        Some(&admin),
+        None,
+    )
+    .await;
+    let used_years: std::collections::HashSet<i16> = existing_plans["data"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|p| p["plan_year"].as_i64().and_then(|y| i16::try_from(y).ok()))
+        .collect();
+    let year = (2032..=2200)
+        .find(|y| !used_years.contains(y))
+        .expect("available annual plan test year in 2032..=2200");
     assert_eq!(req(&app, Method::PUT, &format!("/api/v1/calendar/annual-plans/{year}"), Some(&admin), Some(json!({"title":"Ke hoach chat luong 2031","items_json":[{"name":"IQC","months":[1,4,7,10]}]}))).await.0, StatusCode::OK);
     let (st_ap, ap) = req(
         &app,

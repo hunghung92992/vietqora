@@ -40,17 +40,12 @@ pub(super) struct DateWindow {
 
 impl DateWindow {
     pub(super) fn start_utc(&self) -> DateTime<Utc> {
-        self.from
-            .and_hms_opt(0, 0, 0)
-            .expect("valid midnight")
-            .and_utc()
-            - Duration::hours(7)
+        self.from.and_time(chrono::NaiveTime::MIN).and_utc() - Duration::hours(7)
     }
 
     pub(super) fn end_exclusive_utc(&self) -> DateTime<Utc> {
         (self.to + Duration::days(1))
-            .and_hms_opt(0, 0, 0)
-            .expect("valid midnight")
+            .and_time(chrono::NaiveTime::MIN)
             .and_utc()
             - Duration::hours(7)
     }

@@ -14,13 +14,15 @@ use vietqora_api::routes::assistant::provider::LlmProvider;
 
 use helpers::{
     LAB_A_ID, LAB_B_ID, build_app, cleanup_viewer_security_fixture, count_messages_and_quota,
-    login_token, make_mock, meta_conv_id, mock_text_resp, mock_tool_resp,
-    seed_viewer_security_fixture, send_json, send_sse,
+    isolate_tenant_ai_default, login_token, make_mock, meta_conv_id, mock_text_resp,
+    mock_tool_resp, seed_viewer_security_fixture, send_json, send_sse,
 };
 
 #[tokio::test]
 async fn status_returns_disabled_when_ai_unconfigured() {
-    let (app, _state) = build_app(None, 100);
+    let (app, state) = build_app(None, 100);
+    let lab_a = Uuid::parse_str(LAB_A_ID).unwrap();
+    let saved_ai = isolate_tenant_ai_default(&state.db, &[lab_a]).await;
     let token = login_token(&app, "LABA-KTV").await;
 
     let (st, body) = send_json(
@@ -31,10 +33,6 @@ async fn status_returns_disabled_when_ai_unconfigured() {
         None,
     )
     .await;
-    assert_eq!(st, StatusCode::OK, "status lỗi: {body}");
-    assert_eq!(body["data"]["enabled"], false);
-    assert_eq!(body["data"]["phase"], "AI-1");
-
     let (chat_st, _) = send_json(
         &app,
         Method::POST,
@@ -43,6 +41,11 @@ async fn status_returns_disabled_when_ai_unconfigured() {
         Some(json!({ "message": "Tóm tắt ca trực" })),
     )
     .await;
+    saved_ai.restore(&state.db).await;
+
+    assert_eq!(st, StatusCode::OK, "status lỗi: {body}");
+    assert_eq!(body["data"]["enabled"], false);
+    assert_eq!(body["data"]["phase"], "AI-1");
     assert_eq!(chat_st, StatusCode::SERVICE_UNAVAILABLE);
 }
 
@@ -93,7 +96,9 @@ async fn chat_blocks_zero_pii_before_db_and_llm() {
 async fn conversation_isolation_cross_lab_and_same_lab_users() {
     let mock = make_mock(vec![mock_text_resp("Hội thoại riêng của KTV Lab A")]);
     let provider: Arc<dyn LlmProvider> = mock.clone();
-    let (app, _state) = build_app(Some(provider), 100);
+    let (app, state) = build_app(Some(provider), 100);
+    let lab_a = Uuid::parse_str(LAB_A_ID).unwrap();
+    let saved_ai = isolate_tenant_ai_default(&state.db, &[lab_a]).await;
 
     let ktv_a = login_token(&app, "LABA-KTV").await;
     let adm_a = login_token(&app, "LABA-ADM").await;
@@ -105,6 +110,7 @@ async fn conversation_isolation_cross_lab_and_same_lab_users() {
         json!({ "message": "Giải thích Westgard 1-3s" }),
     )
     .await;
+    saved_ai.restore(&state.db).await;
     assert_eq!(st, StatusCode::OK);
     let conv_id = meta_conv_id(&events);
 
@@ -181,6 +187,7 @@ async fn viewer_can_chat_and_financial_and_draft_sop_and_void_eqa_are_hidden() {
     let provider: Arc<dyn LlmProvider> = mock.clone();
     let (app, state) = build_app(Some(provider), 100);
     let lab_a = Uuid::parse_str(LAB_A_ID).unwrap();
+    let saved_ai = isolate_tenant_ai_default(&state.db, &[lab_a]).await;
     let fixture = seed_viewer_security_fixture(&state.db, lab_a, &tag).await;
 
     let viewer_a = login_token(&app, "LABA-VWR").await;
@@ -193,6 +200,7 @@ async fn viewer_can_chat_and_financial_and_draft_sop_and_void_eqa_are_hidden() {
 
     // Dọn dẹp fixture trước khi assert để bảo đảm an toàn khi test thất bại
     cleanup_viewer_security_fixture(&state.db, &fixture).await;
+    saved_ai.restore(&state.db).await;
 
     assert_eq!(st, StatusCode::OK);
     assert!(events.iter().any(|(ev, _)| ev == "done"));
@@ -228,6 +236,7 @@ async fn quota_enforced_atomically_under_concurrency() {
     let provider: Arc<dyn LlmProvider> = mock.clone();
     let (app, state) = build_app(Some(provider), 1);
     let lab_b = Uuid::parse_str(LAB_B_ID).unwrap();
+    let saved_ai = isolate_tenant_ai_default(&state.db, &[lab_b]).await;
 
     sqlx::query(
         "UPDATE public.ai_usage_daily SET request_count = 0, tokens_total = 0 WHERE tenant_id = $1 AND usage_date = (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date",
@@ -241,6 +250,7 @@ async fn quota_enforced_atomically_under_concurrency() {
     let req1 = send_sse(&app, &ktv_b, json!({ "message": "Hỏi đồng thời 1" }));
     let req2 = send_sse(&app, &ktv_b, json!({ "message": "Hỏi đồng thời 2" }));
     let ((st1, _, ev1), (st2, _, ev2)) = tokio::join!(req1, req2);
+    saved_ai.restore(&state.db).await;
 
     let mut statuses = [st1, st2];
     statuses.sort();
@@ -264,7 +274,9 @@ async fn sse_stream_returns_meta_tool_delta_citations_done_and_caps_tool_rounds(
     };
     let mock = make_mock(vec![loop_call(), loop_call(), loop_call(), loop_call()]);
     let provider: Arc<dyn LlmProvider> = mock.clone();
-    let (app, _state) = build_app(Some(provider), 100);
+    let (app, state) = build_app(Some(provider), 100);
+    let lab_a = Uuid::parse_str(LAB_A_ID).unwrap();
+    let saved_ai = isolate_tenant_ai_default(&state.db, &[lab_a]).await;
     let ktv_a = login_token(&app, "LABA-KTV").await;
 
     let (st, cache_ctrl, events) = send_sse(
@@ -273,6 +285,7 @@ async fn sse_stream_returns_meta_tool_delta_citations_done_and_caps_tool_rounds(
         json!({ "message": "Hướng dẫn xử lý Hard-Lock IQC", "current_route": "/iqc" }),
     )
     .await;
+    saved_ai.restore(&state.db).await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(cache_ctrl, "no-store");
 

@@ -4,6 +4,7 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::time::Instant;
 
 use axum::http::{HeaderMap, HeaderValue};
+use vietqora_api::TrustedProxyNet;
 use vietqora_api::routes::auth::extract_client_ip_with_trust;
 use vietqora_api::security_mw::RateLimiter;
 use vietqora_domain::{ErrorCode, ZeroPiiString};
@@ -13,13 +14,20 @@ fn forwarded_headers_are_ignored_for_untrusted_peer() {
     let mut headers = HeaderMap::new();
     headers.insert("x-forwarded-for", HeaderValue::from_static("198.51.100.10"));
     let peer: IpAddr = Ipv4Addr::new(203, 0, 113, 5).into();
-    let trusted: IpAddr = Ipv4Addr::new(203, 0, 113, 6).into();
+    let trusted_ip: IpAddr = Ipv4Addr::new(203, 0, 113, 6).into();
+    let trusted = TrustedProxyNet::from(trusted_ip);
     assert_eq!(
         extract_client_ip_with_trust(&headers, Some(peer), &[trusted]),
         Some(peer.to_string())
     );
     assert_eq!(
-        extract_client_ip_with_trust(&headers, Some(trusted), &[trusted]),
+        extract_client_ip_with_trust(&headers, Some(trusted_ip), &[trusted]),
+        Some("198.51.100.10".to_owned())
+    );
+    let docker_cidr = TrustedProxyNet::parse("172.16.0.0/12").expect("valid CIDR");
+    let nginx_peer: IpAddr = Ipv4Addr::new(172, 18, 0, 4).into();
+    assert_eq!(
+        extract_client_ip_with_trust(&headers, Some(nginx_peer), &[docker_cidr]),
         Some("198.51.100.10".to_owned())
     );
 }

@@ -19,7 +19,8 @@ use vietqora_api::routes::assistant::provider::LlmProvider;
 
 use helpers::{
     LAB_A_ID, LAB_B_ID, build_app, cleanup_viewer_security_fixture, count_messages_and_quota,
-    login_token, make_mock, mock_text_resp, seed_viewer_security_fixture, send_json,
+    isolate_tenant_ai_default, login_token, make_mock, mock_text_resp,
+    seed_viewer_security_fixture, send_json,
 };
 use im_helpers::{
     TOKENS_URL, assert_mcp_protocol_suite, assert_no_financial_or_hidden_leak,
@@ -137,7 +138,9 @@ async fn cross_tenant_isolation_on_im_query_and_mcp() {
     let mock = make_security_tool_mock(&tag, "Chỉ đọc dữ liệu của Lab A.");
     let provider: Arc<dyn LlmProvider> = mock.clone();
     let (app, state) = build_app(Some(provider), 100);
+    let lab_a = Uuid::parse_str(LAB_A_ID).unwrap();
     let lab_b = Uuid::parse_str(LAB_B_ID).unwrap();
+    let saved_ai = isolate_tenant_ai_default(&state.db, &[lab_a, lab_b]).await;
     let fixture_b = seed_viewer_security_fixture(&state.db, lab_b, &tag).await;
     let adm_a = login_token(&app, "LABA-ADM").await;
     let (tok_id, raw_tok_a) = create_im_token(&app, &adm_a, "Bot Cach Ly Lab A").await;
@@ -146,6 +149,7 @@ async fn cross_tenant_isolation_on_im_query_and_mcp() {
     let (st_q, q_body) = im_query(&app, Some(&raw_tok_a), "Kiểm tra kho và SOP").await;
     cleanup_viewer_security_fixture(&state.db, &fixture_b).await;
     let _ = revoke_im_token(&app, &adm_a, &tok_id).await;
+    saved_ai.restore(&state.db).await;
 
     assert_eq!(st_q, StatusCode::OK);
     assert!(
@@ -218,6 +222,7 @@ async fn hides_financial_draft_obsolete_sop_and_void_eqa_on_query_and_mcp() {
     let provider: Arc<dyn LlmProvider> = mock.clone();
     let (app, state) = build_app(Some(provider), 100);
     let lab_a = Uuid::parse_str(LAB_A_ID).unwrap();
+    let saved_ai = isolate_tenant_ai_default(&state.db, &[lab_a]).await;
     let fixture = seed_viewer_security_fixture(&state.db, lab_a, &tag).await;
     let adm_a = login_token(&app, "LABA-ADM").await;
     let (tok_id, raw_tok) = create_im_token(&app, &adm_a, "Bot ReadOnly Guard").await;
@@ -226,6 +231,7 @@ async fn hides_financial_draft_obsolete_sop_and_void_eqa_on_query_and_mcp() {
     let (st_q, q_body) = im_query(&app, Some(&raw_tok), "Kiểm tra kho, SOP và EQA").await;
     cleanup_viewer_security_fixture(&state.db, &fixture).await;
     let _ = revoke_im_token(&app, &adm_a, &tok_id).await;
+    saved_ai.restore(&state.db).await;
 
     assert_eq!(st_q, StatusCode::OK);
     assert!(
@@ -253,6 +259,7 @@ async fn atomic_daily_quota_enforced_across_im_query_and_mcp() {
     let provider: Arc<dyn LlmProvider> = mock.clone();
     let (app, state) = build_app(Some(provider), 1);
     let lab_b = Uuid::parse_str(LAB_B_ID).unwrap();
+    let saved_ai = isolate_tenant_ai_default(&state.db, &[lab_b]).await;
     let adm_b = login_token(&app, "LABB-ADM").await;
     let (tok_id, raw_tok_b) = create_im_token(&app, &adm_b, "Bot Quota B").await;
     reset_today_quota(&state.db, lab_b).await;
@@ -268,6 +275,7 @@ async fn atomic_daily_quota_enforced_across_im_query_and_mcp() {
         im_query(&app, Some(&raw_tok_b), "Giải thích Westgard"),
     );
     let _ = revoke_im_token(&app, &adm_b, &tok_id).await;
+    saved_ai.restore(&state.db).await;
 
     let mut statuses = [st1, st2];
     statuses.sort();
@@ -277,14 +285,15 @@ async fn atomic_daily_quota_enforced_across_im_query_and_mcp() {
 #[tokio::test]
 async fn mcp_handshake_lists_9_tools_and_blocks_unknown_methods_and_write_tools() {
     let (app, state) = build_app(None, 100);
-    reset_today_quota(&state.db, Uuid::parse_str(LAB_A_ID).unwrap()).await;
+    let lab_a = Uuid::parse_str(LAB_A_ID).unwrap();
+    let saved_ai = isolate_tenant_ai_default(&state.db, &[lab_a]).await;
+    reset_today_quota(&state.db, lab_a).await;
     let adm_a = login_token(&app, "LABA-ADM").await;
     let (tok_id, raw_tok) = create_im_token(&app, &adm_a, "Bot MCP Handshake").await;
 
-    assert_eq!(
-        im_query(&app, Some(&raw_tok), "Xin chào").await.0,
-        StatusCode::SERVICE_UNAVAILABLE
-    );
+    let query_status = im_query(&app, Some(&raw_tok), "Xin chào").await.0;
     assert_mcp_protocol_suite(&app, &raw_tok).await;
     let _ = revoke_im_token(&app, &adm_a, &tok_id).await;
+    saved_ai.restore(&state.db).await;
+    assert_eq!(query_status, StatusCode::SERVICE_UNAVAILABLE);
 }

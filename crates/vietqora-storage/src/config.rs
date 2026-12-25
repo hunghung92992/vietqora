@@ -17,7 +17,11 @@ pub const DEFAULT_LOGO_GET_TTL_SECS: u64 = 1800;
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct StorageConfig {
+    /// Endpoint nội bộ dùng cho thao tác server-to-server (`HEAD`, `GET` verify, `CopyObject`, `DELETE`).
     pub endpoint: String,
+    /// Endpoint công khai (HTTPS) dùng để ký Presigned PUT/GET trả về cho trình duyệt (tùy chọn).
+    /// Khi `None`, mặc định dùng `endpoint`.
+    pub public_endpoint: Option<String>,
     pub bucket: String,
     pub region: String,
     pub access_key: String,
@@ -35,6 +39,7 @@ impl StorageConfig {
     ) -> Self {
         Self {
             endpoint: endpoint.into().trim_end_matches('/').to_owned(),
+            public_endpoint: None,
             bucket: DEFAULT_BUCKET.to_owned(),
             region: region.into(),
             access_key: access_key.into(),
@@ -43,6 +48,24 @@ impl StorageConfig {
             presign_get_ttl_secs: DEFAULT_GET_TTL_SECS,
         }
     }
+
+    pub fn with_public_endpoint(mut self, public_endpoint: impl Into<String>) -> Self {
+        let trimmed = public_endpoint
+            .into()
+            .trim()
+            .trim_end_matches('/')
+            .to_owned();
+        self.public_endpoint = if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed)
+        };
+        self
+    }
+
+    pub fn presign_endpoint(&self) -> &str {
+        self.public_endpoint.as_deref().unwrap_or(&self.endpoint)
+    }
 }
 
 // Không bao giờ in `access_key` hay `secret_key` ra log.
@@ -50,6 +73,7 @@ impl fmt::Debug for StorageConfig {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("StorageConfig")
             .field("endpoint", &self.endpoint)
+            .field("public_endpoint", &self.public_endpoint)
             .field("bucket", &self.bucket)
             .field("region", &self.region)
             .field("access_key", &"<redacted>")

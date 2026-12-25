@@ -8,6 +8,7 @@ pub mod config_ai;
 pub mod routes;
 pub mod security_mw;
 pub mod state;
+pub mod trusted_proxy;
 
 use crate::security_mw::{normalize_payload_limit, request_timeout, security_rate_limit};
 use axum::Router;
@@ -21,6 +22,7 @@ use tower_http::trace::TraceLayer;
 
 pub use config::Config;
 pub use state::AppState;
+pub use trusted_proxy::TrustedProxyNet;
 
 /// Dựng router đầy đủ (public routes + protected `/api/v1` + middleware CORS & Tracing).
 ///

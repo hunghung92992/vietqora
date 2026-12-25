@@ -100,7 +100,7 @@ pub struct SignedCopyRequest {
     pub authorization: String,
 }
 
-/// Ký AWS Signature Version 4 Query-String Presigned URL (tương thích Supabase Storage S3 / MinIO).
+/// Ký AWS Signature Version 4 Query-String Presigned URL cho thao tác nội bộ phía server (`endpoint`).
 pub fn sign_presigned_url(
     cfg: &StorageConfig,
     method: PresignMethod,
@@ -108,10 +108,20 @@ pub fn sign_presigned_url(
     expires_secs: u64,
     now: DateTime<Utc>,
 ) -> Result<String, ApiError> {
-    sign_presigned_url_inner(cfg, method, s3_key, None, None, None, expires_secs, now)
+    sign_presigned_url_inner(
+        cfg,
+        &cfg.endpoint,
+        method,
+        s3_key,
+        None,
+        None,
+        None,
+        expires_secs,
+        now,
+    )
 }
 
-/// Ký Presigned PUT URL khóa chặt header `content-type` trong `X-Amz-SignedHeaders`.
+/// Ký Presigned PUT URL cho trình duyệt (dùng `S3_PUBLIC_ENDPOINT` nếu có), khóa chặt `content-type`.
 pub fn sign_presigned_put_url(
     cfg: &StorageConfig,
     s3_key: &str,
@@ -122,6 +132,7 @@ pub fn sign_presigned_put_url(
     let ct = content_type.trim().to_ascii_lowercase();
     sign_presigned_url_inner(
         cfg,
+        cfg.presign_endpoint(),
         PresignMethod::Put,
         s3_key,
         Some(&ct),
@@ -132,7 +143,7 @@ pub fn sign_presigned_put_url(
     )
 }
 
-/// Ký Presigned GET URL kèm `response-content-disposition=attachment` (chống XSS inline trên trình duyệt).
+/// Ký Presigned GET URL cho trình duyệt kèm `response-content-disposition=attachment` (chống XSS inline).
 pub fn sign_presigned_get_attachment_url(
     cfg: &StorageConfig,
     s3_key: &str,
@@ -154,6 +165,7 @@ pub fn sign_presigned_get_attachment_url(
     });
     sign_presigned_url_inner(
         cfg,
+        cfg.presign_endpoint(),
         PresignMethod::Get,
         s3_key,
         None,
@@ -176,6 +188,7 @@ pub fn sign_presigned_get_inline_image_url(
     let ct = response_content_type.trim().to_ascii_lowercase();
     sign_presigned_url_inner(
         cfg,
+        cfg.presign_endpoint(),
         PresignMethod::Get,
         s3_key,
         None,
@@ -189,6 +202,7 @@ pub fn sign_presigned_get_inline_image_url(
 #[allow(clippy::too_many_arguments)]
 fn sign_presigned_url_inner(
     cfg: &StorageConfig,
+    endpoint: &str,
     method: PresignMethod,
     s3_key: &str,
     signed_content_type: Option<&str>,
@@ -203,7 +217,7 @@ fn sign_presigned_url_inner(
         ));
     }
 
-    let (scheme, host, canonical_host, base_path) = parse_endpoint_parts(&cfg.endpoint)?;
+    let (scheme, host, canonical_host, base_path) = parse_endpoint_parts(endpoint)?;
     let canonical_uri = build_canonical_uri(base_path, &cfg.bucket, s3_key);
 
     let amz_date = now.format("%Y%m%dT%H%M%SZ").to_string();
@@ -437,5 +451,36 @@ mod tests {
         // Chặn TTL bằng 0 hoặc vượt quá 7 ngày
         assert!(sign_presigned_url(&cfg, PresignMethod::Get, "a/b.pdf", 0, now).is_err());
         assert!(sign_presigned_url(&cfg, PresignMethod::Get, "a/b.pdf", 700_000, now).is_err());
+    }
+
+    #[test]
+    fn browser_presign_uses_public_endpoint_while_internal_ops_use_internal_endpoint() {
+        let cfg = StorageConfig::new("http://minio:9000", "ap-southeast-1", "ak", "sk")
+            .with_public_endpoint("https://s3.vietqora.example.vn/");
+        let now = Utc.with_ymd_and_hms(2026, 12, 25, 12, 0, 0).unwrap();
+
+        let put_url =
+            sign_presigned_put_url(&cfg, "t1/_staging/a.pdf", "application/pdf", 120, now).unwrap();
+        assert!(
+            put_url
+                .starts_with("https://s3.vietqora.example.vn/vietqora-evidence/t1/_staging/a.pdf?")
+        );
+
+        let get_url =
+            sign_presigned_get_attachment_url(&cfg, "t1/a.pdf", Some("a.pdf"), 120, now).unwrap();
+        assert!(get_url.starts_with("https://s3.vietqora.example.vn/vietqora-evidence/t1/a.pdf?"));
+
+        let head_url = sign_presigned_url(&cfg, PresignMethod::Head, "t1/a.pdf", 60, now).unwrap();
+        assert!(head_url.starts_with("http://minio:9000/vietqora-evidence/t1/a.pdf?"));
+
+        let copy = sign_copy_object_request(
+            &cfg,
+            "t1/_staging/a.pdf",
+            "t1/a.pdf",
+            "application/pdf",
+            now,
+        )
+        .unwrap();
+        assert_eq!(copy.url, "http://minio:9000/vietqora-evidence/t1/a.pdf");
     }
 }

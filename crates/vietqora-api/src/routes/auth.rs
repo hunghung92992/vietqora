@@ -1589,10 +1589,10 @@ async fn record_auth_audit(
 pub fn extract_client_ip_with_trust(
     headers: &HeaderMap,
     peer_ip: Option<IpAddr>,
-    trusted_proxies: &[IpAddr],
+    trusted_proxies: &[crate::trusted_proxy::TrustedProxyNet],
 ) -> Option<String> {
     let peer = peer_ip?;
-    if trusted_proxies.contains(&peer) {
+    if crate::trusted_proxy::is_trusted_proxy(trusted_proxies, peer) {
         if let Some(xff) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
             if let Some(client) = xff
                 .split(',')
