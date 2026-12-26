@@ -25,5 +25,6 @@ pub mod mod015;
 pub mod mod017_admin;
 pub mod mod018_audit;
 pub mod reports;
+pub mod site_settings;
 pub mod super_labs;
 pub mod validation;

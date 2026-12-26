@@ -16,7 +16,7 @@ use vietqora_domain::{ApiError, ApiResponse};
 use crate::routes::{
     assistant, auth, dashboard, documents, eqa, files, hiv_dossier, iqc, iso2429, knowledge,
     mod003_catalogs, mod003_lis_maps, mod011_capa, mod014_equipment, mod014_inventory, mod015,
-    mod017_admin, mod018_audit, reports, super_labs, validation,
+    mod017_admin, mod018_audit, reports, site_settings, super_labs, validation,
 };
 use crate::state::AppState;
 
@@ -27,6 +27,7 @@ pub fn router() -> Router<AppState> {
         .merge(dashboard::router())
         .merge(documents::router())
         .merge(reports::router())
+        .merge(site_settings::super_router())
         .merge(super_labs::router())
         .merge(mod003_catalogs::router())
         .merge(iqc::router())

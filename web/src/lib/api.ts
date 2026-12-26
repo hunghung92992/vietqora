@@ -1,3 +1,4 @@
+import type { SiteSettings } from "@/lib/site-compliance";
 import type {
   Activate2faResponse,
   AdminUserDto,
@@ -851,6 +852,23 @@ export const apiClient = {
         suppressGlobalAuthEvents: true,
       },
     ),
+
+  // Public & Super Admin global site settings
+  getPublicSiteSettings: () =>
+    apiRequest<SiteSettings>("/public/site-settings", {
+      method: "GET",
+      skipAuth: true,
+      suppressGlobalAuthEvents: true,
+    }),
+
+  getSuperSiteSettings: () =>
+    apiRequest<SiteSettings>("/super/site-settings"),
+
+  updateSuperSiteSettings: (body: SiteSettings) =>
+    apiRequest<SiteSettings>("/super/site-settings", {
+      method: "PATCH",
+      body,
+    }),
 
   // Super Admin (/super/labs & Super Lab Switcher)
   listSuperLabs: (params: { status?: string; q?: string } = {}) =>

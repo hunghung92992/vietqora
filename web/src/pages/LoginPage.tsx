@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 
 import { VietqoraLogo } from "@/components/brand/VietqoraLogo";
+import { SiteComplianceFooter } from "@/components/layout/SiteComplianceFooter";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -235,7 +236,8 @@ export function LoginPage() {
       </section>
 
       {/* Right login form container */}
-      <main className="flex flex-1 items-center justify-center p-5 lg:p-10">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <main className="flex flex-1 items-center justify-center p-5 lg:p-10">
         <div className="w-full max-w-[440px] space-y-4">
           {isAuthenticated && me ? (
             <Alert variant="success">
@@ -542,7 +544,9 @@ export function LoginPage() {
             )}
           </Card>
         </div>
-      </main>
+        </main>
+        <SiteComplianceFooter />
+      </div>
     </div>
   );
 }

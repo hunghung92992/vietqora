@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 
 import { VietqoraLogo } from "@/components/brand/VietqoraLogo";
+import { SiteComplianceFooter } from "@/components/layout/SiteComplianceFooter";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -83,11 +84,12 @@ export function RegisterLabPage() {
   };
 
   return (
-    <div className="flex min-h-dvh flex-col items-center justify-center bg-background p-4 lg:p-8">
-      <div className="sr-only" role="status" aria-live="polite">
-        {submitting ? "Đang gửi hồ sơ đăng ký phòng xét nghiệm…" : ""}
-      </div>
-      <div className="w-full max-w-xl space-y-4">
+    <div className="flex min-h-dvh flex-col bg-background">
+      <main className="flex flex-1 flex-col items-center justify-center p-4 lg:p-8">
+        <div className="sr-only" role="status" aria-live="polite">
+          {submitting ? "Đang gửi hồ sơ đăng ký phòng xét nghiệm…" : ""}
+        </div>
+        <div className="w-full max-w-xl space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="space-y-1">
             <Link to="/login" className="inline-block focus-visible:rounded">
@@ -323,7 +325,9 @@ export function RegisterLabPage() {
             </form>
           </Card>
         )}
-      </div>
+        </div>
+      </main>
+      <SiteComplianceFooter />
     </div>
   );
 }

@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 
 import { AccessDeniedCard } from "@/components/auth/AccessDeniedCard";
+import { SiteComplianceToggleCard } from "@/components/super/SiteComplianceToggleCard";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -278,6 +279,8 @@ export function SuperLabsPage() {
           <AlertDescription>{feedbackBanner}</AlertDescription>
         </Alert>
       ) : null}
+
+      <SiteComplianceToggleCard />
 
       {/* Compact KPI bar */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">

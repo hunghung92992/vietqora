@@ -19,6 +19,7 @@ import {
 import { AutoLockOverlay } from "@/components/auth/AutoLockOverlay";
 import { VietqoraLogo } from "@/components/brand/VietqoraLogo";
 import { QuickSearchDialog } from "@/components/layout/QuickSearchDialog";
+import { SiteComplianceFooter } from "@/components/layout/SiteComplianceFooter";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/auth-context";
@@ -672,6 +673,8 @@ export function AppShell() {
               <Outlet />
             </div>
           </main>
+
+          <SiteComplianceFooter compact className="pb-16 sm:pb-3 lg:pr-36" />
         </div>
       </div>
 

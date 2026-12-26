@@ -32,7 +32,9 @@ pub use trusted_proxy::TrustedProxyNet;
 /// - Toàn bộ `/api/v1/*` còn lại đi qua `auth_middleware` để xác minh JWT Supabase JWKS
 ///   và dựng [`vietqora_domain::TenantContext`].
 pub fn build_router(state: AppState, cors_allowed_origins: &[String]) -> Router {
-    let public = routes::health::router().merge(routes::auth::public_router());
+    let public = routes::health::router()
+        .merge(routes::auth::public_router())
+        .merge(routes::site_settings::public_router());
 
     let edge = routes::api_v1::edge_router().with_state(state.clone());
     let im_bridge = routes::api_v1::im_bridge_router().with_state(state.clone());
