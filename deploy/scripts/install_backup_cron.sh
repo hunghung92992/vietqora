@@ -4,7 +4,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
-BACKUP_SCRIPT="${REPO_ROOT}/deploy/scripts/backup.sh"
+BACKUP_SCRIPT="${BACKUP_SCRIPT:-${REPO_ROOT}/deploy/scripts/backup.sh}"
 LOG_FILE="${BACKUP_LOG_FILE:-/var/log/vietqora-backup.log}"
 CRON_TAG="# vietqora-daily-backup"
 CRON_LINE="0 2 * * * /usr/bin/flock -n /tmp/vietqora-backup.lock /usr/bin/env bash ${BACKUP_SCRIPT} >> ${LOG_FILE} 2>&1 ${CRON_TAG}"

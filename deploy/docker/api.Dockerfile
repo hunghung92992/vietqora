@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 # VIETQORA v3.0-RS — Multi-stage production Dockerfile for vietqora-api (non-root)
 
-FROM rust:1.88-slim-bookworm AS builder
+FROM rust:1-slim-bookworm AS builder
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends pkg-config ca-certificates \
   && rm -rf /var/lib/apt/lists/*
