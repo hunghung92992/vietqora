@@ -36,6 +36,14 @@ PG_CONTAINER="${PG_CONTAINER:-vietqora-postgres}"
 MIGRATIONS_DIR="${REPO_ROOT}/supabase/migrations"
 
 echo "==> [1/3] Áp dụng toàn bộ migration M00–M36 (không nạp seed demo)..."
+# Tương thích tự host không chạy container supabase/storage-api (M30 có UPDATE storage.buckets)
+STORAGE_STUB_SQL="CREATE SCHEMA IF NOT EXISTS storage; CREATE TABLE IF NOT EXISTS storage.buckets (id text PRIMARY KEY, allowed_mime_types text[]); GRANT USAGE ON SCHEMA storage TO postgres; GRANT SELECT, UPDATE ON storage.buckets TO postgres;"
+if [[ -n "${DATABASE_URL:-}" && "${USE_LOCAL_PG_CONTAINER:-0}" != "1" ]]; then
+  psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -c "${STORAGE_STUB_SQL}" >/dev/null || true
+else
+  docker exec "${PG_CONTAINER}" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -c "${STORAGE_STUB_SQL}" >/dev/null
+fi
+
 for sql_file in $(find "${MIGRATIONS_DIR}" -maxdepth 1 -name '*.sql' | sort); do
   echo "    -> $(basename "${sql_file}")"
   if [[ -n "${DATABASE_URL:-}" && "${USE_LOCAL_PG_CONTAINER:-0}" != "1" ]]; then
@@ -56,10 +64,8 @@ echo "    -> Đã xác nhận ${RLS_COUNT} bảng public bật ENABLE + FORCE RL
 
 echo "==> [3/3] Khởi tạo bucket riêng tư S3 (${S3_BUCKET:-vietqora-evidence})..."
 if [[ "${S3_ENDPOINT:-http://minio:9000}" == *"minio:9000"* ]]; then
-  docker run --rm --network vietqora_backend \
-    -e "MC_HOST_local=http://${S3_ACCESS_KEY}:${S3_SECRET_KEY}@minio:9000" \
-    minio/mc:RELEASE.2025-02-21T16-00-46Z \
-    mb --ignore-existing "local/${S3_BUCKET:-vietqora-evidence}"
+  docker exec -e "TARGET_BUCKET=${S3_BUCKET:-vietqora-evidence}" vietqora-minio sh -c \
+    'mc alias set local http://127.0.0.1:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD" >/dev/null && mc mb --ignore-existing "local/${TARGET_BUCKET}"'
   echo "    -> Bucket ${S3_BUCKET:-vietqora-evidence} đã sẵn sàng ở chế độ riêng tư (private)."
   echo "    -> Nhắc: Cấu hình CORS cho bucket chỉ cho phép origin ${CORS_ALLOWED_ORIGINS}."
 else

@@ -3,12 +3,11 @@
 
 FROM rust:1-slim-bookworm AS builder
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends pkg-config ca-certificates \
+RUN apt-get update && apt-get install -y --no-install-recommends pkg-config cmake ca-certificates \
   && rm -rf /var/lib/apt/lists/*
 
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
-COPY data ./data
 
 RUN cargo build --release --locked -p vietqora-worker --bin vietqora-worker \
   && strip /app/target/release/vietqora-worker

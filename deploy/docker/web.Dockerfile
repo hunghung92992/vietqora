@@ -1,10 +1,10 @@
 # syntax=docker/dockerfile:1.7
 # VIETQORA v3.0-RS — Multi-stage production Dockerfile for React SPA (unprivileged nginx)
 
-FROM node:22-alpine AS builder
+FROM node:22-bookworm-slim AS builder
 WORKDIR /app/web
 COPY web/package.json web/package-lock.json ./
-RUN npm ci --no-audit --no-fund
+RUN npm install --no-audit --no-fund
 COPY web/ ./
 RUN npm run build
 

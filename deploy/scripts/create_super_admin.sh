@@ -55,11 +55,15 @@ if [[ -z "${USER_ID}" ]]; then
 fi
 
 # 2. Tạo tenant SYSTEM (nếu chưa có) và gắn bản ghi SUPER_ADMIN 1-1 trong public.users
-docker exec -i "${PG_CONTAINER}" psql -U postgres -d postgres -v ON_ERROR_STOP=1 \
+docker exec -i "${PG_CONTAINER}" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
   -v uid="${USER_ID}" \
   -v email="${ADMIN_EMAIL}" \
   -v name="${ADMIN_NAME}" \
   -v code="${ADMIN_CODE}" <<'SQL'
+BEGIN;
+SELECT set_config('app.is_super', 'true', true),
+       set_config('app.current_user_id', :'uid', true);
+
 INSERT INTO public.tenants (
   id, code, name, status, plan_code, max_users, storage_quota_gb, settings_json,
   owner_user_id, approved_by, approved_at
@@ -72,8 +76,8 @@ INSERT INTO public.tenants (
   100,
   500,
   '{"auto_lock_minutes":30,"require_2fa":true}'::jsonb,
-  :'uid'::uuid,
-  :'uid'::uuid,
+  NULL,
+  NULL,
   now()
 ) ON CONFLICT (id) DO NOTHING;
 
@@ -95,6 +99,13 @@ INSERT INTO public.users (
   '{"iso2429_chapters":[1,2,3,4,5,6,7,8,9,10,11,12],"hiv_drawers":[1,2,3,4,5,6,7,8],"knowledge_mods":["MOD-005","MOD-006","MOD-007","MOD-008","MOD-009","MOD-010"],"documents_editor":true,"validation_guide_editor":true}'::jsonb,
   true
 ) ON CONFLICT (id) DO NOTHING;
+
+UPDATE public.tenants
+SET owner_user_id = COALESCE(owner_user_id, :'uid'::uuid),
+    approved_by = COALESCE(approved_by, :'uid'::uuid)
+WHERE id = '00000000-0000-4000-8000-000000000001';
+
+COMMIT;
 SQL
 
 echo "HOÀN TẤT: Đã tạo SUPER_ADMIN (${ADMIN_EMAIL} / ${ADMIN_CODE}, id=${USER_ID})."

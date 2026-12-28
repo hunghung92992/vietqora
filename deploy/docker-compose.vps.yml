@@ -24,8 +24,8 @@ services:
       - ./nginx/acme:/var/www/acme:ro
     read_only: true
     tmpfs:
-      - /var/cache/nginx:uid=101,gid=101
-      - /var/run:uid=101,gid=101
+      - /var/cache/nginx:uid=101,gid=101,mode=0777
+      - /var/run:uid=101,gid=101,mode=0777
       - /tmp
     mem_limit: 256m
     cpus: 1.0
@@ -183,6 +183,9 @@ services:
       GOTRUE_API_HOST: "0.0.0.0"
       GOTRUE_API_PORT: "9999"
       API_EXTERNAL_URL: "http://nginx:54321/auth/v1"
+      GOTRUE_API_EXTERNAL_URL: "http://nginx:54321/auth/v1"
+      GOTRUE_JWT_ISSUER: "http://nginx:54321/auth/v1"
+      GOTRUE_JWT_AUD: "authenticated"
       GOTRUE_DB_DRIVER: postgres
       GOTRUE_DB_DATABASE_URL: "postgresql://supabase_auth_admin:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/postgres"
       GOTRUE_SITE_URL: "${PUBLIC_APP_URL:-https://vietqora.io.vn}"
@@ -219,7 +222,7 @@ services:
         max-file: "5"
 
   minio:
-    image: minio/minio:RELEASE.2025-02-18T16-25-55Z
+    image: coollabsio/minio:latest
     container_name: vietqora-minio
     restart: unless-stopped
     command: ["server", "/data", "--address", ":9000", "--console-address", ":9001"]
@@ -239,7 +242,7 @@ services:
     networks:
       - backend
     healthcheck:
-      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:9000/minio/health/live >/dev/null || exit 1"]
+      test: ["CMD-SHELL", "mc alias set local http://127.0.0.1:9000 \"$$MINIO_ROOT_USER\" \"$$MINIO_ROOT_PASSWORD\" >/dev/null 2>&1 && mc ready local >/dev/null 2>&1"]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -253,7 +256,6 @@ services:
     image: public.ecr.aws/supabase/postgres:17.12.0.012
     container_name: vietqora-postgres
     restart: unless-stopped
-    user: "999:999"
     environment:
       POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}"
       POSTGRES_DB: postgres
