@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 
 import { AccessDeniedCard } from "@/components/auth/AccessDeniedCard";
+import { TotpQrCode } from "@/components/auth/TotpQrCode";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -1248,10 +1249,12 @@ export function SystemAdminPage() {
                 </Alert>
               ) : totpSetup ? (
                 <div className="space-y-3">
+                  <TotpQrCode otpauthUri={totpSetup.otpauth_uri} />
+
                   <div className="space-y-1">
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-medium text-foreground">
-                        Khóa bí mật (Base32)
+                        Hoặc nhập thủ công khóa bí mật (Base32)
                       </span>
                       <button
                         type="button"
