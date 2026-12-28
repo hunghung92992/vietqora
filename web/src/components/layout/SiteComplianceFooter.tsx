@@ -122,7 +122,7 @@ export function SiteComplianceFooter({
           compact ? "max-w-[1400px]" : "max-w-5xl",
         )}
       >
-        <div className="min-w-0 space-y-0.5 text-xs">
+        <div className="min-w-0 text-xs">
           <div className="font-semibold text-foreground/90">
             © {new Date().getFullYear()} {SITE_OPERATOR_META.brand}
             <span className="mx-1.5 font-normal text-border">|</span>
@@ -130,9 +130,6 @@ export function SiteComplianceFooter({
               {SITE_OPERATOR_META.tagline}
             </span>
           </div>
-          <p className="text-[11px] text-muted-foreground">
-            Khu vực hiển thị chứng nhận khai báo Bộ Công Thương và các chứng chỉ pháp lý, bảo mật của hệ thống.
-          </p>
         </div>
 
         <div
