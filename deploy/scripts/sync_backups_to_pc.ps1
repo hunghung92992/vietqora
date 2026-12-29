@@ -25,17 +25,21 @@ $ErrorActionPreference = "Stop"
 if ($InstallTask) {
   $scriptPath = $MyInvocation.MyCommand.Path
   $taskName = "VIETQORA_Sync_Backups_To_PC"
-  $action = New-ScheduledTaskAction -Execute "powershell.exe" -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$scriptPath`" -TargetDir `"$TargetDir`" -RcloneRemote `"$RcloneRemote`" -RemoteBackupPath `"$RemoteBackupPath`""
-  $triggerLogon = New-ScheduledTaskTrigger -AtLogOn
-  $triggerRepeat = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(2) -RepetitionInterval (New-TimeSpan -Hours $IntervalHours) -RepetitionDuration (New-TimeSpan -Days 3650)
-  $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
-  Register-ScheduledTask -TaskName $taskName -Action $action -Trigger @($triggerLogon, $triggerRepeat) -Settings $settings -Description "Tu dong keo ban sao luu ma hoa (CSDL + auth + MinIO) cua VIETQORA tu VPS ve may tinh ca nhan qua SFTP." -Force | Out-Null
-  Write-Host "Da cai dat lich tu dong '$taskName': chay khi dang nhap va lap lai moi $IntervalHours gio -> $TargetDir"
+  $cmd = "powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$scriptPath`" -TargetDir `"$TargetDir`" -RcloneRemote `"$RcloneRemote`" -RemoteBackupPath `"$RemoteBackupPath`""
+  & schtasks.exe /Create /F /SC HOURLY /MO $IntervalHours /TN $taskName /TR $cmd | Out-Null
+  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+  Write-Host "Da cai dat lich tu dong '$taskName': lap lai moi $IntervalHours gio -> $TargetDir"
   exit 0
 }
 
 $rcloneCmd = Get-Command rclone -ErrorAction SilentlyContinue
-if (-not $rcloneCmd) {
+$rcloneExe = if ($rcloneCmd) {
+  $rcloneCmd.Source
+} else {
+  Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\Rclone*" -Recurse -Filter "rclone.exe" -ErrorAction SilentlyContinue |
+    Select-Object -First 1 -ExpandProperty FullName
+}
+if (-not $rcloneExe) {
   Write-Error "Chua cai rclone tren Windows. Chay lenh sau trong PowerShell roi thu lai: winget install Rclone.Rclone"
   exit 1
 }
@@ -46,7 +50,7 @@ $stamp = (Get-Date).ToString("yyyy-MM-dd HH:mm:ss")
 "[$stamp] START SFTP sync from ${RcloneRemote}:${RemoteBackupPath} -> ${TargetDir}" | Out-File -FilePath $logFile -Append -Encoding utf8
 
 Write-Host "Dang keo toan bo ban sao luu ma hoa (db + minio) tu VPS ve ${TargetDir}..."
-& rclone copy "${RcloneRemote}:${RemoteBackupPath}" "$TargetDir" --transfers 4 --checkers 8 --log-file "$logFile" --log-level INFO
+& $rcloneExe copy "${RcloneRemote}:${RemoteBackupPath}" "$TargetDir" --transfers 4 --checkers 8 --log-file "$logFile" --log-level INFO
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 $endStamp = (Get-Date).ToString("yyyy-MM-dd HH:mm:ss")
