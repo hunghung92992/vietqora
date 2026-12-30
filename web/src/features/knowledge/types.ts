@@ -19,6 +19,7 @@ export interface KnowledgeItem {
     content_json: Record<string, unknown>;
     published_at: string | null;
     updated_at: string;
+    thumbnail_url?: string | null;
 }
 export interface KnowledgeDetail {
     item: KnowledgeItem;
@@ -32,6 +33,7 @@ export interface EvidenceFile {
     file_size_bytes: number;
     sha256: string;
     uploaded_at: string;
+    preview_url?: string | null;
 }
 export interface PracticeRecord {
     id: string;

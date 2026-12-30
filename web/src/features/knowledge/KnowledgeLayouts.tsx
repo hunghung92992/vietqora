@@ -1,10 +1,10 @@
-import type { KeyboardEvent } from "react";
+import { useState, type KeyboardEvent } from "react";
 import { Microscope, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { canEditItem } from "./permissions";
 import { useAuth } from "@/contexts/auth-context";
 import type { KnowledgeItem, ModuleCode } from "./types";
-import { isSafeMediaUrl, normalizeVietnamese } from "./utils";
+import { normalizeVietnamese, resolveKnowledgeThumbnailUrl } from "./utils";
 
 type Me = ReturnType<typeof useAuth>["me"];
 
@@ -27,9 +27,12 @@ function formatShortDate(iso: string | null | undefined): string {
   return new Intl.DateTimeFormat("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric" }).format(date);
 }
 
-function safeThumb(content: Record<string, unknown>): string | null {
-  const candidate = str(content.thumbnail_url) || str(content.cover_url) || str(content.image_url);
-  return candidate && isSafeMediaUrl(candidate) ? candidate : null;
+function ThumbnailImage({ src, alt, fallback }: { src: string | null; alt: string; fallback?: boolean }) {
+  const [failed, setFailed] = useState(false);
+  if (!src || failed) {
+    return fallback ? <Microscope className="size-10 text-muted-foreground/50" aria-hidden="true" /> : null;
+  }
+  return <img src={src} alt={alt} className="h-full w-full object-cover" loading="lazy" onError={() => setFailed(true)} />;
 }
 
 function EditBtn({ show, onEdit }: { show: boolean; onEdit: () => void }) {
@@ -66,7 +69,7 @@ function SlidesGrid({ items, me, onOpen, onEdit }: Omit<LayoutProps, "moduleCode
   return (
     <section className="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-4">
       {items.map((item) => {
-        const thumb = safeThumb(item.content_json);
+        const thumb = resolveKnowledgeThumbnailUrl(item);
         const meta = [str(item.content_json.specialty), str(item.content_json.specimen_type)].filter(Boolean).join(" · ");
         return (
           <article
@@ -78,11 +81,7 @@ function SlidesGrid({ items, me, onOpen, onEdit }: Omit<LayoutProps, "moduleCode
             className="group flex cursor-pointer flex-col overflow-hidden rounded-lg border border-border bg-card transition-colors hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <div className="flex aspect-square w-full items-center justify-center bg-muted/40">
-              {thumb ? (
-                <img src={thumb} alt={item.title} className="h-full w-full object-cover" loading="lazy" />
-              ) : (
-                <Microscope className="size-10 text-muted-foreground/50" aria-hidden="true" />
-              )}
+              <ThumbnailImage key={thumb ?? "empty"} src={thumb} alt={item.title} fallback />
             </div>
             <div className="flex flex-1 flex-col p-3.5">
               <div className="flex items-start justify-between gap-2">
@@ -234,7 +233,7 @@ function ArticlesGrid({ items, me, onOpen, onEdit }: Omit<LayoutProps, "moduleCo
     <section className="grid min-w-0 gap-4 sm:grid-cols-2 lg:grid-cols-3">
       {items.map((item) => {
         const c = item.content_json;
-        const thumb = safeThumb(c);
+        const thumb = resolveKnowledgeThumbnailUrl(item);
         const date = formatShortDate(item.published_at || item.updated_at);
         const cat = str(c.category);
         const readMins = typeof c.read_minutes === "number" ? `${c.read_minutes} phút đọc` : "";
@@ -251,7 +250,7 @@ function ArticlesGrid({ items, me, onOpen, onEdit }: Omit<LayoutProps, "moduleCo
           >
             {thumb ? (
               <div className="aspect-video w-full bg-muted/40">
-                <img src={thumb} alt={item.title} className="h-full w-full object-cover" loading="lazy" />
+                <ThumbnailImage key={thumb} src={thumb} alt={item.title} />
               </div>
             ) : null}
             <div className="flex flex-1 flex-col p-4">

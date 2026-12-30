@@ -7,7 +7,7 @@ import { knowledgeApi } from "./api";
 import { KnowledgeContent } from "./KnowledgeContent";
 import { KnowledgeSpecialty } from "./KnowledgeSpecialty";
 import type { KnowledgeItem, PracticeRecord } from "./types";
-import { hasQuizQuestions, isSafeMediaUrl, parseHotspots } from "./utils";
+import { hasQuizQuestions, isSafeMediaUrl, parseHotspots, resolveKnowledgeThumbnailUrl } from "./utils";
 
 const Simulation3dViewer = lazy(() =>
   import("./Simulation3dViewer").then(module => ({ default: module.Simulation3dViewer })),
@@ -45,7 +45,16 @@ export function KnowledgeDetailDrawer({ item, open, onClose }: Props) {
   });
   const current = detail.data?.item ?? item;
   const quiz = Array.isArray(current?.content_json.quiz) ? current.content_json.quiz : [];
-  const modelFile = detail.data?.evidence_files.find(file => {
+  const allFiles = detail.data?.evidence_files ?? [];
+  const imageFiles = allFiles.filter(
+    file => typeof file.preview_url === "string" && isSafeMediaUrl(file.preview_url),
+  );
+  const nonImageFiles = allFiles.filter(
+    file => !(typeof file.preview_url === "string" && isSafeMediaUrl(file.preview_url)),
+  );
+  const externalThumb =
+    imageFiles.length === 0 && current ? resolveKnowledgeThumbnailUrl(current) : null;
+  const modelFile = allFiles.find(file => {
     const name = file.file_name.toLowerCase();
     return name.endsWith(".glb") || name.endsWith(".gltf");
   });
@@ -68,6 +77,33 @@ export function KnowledgeDetailDrawer({ item, open, onClose }: Props) {
               <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-900">Ghim</span>
             )}
           </div>
+          {imageFiles.length > 0 ? (
+            <section className="space-y-3" aria-label="Hình ảnh minh họa">
+              {imageFiles.map(file => (
+                <figure key={file.id} className="overflow-hidden rounded-lg border border-border bg-muted/20 p-2">
+                  <a href={file.preview_url ?? undefined} target="_blank" rel="noopener noreferrer" className="block">
+                    <img
+                      src={file.preview_url ?? undefined}
+                      alt={file.file_name}
+                      className="mx-auto max-h-[55vh] w-auto rounded object-contain"
+                    />
+                  </a>
+                  <figcaption className="mt-2 flex items-center justify-between gap-2 px-1 text-xs text-muted-foreground">
+                    <span className="truncate">{file.file_name}</span>
+                    <FileLink fileId={file.id} name="Tải xuống" />
+                  </figcaption>
+                </figure>
+              ))}
+            </section>
+          ) : externalThumb ? (
+            <div className="overflow-hidden rounded-lg border border-border bg-muted/20 p-2">
+              <img
+                src={externalThumb}
+                alt={current.title}
+                className="mx-auto max-h-[55vh] w-auto rounded object-contain"
+              />
+            </div>
+          ) : null}
           <KnowledgeContent content={current.content_json} />
           <KnowledgeSpecialty moduleCode={current.module_code} item={current} />
           {current.module_code === "MOD-007" && (
@@ -80,11 +116,11 @@ export function KnowledgeDetailDrawer({ item, open, onClose }: Props) {
               />
             </Suspense>
           )}
-          {detail.data?.evidence_files.length ? (
+          {nonImageFiles.length > 0 ? (
             <section>
               <h3 className="mb-2 text-sm font-semibold">Tệp đính kèm</h3>
               <ul className="space-y-2">
-                {detail.data.evidence_files.map(file => (
+                {nonImageFiles.map(file => (
                   <li key={file.id}><FileLink fileId={file.id} name={file.file_name} /></li>
                 ))}
               </ul>

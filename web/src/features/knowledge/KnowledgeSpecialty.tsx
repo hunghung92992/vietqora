@@ -1,4 +1,5 @@
 import type { KnowledgeItem, ModuleCode } from "./types";
+import { formatMorphologyHint } from "./utils";
 
 export function KnowledgeSpecialty({ moduleCode, item }: {
   moduleCode: ModuleCode;
@@ -41,9 +42,7 @@ export function KnowledgeSpecialty({ moduleCode, item }: {
     return (
       <div className="mt-3 rounded-md bg-blue-50 p-3 text-xs text-blue-950">
         <strong>Gợi ý hình thái học</strong>
-        <p className="mt-1">
-          {String(content.morphology ?? "Quan sát hình thái và đối chiếu chẩn đoán phân biệt.")}
-        </p>
+        <p className="mt-1">{formatMorphologyHint(content.morphology)}</p>
       </div>
     );
   }

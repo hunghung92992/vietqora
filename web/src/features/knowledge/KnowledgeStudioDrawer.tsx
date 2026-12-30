@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,7 +9,7 @@ import { knowledgeApi } from "./api";
 import { MODULES } from "./moduleConfig";
 import { SpecialtyFields } from "./SpecialtyFields";
 import type { KnowledgeItem, ModuleCode } from "./types";
-import { hasQuizQuestions, slugifyVietnamese } from "./utils";
+import { hasQuizQuestions, isSafeMediaUrl, slugifyVietnamese } from "./utils";
 
 interface Props {
   moduleCode: ModuleCode;
@@ -33,6 +33,13 @@ export function KnowledgeStudioDrawer({
   const [pinned, setPinned] = useState(false);
   const [ack, setAck] = useState(false);
   const [error, setError] = useState("");
+  const [uploadNotice, setUploadNotice] = useState("");
+
+  const detail = useQuery({
+    queryKey: ["knowledge-detail", item?.id],
+    queryFn: () => knowledgeApi.detail(item?.id ?? ""),
+    enabled: open && Boolean(item?.id),
+  });
 
   useEffect(() => {
     const content = item?.content_json ?? {};
@@ -48,6 +55,7 @@ export function KnowledgeStudioDrawer({
     setPinned(item?.is_pinned ?? false);
     setAck(item?.require_ack ?? false);
     setError("");
+    setUploadNotice("");
   }, [item, open]);
 
   const save = useMutation({
@@ -74,7 +82,8 @@ export function KnowledgeStudioDrawer({
     },
     onSuccess: async () => {
       setError("");
-      await client.invalidateQueries({ queryKey: ["knowledge-items", moduleCode] });
+      await client.invalidateQueries({ queryKey: ["knowledge-items"] });
+      await client.invalidateQueries({ queryKey: ["knowledge-detail", item?.id] });
       onClose();
     },
     onError: (cause: unknown) => {
@@ -90,7 +99,8 @@ export function KnowledgeStudioDrawer({
       ? knowledgeApi.publish(item?.id ?? "")
       : knowledgeApi.archive(item?.id ?? ""),
     onSuccess: async () => {
-      await client.invalidateQueries({ queryKey: ["knowledge-items", moduleCode] });
+      await client.invalidateQueries({ queryKey: ["knowledge-items"] });
+      await client.invalidateQueries({ queryKey: ["knowledge-detail", item?.id] });
       onClose();
     },
     onError: () => setError("Không thể cập nhật trạng thái nội dung."),
@@ -98,11 +108,18 @@ export function KnowledgeStudioDrawer({
 
   const upload = useMutation({
     mutationFn: (file: File) => knowledgeApi.presign(file, item?.id ?? "", moduleCode),
-    onSuccess: async () => {
+    onSuccess: async (uploaded) => {
+      setError("");
+      setUploadNotice(`Đã tải lên: ${uploaded.file_name}`);
       await client.invalidateQueries({ queryKey: ["knowledge-detail", item?.id] });
+      await client.invalidateQueries({ queryKey: ["knowledge-items"] });
     },
-    onError: () => setError("Không thể tải tệp lên. Kiểm tra loại tệp, quyền và trạng thái Lab."),
+    onError: () => {
+      setUploadNotice("");
+      setError("Không thể tải tệp lên. Kiểm tra loại tệp (PNG/JPG/WebP/PDF), quyền và trạng thái Lab.");
+    },
   });
+  const attachedFiles = detail.data?.evidence_files ?? [];
 
   return (
     <RightDrawer
@@ -166,18 +183,40 @@ export function KnowledgeStudioDrawer({
           /> Yêu cầu xác nhận đã đọc
         </label>
         {item && (
-          <label className="block space-y-1 text-sm">
-            <span>Tệp đính kèm</span>
-            <Input type="file"
-              accept={moduleCode === "MOD-007"
-                ? "image/*,application/pdf,model/gltf-binary,.glb,video/mp4"
-                : "image/*,application/pdf"}
-              onChange={event => {
-                const file = event.target.files?.[0];
-                if (file) upload.mutate(file);
-              }}
-            />
-          </label>
+          <div className="space-y-2">
+            <label className="block space-y-1 text-sm">
+              <span>Hình ảnh / Tệp đính kèm</span>
+              <Input type="file"
+                disabled={upload.isPending}
+                accept={moduleCode === "MOD-007"
+                  ? "image/png,image/jpeg,image/webp,application/pdf,model/gltf-binary,.glb,video/mp4"
+                  : "image/png,image/jpeg,image/webp,application/pdf"}
+                onChange={event => {
+                  const file = event.target.files?.[0];
+                  if (file) upload.mutate(file);
+                  event.target.value = "";
+                }}
+              />
+            </label>
+            {upload.isPending && (
+              <p role="status" className="text-xs text-muted-foreground">Đang tải tệp lên kho lưu trữ…</p>
+            )}
+            {uploadNotice && (
+              <p role="status" className="text-xs font-medium text-emerald-700">{uploadNotice}</p>
+            )}
+            {attachedFiles.length > 0 && (
+              <div className="grid grid-cols-2 gap-2 pt-1 sm:grid-cols-3">
+                {attachedFiles.map(file => (
+                  <div key={file.id} className="overflow-hidden rounded-md border border-border bg-muted/20 p-1.5 text-xs">
+                    {file.preview_url && isSafeMediaUrl(file.preview_url) ? (
+                      <img src={file.preview_url} alt={file.file_name} className="mb-1 aspect-square w-full rounded object-cover" />
+                    ) : null}
+                    <p className="truncate text-muted-foreground" title={file.file_name}>{file.file_name}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         )}
         {error && (
           <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">

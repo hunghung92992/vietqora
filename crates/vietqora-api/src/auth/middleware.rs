@@ -69,8 +69,12 @@ pub async fn auth_middleware(
     }
 }
 
-/// Trích Bearer token từ `Authorization` hoặc cookie `vietqora_access_token`.
-pub(crate) fn extract_bearer_token(headers: &HeaderMap) -> Option<&str> {
+pub(crate) const AUTH_COOKIE_NAME_HOST: &str = "__Host-vietqora_access_token";
+pub(crate) const AUTH_COOKIE_NAME_DEV: &str = "vietqora_access_token";
+
+/// Trích Bearer token từ `Authorization` hoặc cookie phiên (`__Host-vietqora_access_token`
+/// trên production HTTPS; `vietqora_access_token` trên dev/test HTTP).
+pub(crate) fn extract_bearer_token(headers: &HeaderMap, cookie_secure: bool) -> Option<&str> {
     if let Some(auth) = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
@@ -81,10 +85,16 @@ pub(crate) fn extract_bearer_token(headers: &HeaderMap) -> Option<&str> {
         return Some(tok.trim());
     }
 
+    let expected_prefix = if cookie_secure {
+        concat!("__Host-vietqora_access_token", "=")
+    } else {
+        concat!("vietqora_access_token", "=")
+    };
+
     if let Some(cookie_hdr) = headers.get(header::COOKIE).and_then(|v| v.to_str().ok()) {
         for part in cookie_hdr.split(';') {
             let trimmed = part.trim();
-            if let Some(val) = trimmed.strip_prefix("vietqora_access_token=")
+            if let Some(val) = trimmed.strip_prefix(expected_prefix)
                 && !val.trim().is_empty()
             {
                 return Some(val.trim());
@@ -119,7 +129,8 @@ async fn authenticate_and_authorize(
     method: &Method,
     path: &str,
 ) -> Result<(vietqora_domain::TenantContext, RequestAuthMeta), ApiError> {
-    let token = extract_bearer_token(headers).ok_or_else(ApiError::unauthorized)?;
+    let token =
+        extract_bearer_token(headers, state.cookie_secure).ok_or_else(ApiError::unauthorized)?;
 
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -280,5 +291,33 @@ mod viewer_mutation_tests {
             &Method::PATCH,
             &format!("/api/v1/knowledge/items/{valid_id}/practice")
         ));
+    }
+
+    #[test]
+    fn extract_bearer_token_enforces_host_cookie_prefix_in_production() {
+        let mut prod_headers = HeaderMap::new();
+        prod_headers.insert(
+            header::COOKIE,
+            "vietqora_access_token=legacy_sub; __Host-vietqora_access_token=prod_tok"
+                .parse()
+                .unwrap(),
+        );
+        assert_eq!(extract_bearer_token(&prod_headers, true), Some("prod_tok"));
+        assert_eq!(
+            extract_bearer_token(&prod_headers, false),
+            Some("legacy_sub")
+        );
+
+        // Production không chấp nhận cookie không có tiền tố `__Host-` (chống cookie fixation từ subdomain)
+        let mut legacy_only = HeaderMap::new();
+        legacy_only.insert(
+            header::COOKIE,
+            "vietqora_access_token=spoofed_subdomain".parse().unwrap(),
+        );
+        assert_eq!(extract_bearer_token(&legacy_only, true), None);
+        assert_eq!(
+            extract_bearer_token(&legacy_only, false),
+            Some("spoofed_subdomain")
+        );
     }
 }

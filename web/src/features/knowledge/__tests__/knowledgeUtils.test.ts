@@ -1,6 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { hasQuizQuestions, isSafeMediaUrl, normalizeVietnamese, parseHotspots, slugifyVietnamese } from "../utils.ts";
+import {
+  formatMorphologyHint,
+  hasQuizQuestions,
+  isSafeMediaUrl,
+  normalizeVietnamese,
+  parseHotspots,
+  resolveKnowledgeThumbnailUrl,
+  slugifyVietnamese,
+} from "../utils.ts";
 
 test("normalizeVietnamese removes Vietnamese marks and handles đ/Đ", () => {
   assert.equal(normalizeVietnamese("Định lượng Đường huyết"), "dinh luong duong huyet");
@@ -31,4 +39,40 @@ test("parseHotspots preserves valid points and skips malformed entries", () => {
   assert.deepEqual(parseHotspots([valid, { ...valid, id: "bad", position: [1, 2] }, null, "x"]), [valid]);
   assert.deepEqual(parseHotspots({ bad: true }), []);
   assert.doesNotThrow(() => parseHotspots([undefined, { position: [0, NaN, 1] }]));
+});
+
+test("resolveKnowledgeThumbnailUrl prefers safe API thumbnail_url over content_json fallback", () => {
+  assert.equal(
+    resolveKnowledgeThumbnailUrl({
+      thumbnail_url: "https://s3.vietqora.io.vn/vietqora-evidence/slide.jpg?X-Amz-Signature=abc",
+      content_json: { thumbnail_url: "" },
+    }),
+    "https://s3.vietqora.io.vn/vietqora-evidence/slide.jpg?X-Amz-Signature=abc",
+  );
+  assert.equal(
+    resolveKnowledgeThumbnailUrl({
+      thumbnail_url: null,
+      content_json: { thumbnail_url: "https://cdn.example.org/cover.webp" },
+    }),
+    "https://cdn.example.org/cover.webp",
+  );
+  assert.equal(
+    resolveKnowledgeThumbnailUrl({
+      thumbnail_url: "javascript:alert(1)",
+      content_json: { cover_url: "data:image/svg+xml,<svg/>" },
+    }),
+    null,
+  );
+});
+
+test("formatMorphologyHint formats object or string without [object Object]", () => {
+  assert.equal(
+    formatMorphologyHint({ nhận_dạng: "", de_nham: "", can_cu: "" }),
+    "Quan sát hình thái và đối chiếu chẩn đoán phân biệt.",
+  );
+  assert.equal(
+    formatMorphologyHint({ nhận_dạng: "Nhân chia 2-5 thùy", de_nham: "Bạch cầu đũa", can_cu: "" }),
+    "Nhận dạng: Nhân chia 2-5 thùy · Dễ nhầm: Bạch cầu đũa",
+  );
+  assert.equal(formatMorphologyHint("Nhân múi chia thùy"), "Nhân múi chia thùy");
 });

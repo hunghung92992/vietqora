@@ -97,7 +97,7 @@ pub async fn resolve_tenant_ai(
         daily_quota_per_tenant: quota,
     };
     Ok(ResolvedTenantAi {
-        provider: Some(build_provider(&config)?),
+        provider: Some(build_provider(&config, state.ai_allow_local_base_url)?),
         daily_quota: quota,
         mode,
     })

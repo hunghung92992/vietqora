@@ -61,13 +61,16 @@ pub(super) async fn resolve_test_provider(
             normalize_model_for_kind(req.model.as_deref().unwrap_or("gemini-2.5-flash"), kind);
         let model = crate::config_ai::validate_model(raw_model, kind)
             .map_err(|_| ApiError::validation("Model AI không hợp lệ."))?;
-        return build_provider(&AiConfig {
-            provider: kind,
-            base_url,
-            api_key: raw_key.to_owned(),
-            model,
-            daily_quota_per_tenant: DEFAULT_AI_DAILY_QUOTA,
-        });
+        return build_provider(
+            &AiConfig {
+                provider: kind,
+                base_url,
+                api_key: raw_key.to_owned(),
+                model,
+                daily_quota_per_tenant: DEFAULT_AI_DAILY_QUOTA,
+            },
+            s.ai_allow_local_base_url,
+        );
     }
     if req.model.as_deref().is_some_and(|m| !m.trim().is_empty())
         && let Some((kind, saved_url, saved_key)) =
@@ -81,13 +84,16 @@ pub(super) async fn resolve_test_provider(
         let raw_model = normalize_model_for_kind(req.model.as_deref().unwrap_or(""), kind);
         let model = crate::config_ai::validate_model(raw_model, kind)
             .map_err(|_| ApiError::validation("Model AI không hợp lệ."))?;
-        return build_provider(&AiConfig {
-            provider: kind,
-            base_url,
-            api_key: saved_key,
-            model,
-            daily_quota_per_tenant: DEFAULT_AI_DAILY_QUOTA,
-        });
+        return build_provider(
+            &AiConfig {
+                provider: kind,
+                base_url,
+                api_key: saved_key,
+                model,
+                daily_quota_per_tenant: DEFAULT_AI_DAILY_QUOTA,
+            },
+            s.ai_allow_local_base_url,
+        );
     }
     super::tenant_provider::resolve_tenant_ai(s, tx)
         .await?
@@ -105,16 +111,16 @@ pub async fn list_models(
     let (kind, base_url, api_key) = resolve_credentials(&s, &mut tx, &req).await?;
     let _ = tx.rollback().await;
 
-    let client = reqwest::Client::builder()
-        .connect_timeout(CONNECT_TIMEOUT)
-        .timeout(LIST_TIMEOUT)
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .map_err(|_| ApiError::internal())?;
-
     let (models, source) = match kind {
         AiProviderKind::Gemini => {
             let root = base_url.unwrap_or_else(|| DEFAULT_GEMINI_BASE_URL.to_owned());
+            let client = crate::config_ai::build_pinned_ai_client(
+                &root,
+                s.ai_allow_local_base_url,
+                CONNECT_TIMEOUT,
+                LIST_TIMEOUT,
+            )
+            .await?;
             (
                 fetch_gemini_models(&client, &root, &api_key).await?,
                 "gemini",
@@ -122,6 +128,13 @@ pub async fn list_models(
         }
         AiProviderKind::OpenAiCompatible => {
             let root = base_url.unwrap_or_else(|| DEFAULT_OPENAI_BASE_URL.to_owned());
+            let client = crate::config_ai::build_pinned_ai_client(
+                &root,
+                s.ai_allow_local_base_url,
+                CONNECT_TIMEOUT,
+                LIST_TIMEOUT,
+            )
+            .await?;
             (
                 fetch_openai_models(&client, &root, &api_key).await?,
                 "openai_compatible",

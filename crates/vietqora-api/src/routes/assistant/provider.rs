@@ -33,32 +33,27 @@ pub trait LlmProvider: Send + Sync {
 }
 
 /// Khởi tạo `LlmProvider` tương ứng từ [`AiConfig`].
-pub fn build_provider(cfg: &AiConfig) -> Result<Arc<dyn LlmProvider>, ApiError> {
-    let client = reqwest::Client::builder()
-        .connect_timeout(CONNECT_TIMEOUT)
-        .timeout(HTTP_TIMEOUT)
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
-        .map_err(|_| ApiError::internal())?;
-
+/// Mỗi lời gọi đi ra ngoài sẽ phân giải DNS tức thời và ghim IP công khai qua
+/// `build_pinned_ai_client` để chống SSRF và DNS rebinding.
+pub fn build_provider(cfg: &AiConfig, allow_local: bool) -> Result<Arc<dyn LlmProvider>, ApiError> {
     match cfg.provider {
         AiProviderKind::Gemini => Ok(Arc::new(GeminiProvider {
-            client,
             base_url: cfg
                 .base_url
                 .clone()
                 .unwrap_or_else(|| DEFAULT_GEMINI_BASE_URL.to_owned()),
             api_key: cfg.api_key.clone(),
             model: cfg.model.clone(),
+            allow_local,
         })),
         AiProviderKind::OpenAiCompatible => Ok(Arc::new(OpenAiCompatProvider {
-            client,
             base_url: cfg
                 .base_url
                 .clone()
                 .unwrap_or_else(|| DEFAULT_OPENAI_BASE_URL.to_owned()),
             api_key: cfg.api_key.clone(),
             model: cfg.model.clone(),
+            allow_local,
         })),
     }
 }
@@ -118,19 +113,25 @@ pub(super) fn map_upstream_error(kind: AiProviderKind, status: reqwest::StatusCo
 }
 
 pub struct GeminiProvider {
-    client: reqwest::Client,
     base_url: String,
     api_key: String,
     model: String,
+    allow_local: bool,
 }
 
 impl LlmProvider for GeminiProvider {
     fn complete<'a>(&'a self, req: LlmRequest) -> BoxFuture<'a, Result<LlmResponse, ApiError>> {
         Box::pin(async move {
+            let client = crate::config_ai::build_pinned_ai_client(
+                &self.base_url,
+                self.allow_local,
+                CONNECT_TIMEOUT,
+                HTTP_TIMEOUT,
+            )
+            .await?;
             let url = format!("{}/models/{}:generateContent", self.base_url, self.model);
             let payload = build_gemini_payload(&req);
-            let resp = self
-                .client
+            let resp = client
                 .post(url)
                 .header("x-goog-api-key", &self.api_key)
                 .json(&payload)
@@ -156,19 +157,25 @@ impl LlmProvider for GeminiProvider {
 }
 
 pub struct OpenAiCompatProvider {
-    client: reqwest::Client,
     base_url: String,
     api_key: String,
     model: String,
+    allow_local: bool,
 }
 
 impl LlmProvider for OpenAiCompatProvider {
     fn complete<'a>(&'a self, req: LlmRequest) -> BoxFuture<'a, Result<LlmResponse, ApiError>> {
         Box::pin(async move {
+            let client = crate::config_ai::build_pinned_ai_client(
+                &self.base_url,
+                self.allow_local,
+                CONNECT_TIMEOUT,
+                HTTP_TIMEOUT,
+            )
+            .await?;
             let url = format!("{}/chat/completions", self.base_url);
             let payload = build_openai_payload(&self.model, &req);
-            let resp = self
-                .client
+            let resp = client
                 .post(url)
                 .bearer_auth(&self.api_key)
                 .json(&payload)

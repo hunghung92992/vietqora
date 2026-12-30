@@ -93,8 +93,10 @@ impl AppState {
                     None
                 }
             });
+        let ai_allow_local_base_url = config.app_env.eq_ignore_ascii_case("development")
+            || config.app_env.eq_ignore_ascii_case("test");
         let (ai_provider, ai_daily_quota) = match config.ai.as_ref() {
-            Some(ai_cfg) => match build_provider(ai_cfg) {
+            Some(ai_cfg) => match build_provider(ai_cfg, ai_allow_local_base_url) {
                 Ok(provider) => (Some(provider), ai_cfg.daily_quota_per_tenant),
                 Err(err) => {
                     tracing::warn!(error = %err, "Không khởi tạo được LlmProvider");
@@ -103,8 +105,7 @@ impl AppState {
             },
             None => (None, DEFAULT_AI_DAILY_QUOTA),
         };
-        let cookie_secure = !config.app_env.eq_ignore_ascii_case("development")
-            && !config.app_env.eq_ignore_ascii_case("test");
+        let cookie_secure = !ai_allow_local_base_url;
 
         let expected_issuer = Some(format!("{}/auth/v1", supabase_url.trim_end_matches('/')));
         let jwks =
@@ -124,8 +125,7 @@ impl AppState {
             storage,
             ai_provider,
             ai_daily_quota,
-            ai_allow_local_base_url: config.app_env.eq_ignore_ascii_case("development")
-                || config.app_env.eq_ignore_ascii_case("test"),
+            ai_allow_local_base_url,
             cookie_secure,
             trusted_proxy_ips: Arc::new(config.trusted_proxy_ips.clone()),
             rate_limiter: Arc::new(RateLimiter::from_override(config.rate_limit_max_per_min)),

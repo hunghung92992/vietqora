@@ -122,10 +122,10 @@ impl Config {
             let key = totp_enc_key
                 .as_deref()
                 .ok_or(ConfigError::Missing("TOTP_ENC_KEY"))?;
-            if key.len() < 32 {
+            if key.len() != 64 || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
                 return Err(ConfigError::Invalid {
                     name: "TOTP_ENC_KEY",
-                    reason: "phải dài tối thiểu 32 ký tự (khuyến nghị 64 ký tự hex 256-bit)"
+                    reason: "môi trường production bắt buộc đúng 64 ký tự hex (256-bit, ví dụ: openssl rand -hex 32)"
                         .to_owned(),
                 });
             }
@@ -325,6 +325,32 @@ mod tests {
         ]));
         assert!(matches!(
             weak.unwrap_err(),
+            ConfigError::Invalid {
+                name: "TOTP_ENC_KEY",
+                ..
+            }
+        ));
+
+        let weak_passphrase = Config::from_lookup(lookup(&[
+            ("APP_ENV", "production"),
+            ("DATABASE_URL", "postgres://x"),
+            ("TOTP_ENC_KEY", "a-weak-passphrase-of-32-chars!!!"),
+        ]));
+        assert!(matches!(
+            weak_passphrase.unwrap_err(),
+            ConfigError::Invalid {
+                name: "TOTP_ENC_KEY",
+                ..
+            }
+        ));
+
+        let non_hex_64 = Config::from_lookup(lookup(&[
+            ("APP_ENV", "production"),
+            ("DATABASE_URL", "postgres://x"),
+            ("TOTP_ENC_KEY", &"zz".repeat(32)),
+        ]));
+        assert!(matches!(
+            non_hex_64.unwrap_err(),
             ConfigError::Invalid {
                 name: "TOTP_ENC_KEY",
                 ..

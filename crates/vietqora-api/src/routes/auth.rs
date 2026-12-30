@@ -31,7 +31,9 @@ use vietqora_domain::{
     RoleCode, ScopedPermissions, TenantContext,
 };
 
-use crate::auth::middleware::{extract_bearer_token, verify_active_bearer_jwt};
+use crate::auth::middleware::{
+    AUTH_COOKIE_NAME_DEV, AUTH_COOKIE_NAME_HOST, extract_bearer_token, verify_active_bearer_jwt,
+};
 use crate::auth::pre_auth;
 pub use crate::auth::pre_auth::{LabStatusSummary, PublicLabStatusSummary};
 use crate::auth::{
@@ -779,7 +781,8 @@ async fn verify_2fa(
     }
 
     // Chế độ kích hoạt 2FA sau `2fa/setup` (kiểm tra đủ JWT + revocation, is_active, lab_status và Auto-Lock)
-    let token = extract_bearer_token(&headers).ok_or_else(ApiError::unauthorized)?;
+    let token =
+        extract_bearer_token(&headers, state.cookie_secure).ok_or_else(ApiError::unauthorized)?;
     let (user_id, _claims) = verify_active_bearer_jwt(&state, token, now_unix).await?;
 
     let loaded = pre_auth::load_auth_context(&state.db, user_id, None).await?;
@@ -1016,7 +1019,7 @@ async fn logout(
     Extension(meta): Extension<RequestAuthMeta>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    if let Some(token) = extract_bearer_token(&headers) {
+    if let Some(token) = extract_bearer_token(&headers, state.cookie_secure) {
         let expires_at = i64::try_from(meta.token_exp)
             .ok()
             .and_then(|ts| DateTime::<Utc>::from_timestamp(ts, 0))
@@ -1066,14 +1069,18 @@ async fn logout(
         }
     }
 
-    let mut cookie =
-        "vietqora_access_token=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict".to_owned();
-    if state.cookie_secure {
-        cookie.push_str("; Secure");
-    }
     let mut resp = ApiResponse::ok(serde_json::json!({ "logged_out": true })).into_response();
-    if let Ok(hv) = HeaderValue::from_str(&cookie) {
-        resp.headers_mut().insert(header::SET_COOKIE, hv);
+    let clear_primary = build_auth_cookie("", 0, state.cookie_secure);
+    if let Ok(hv) = HeaderValue::from_str(&clear_primary) {
+        resp.headers_mut().append(header::SET_COOKIE, hv);
+    }
+    if state.cookie_secure {
+        let clear_legacy = format!(
+            "{AUTH_COOKIE_NAME_DEV}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict; Secure"
+        );
+        if let Ok(hv) = HeaderValue::from_str(&clear_legacy) {
+            resp.headers_mut().append(header::SET_COOKIE, hv);
+        }
     }
     Ok(resp)
 }
@@ -1168,7 +1175,7 @@ async fn get_lab_status(
         return Ok(ApiResponse::ok(summary).into_response());
     }
 
-    if let Some(token) = extract_bearer_token(&headers) {
+    if let Some(token) = extract_bearer_token(&headers, state.cookie_secure) {
         let (user_id, _claims) = verify_active_bearer_jwt(&state, token, unix_now()).await?;
         let loaded = pre_auth::load_auth_context(&state.db, user_id, None).await?;
         let summary = pre_auth::lookup_lab_status_by_id(&state.db, loaded.ctx.tenant_id)
@@ -1530,8 +1537,13 @@ fn unix_now() -> u64 {
 }
 
 fn build_auth_cookie(access_token: &str, max_age_secs: u64, secure: bool) -> String {
+    let cookie_name = if secure {
+        AUTH_COOKIE_NAME_HOST
+    } else {
+        AUTH_COOKIE_NAME_DEV
+    };
     let mut s = format!(
-        "vietqora_access_token={access_token}; Path=/; Max-Age={max_age_secs}; HttpOnly; SameSite=Strict"
+        "{cookie_name}={access_token}; Path=/; Max-Age={max_age_secs}; HttpOnly; SameSite=Strict"
     );
     if secure {
         s.push_str("; Secure");
@@ -1657,5 +1669,17 @@ mod tests {
         assert!(normalize_and_validate_email("qa.a@vietqora.local").is_ok());
         assert!(normalize_and_validate_email("@.").is_err());
         assert!(normalize_and_validate_email("a@b@c.com").is_err());
+    }
+
+    #[test]
+    fn auth_cookie_uses_host_prefix_in_production_and_plain_in_dev() {
+        let prod = build_auth_cookie("jwt123", 3600, true);
+        assert!(prod.starts_with("__Host-vietqora_access_token=jwt123; Path=/;"));
+        assert!(prod.contains("; HttpOnly; SameSite=Strict; Secure"));
+        assert!(!prod.contains("Domain="));
+
+        let dev = build_auth_cookie("jwt123", 3600, false);
+        assert!(dev.starts_with("vietqora_access_token=jwt123; Path=/;"));
+        assert!(!dev.contains("; Secure"));
     }
 }
