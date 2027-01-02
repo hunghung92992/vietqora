@@ -1,0 +1,55 @@
+# VIETQORA v3.0-RS — Docker Compose Override cho VPS 2 (HOT STANDBY / PASSIVE)
+#
+# CHỐNG SPLIT-BRAIN TUYỆT ĐỐI:
+#   - Ở chế độ Dự phòng nóng (mặc định, KHÔNG truyền --profile active):
+#       docker compose -f deploy/docker-compose.tunnel.yml \
+#         -f infra/ha-active-passive/compose/docker-compose.ha-standby.yml \
+#         --env-file deploy/.env.prod up -d
+#     -> CHỈ khởi chạy `postgres` (Hot Standby chỉ đọc) và `minio` (nhận đồng bộ S3 qua VPN).
+#     -> Các dịch vụ ghi/nhận khách (`gotrue`, `vietqora-api`, `web`, `nginx`, `cloudflared`, `vietqora-worker`)
+#        thuộc profile `active` nên KHÔNG chạy ở chế độ Standby.
+#   - Khi Failover (sau khi đã promote Postgres lên Read/Write):
+#       docker compose -f deploy/docker-compose.tunnel.yml \
+#         -f infra/ha-active-passive/compose/docker-compose.ha-standby.yml \
+#         --env-file deploy/.env.prod --profile active up -d
+
+services:
+  cloudflared:
+    profiles: ["active"]
+
+  nginx:
+    profiles: ["active"]
+
+  web:
+    image: vietqora-web:latest
+    profiles: ["active"]
+
+  vietqora-api:
+    image: vietqora-vietqora-api:latest
+    profiles: ["active"]
+
+  vietqora-worker:
+    profiles: ["worker"]
+
+  gotrue:
+    profiles: ["active"]
+
+  postgres:
+    mem_limit: "${POSTGRES_MEM_LIMIT:-1g}"
+    ports:
+      - "${VPS2_VPN_IP:?VPS2_VPN_IP is required for HA Standby}:5432:5432"
+    networks:
+      - backend
+      - edge
+
+  minio:
+    ports:
+      - "${VPS2_VPN_IP:?VPS2_VPN_IP is required for HA Standby}:9000:9000"
+    networks:
+      - backend
+      - edge
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && exec 3>&-"]
+      interval: 15s
+      timeout: 5s
+      retries: 5

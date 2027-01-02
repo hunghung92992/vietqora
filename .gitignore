@@ -8,4 +8,6 @@ web/e2e-artifacts/
 supabase/.temp/
 deploy/langbot/.env.langbot
 deploy/langbot/data/
+infra/ha-active-passive/.env
+infra/ha-active-passive/secrets/
 *.log

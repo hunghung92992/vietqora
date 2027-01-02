@@ -1,0 +1,8 @@
+# VIETQORA v3.0-RS — Tham số PostgreSQL 17 Hot Standby (chỉ đọc) trên VPS 2
+hot_standby = on
+hot_standby_feedback = on
+wal_log_hints = on
+max_standby_streaming_delay = 30s
+wal_receiver_status_interval = 5s
+primary_slot_name = 'vietqora_vps2_slot'
+# primary_conninfo được pg_basebackup -R tự động ghi vào postgresql.auto.conf

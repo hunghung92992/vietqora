@@ -1,0 +1,29 @@
+# VIETQORA v3.0-RS — Docker Compose Override cho VPS 1 (PRIMARY)
+# Chạy kết hợp:
+#   docker compose -f deploy/docker-compose.tunnel.yml \
+#     -f infra/ha-active-passive/compose/docker-compose.ha-primary.yml \
+#     --env-file deploy/.env.prod up -d
+#
+# Bảo mật bắt buộc:
+#   - Cổng 5432 (Postgres) và 9000 (MinIO) CHỈ gắn vào ${VPS1_VPN_IP} (interface VPN nội bộ).
+#   - Bắt buộc khai báo VPS1_VPN_IP trong deploy/.env.prod (nếu thiếu sẽ dừng lỗi, không bao giờ rơi về 0.0.0.0).
+
+services:
+  postgres:
+    ports:
+      - "${VPS1_VPN_IP:?VPS1_VPN_IP is required for HA Primary}:5432:5432"
+    networks:
+      - backend
+      - edge
+
+  minio:
+    ports:
+      - "${VPS1_VPN_IP:?VPS1_VPN_IP is required for HA Primary}:9000:9000"
+    networks:
+      - backend
+      - edge
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && exec 3>&-"]
+      interval: 15s
+      timeout: 5s
+      retries: 5

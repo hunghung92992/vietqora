@@ -1,0 +1,14 @@
+# Mẫu WireGuard cho VPS 1 (Chính) — chỉ dùng khi VPS 2 mở được cổng UDP 51820 công khai.
+# Nếu cả 2 VPS đều là NAT VPS, dùng VPN_MODE=tailscale trong .env.
+[Interface]
+Address = 10.10.0.1/24
+PrivateKey = <VPS1_WG_PRIVATE_KEY>
+ListenPort = 51820
+
+[Peer]
+# VPS 2 (Standby) — mở cổng UDP 51820 trên tường lửa
+PublicKey = <VPS2_WG_PUBLIC_KEY>
+PresharedKey = <SHARED_WG_PSK>
+Endpoint = <VPS2_PUBLIC_IP>:51820
+AllowedIPs = 10.10.0.2/32
+PersistentKeepalive = 25

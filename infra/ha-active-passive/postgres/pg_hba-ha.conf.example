@@ -1,0 +1,11 @@
+# Quy tắc bổ sung cho /etc/postgresql/pg_hba.conf trên VPS 1 (Primary)
+# Chỉ cho phép đúng user `replicator` từ dải cầu Docker (khi đi qua cổng bind trên IP VPN của host)
+# kết nối replication bằng SCRAM-SHA-256. Tuyệt đối KHÔNG mở ra 0.0.0.0/0!
+#
+# Lưu ý Docker bridge NAT: Khi VPS 2 kết nối tới <VPS1_VPN_IP>:5432, tường lửa UFW trên host VPS 1
+# chỉ cho phép đúng nguồn <VPS2_VPN_IP> trên interface VPN (tailscale0/wg0), sau đó docker-proxy
+# chuyển tiếp vào container postgres từ gateway bridge 172.16.0.0/12.
+hostssl replication replicator 172.16.0.0/12 scram-sha-256
+host    replication replicator 172.16.0.0/12 scram-sha-256
+hostssl replication replicator <VPS2_VPN_IP>/32 scram-sha-256
+host    replication replicator <VPS2_VPN_IP>/32 scram-sha-256

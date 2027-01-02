@@ -1,0 +1,11 @@
+# VIETQORA v3.0-RS — Tham số PostgreSQL 17 Primary cho Streaming Replication + pg_rewind
+# Áp dụng qua ALTER SYSTEM trong setup-replication.sh (lưu vào postgresql.auto.conf bền vững qua nâng cấp image)
+listen_addresses = '*'
+wal_level = logical
+max_wal_senders = 10
+max_replication_slots = 5
+wal_keep_size = 512MB
+max_slot_wal_keep_size = 2GB
+hot_standby = on
+wal_log_hints = on
+password_encryption = scram-sha-256

@@ -1,0 +1,12 @@
+# Mẫu WireGuard cho VPS 2 (Dự phòng) — dùng khi VPS 2 có IP Public mở được UDP 51820.
+[Interface]
+Address = 10.10.0.2/24
+PrivateKey = <VPS2_WG_PRIVATE_KEY>
+ListenPort = 51820
+
+[Peer]
+# VPS 1 (Primary)
+PublicKey = <VPS1_WG_PUBLIC_KEY>
+PresharedKey = <SHARED_WG_PSK>
+AllowedIPs = 10.10.0.1/32
+PersistentKeepalive = 25
